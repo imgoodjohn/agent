@@ -1,6 +1,5 @@
-import { Request, Response, NextFunction } from 'express';
+import { Response, NextFunction } from 'express';
 import { z } from 'zod';
-import { AppError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
 import { t } from '../utils/i18n';
 import { logger } from '../utils/logger';
@@ -44,13 +43,13 @@ export const setCredentials = async (
       message: t('config.credentials_updated'),
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
 // Get credentials (masked)
 export const getCredentials = async (
-  req: AuthRequest,
+  _req: AuthRequest,
   res: Response,
   next: NextFunction
 ) => {
@@ -65,6 +64,6 @@ export const getCredentials = async (
       },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };

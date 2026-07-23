@@ -1,12 +1,7 @@
-import { Server as SocketIOServer, Socket } from 'socket.io';
+import { Server as SocketIOServer } from 'socket.io';
 import { Server as HTTPServer } from 'http';
 import jwt from 'jsonwebtoken';
 import { logger } from '../utils/logger';
-
-interface AuthenticatedSocket extends Socket {
-  userId?: string;
-  userRole?: string;
-}
 
 export class WebSocketService {
   private io: SocketIOServer;

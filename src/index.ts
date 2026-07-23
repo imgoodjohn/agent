@@ -54,7 +54,7 @@ app.use('/uploads', express.static(join(process.cwd(), 'uploads')));
 app.use(requestLogger);
 
 // Health check endpoint
-app.get('/health', (req, res) => {
+app.get('/health', (_req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
@@ -76,10 +76,12 @@ app.use('/api/whatsapp', whatsappRoutes);
 // Error handling middleware (must be last)
 app.use(errorHandler);
 
-// Start server
-server.listen(PORT, () => {
-  logger.info(`Server running on port ${PORT} in ${process.env.NODE_ENV} mode`);
-  logger.info('WebSocket server initialized');
-});
+// Start server (skip listening in test mode so supertest can bind its own port)
+if (process.env.NODE_ENV !== 'test') {
+  server.listen(PORT, () => {
+    logger.info(`Server running on port ${PORT} in ${process.env.NODE_ENV} mode`);
+    logger.info('WebSocket server initialized');
+  });
+}
 
 export default app;

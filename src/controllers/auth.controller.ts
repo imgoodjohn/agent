@@ -79,7 +79,7 @@ export const register = async (
       data: { user },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -129,7 +129,7 @@ export const login = async (
     const token = jwt.sign(
       { userId: user.id, role: user.role },
       process.env.JWT_SECRET!,
-      { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
+      { expiresIn: (process.env.JWT_EXPIRES_IN || '7d') as jwt.SignOptions['expiresIn'] }
     );
 
     // Audit log
@@ -156,7 +156,7 @@ export const login = async (
       },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -167,8 +167,6 @@ export const setup2FA = async (
   next: NextFunction
 ) => {
   try {
-    const userId = req.userId!;
-
     // Generate secret
     const secret = speakeasy.generateSecret({
       name: `WhatsApp AI Service (${req.userId})`,
@@ -185,7 +183,7 @@ export const setup2FA = async (
       },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -232,7 +230,7 @@ export const verify2FA = async (
       message: t('auth.2fa_enabled'),
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -258,7 +256,7 @@ export const forgotPassword = async (
     const resetToken = jwt.sign(
       { userId: user.id, purpose: 'password_reset' },
       process.env.JWT_SECRET!,
-      { expiresIn: '1h' }
+      { expiresIn: '1h' as jwt.SignOptions['expiresIn'] }
     );
 
     // TODO: Send email with reset link
@@ -271,7 +269,7 @@ export const forgotPassword = async (
       ...(process.env.NODE_ENV === 'development' && { resetToken }),
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -313,6 +311,6 @@ export const resetPassword = async (
       message: t('auth.password_reset_success'),
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };

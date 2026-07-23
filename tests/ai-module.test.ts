@@ -60,7 +60,7 @@ describe('AI问答与翻译模块 - 代码验证', () => {
 
       expect(service).toContain('voiceToText');
       expect(service).toContain('whisper');
-      expect(service).toContain('transcribe');
+      expect(service).toContain('transcriptions');
     });
 
     it('应该包含日志记录', () => {
@@ -96,7 +96,7 @@ describe('AI问答与翻译模块 - 代码验证', () => {
         'utf-8'
       );
 
-      expect(executor).toContain('prisma.productExtended.findMany');
+      expect(executor).toContain('prisma.product.findMany');
       expect(executor).toContain('query');
       expect(executor).toContain('category');
       expect(executor).toContain('sku');

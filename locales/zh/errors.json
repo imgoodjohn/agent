@@ -13,5 +13,9 @@
   "order_not_found": "订单未找到",
   "customer_not_found": "客户未找到",
   "product_sku_exists": "该SKU的产品已存在",
-  "invalid_2fa_token": "无效的双因素认证码"
+  "invalid_2fa_token": "无效的双因素认证码",
+  "conversation_already_taken": "会话已被其他客服接管",
+  "insufficient_stock": "产品库存不足",
+  "missing_required_fields": "缺少必填字段",
+  "missing_whatsapp_fields": "缺少必填的 WhatsApp 字段"
 }

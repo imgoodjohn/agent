@@ -165,7 +165,7 @@ class MessageQueue {
   /**
    * 处理WhatsApp消息
    */
-  private async processWhatsAppMessage(data: any): Promise<void> {
+  private async processWhatsAppMessage(_data: any): Promise<void> {
     // 实际处理逻辑（这里简化处理）
     // 在实际应用中会调用具体的WhatsApp处理服务
     await new Promise(resolve => setTimeout(resolve, 100));
@@ -174,7 +174,7 @@ class MessageQueue {
   /**
    * 处理AI响应
    */
-  private async processAIResponse(data: any): Promise<void> {
+  private async processAIResponse(_data: any): Promise<void> {
     // 实际处理逻辑
     await new Promise(resolve => setTimeout(resolve, 100));
   }
@@ -182,7 +182,7 @@ class MessageQueue {
   /**
    * 处理通知
    */
-  private async processNotification(data: any): Promise<void> {
+  private async processNotification(_data: any): Promise<void> {
     // 实际处理逻辑
     await new Promise(resolve => setTimeout(resolve, 50));
   }

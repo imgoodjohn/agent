@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Form, Input, Button, Card, message } from 'antd'
 import { UserOutlined, LockOutlined } from '@ant-design/icons'
 import api from '../utils/api'
@@ -7,6 +8,7 @@ import { useWebSocketStore } from '../store/websocketStore'
 
 export default function LoginPage() {
   const [loading, setLoading] = useState(false)
+  const navigate = useNavigate()
   const setAuth = useAuthStore((state) => state.setAuth)
   const connectWebSocket = useWebSocketStore((state) => state.connect)
 
@@ -23,6 +25,7 @@ export default function LoginPage() {
       connectWebSocket(token)
 
       message.success('登录成功')
+      navigate('/inbox', { replace: true })
     } catch (error: any) {
       message.error(error.response?.data?.message || '登录失败')
     } finally {

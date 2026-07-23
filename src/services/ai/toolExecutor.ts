@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 
@@ -27,16 +28,16 @@ export class ToolExecutor {
         .map(k => k.trim().toLowerCase());
 
       // 构建多关键词搜索条件（类似向量搜索的多维度匹配）
-      const searchConditions = keywords.map(keyword => ({
+      const searchConditions: Prisma.ProductWhereInput[] = keywords.map(keyword => ({
         OR: [
-          { name: { contains: keyword, mode: 'insensitive' } },
-          { description: { contains: keyword, mode: 'insensitive' } },
-          { sku: { contains: keyword, mode: 'insensitive' } },
+          { name: { contains: keyword, mode: Prisma.QueryMode.insensitive } },
+          { description: { contains: keyword, mode: Prisma.QueryMode.insensitive } },
+          { sku: { contains: keyword, mode: Prisma.QueryMode.insensitive } },
         ],
       }));
 
       // 如果有上下文标签，优先匹配这些类别
-      const categoryConditions = [];
+      const categoryConditions: Prisma.ProductWhereInput[] = [];
       if (category) {
         categoryConditions.push({ category });
       }
@@ -44,13 +45,13 @@ export class ToolExecutor {
         categoryConditions.push({ category: { in: contextTags } });
       }
 
-      const products = await prisma.productExtended.findMany({
-        where: {
-          AND: [
-            ...searchConditions,
-            categoryConditions.length > 0 ? { OR: categoryConditions } : {},
-          ],
-        },
+      const where: Prisma.ProductWhereInput =
+        categoryConditions.length > 0
+          ? { AND: [...searchConditions, { OR: categoryConditions }] }
+          : { AND: searchConditions };
+
+      const products = await prisma.product.findMany({
+        where,
         take: limit,
         select: {
           id: true,
@@ -60,14 +61,11 @@ export class ToolExecutor {
           price: true,
           stock: true,
           category: true,
-          attributes: true,
+          details: true,
         },
-        orderBy: [
-          // 优先显示上下文相关的类别
-          contextTags.length > 0
-            ? { category: 'asc' }
-            : { createdAt: 'desc' },
-        ],
+        orderBy: contextTags.length > 0
+          ? { category: 'asc' }
+          : { createdAt: 'desc' },
       });
 
       // 计算相关度得分（简单实现，模拟向量相似度）
@@ -182,20 +180,20 @@ export class ToolExecutor {
 
       logger.debug('Searching knowledge base', { query, category, limit });
 
+        const articleWhere: Prisma.KnowledgeArticleWhereInput = {
+        isPublished: true,
+        OR: [
+          { title: { contains: query, mode: Prisma.QueryMode.insensitive } },
+          { content: { contains: query, mode: Prisma.QueryMode.insensitive } },
+          { keywords: { has: query } },
+        ],
+      };
+      if (category) {
+        articleWhere.category = category;
+      }
+
       const articles = await prisma.knowledgeArticle.findMany({
-        where: {
-          AND: [
-            {
-              OR: [
-                { title: { contains: query, mode: 'insensitive' } },
-                { content: { contains: query, mode: 'insensitive' } },
-                { keywords: { has: query } },
-              ],
-            },
-            category ? { category } : {},
-            { isPublished: true },
-          ],
-        },
+        where: articleWhere,
         take: limit,
         select: {
           id: true,
@@ -266,8 +264,10 @@ export class ToolExecutor {
       }
 
       // 创建订单
+      const orderNumber = `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
       const order = await prisma.order.create({
         data: {
+          orderNumber,
           customerId,
           totalAmount,
           status: 'pending',

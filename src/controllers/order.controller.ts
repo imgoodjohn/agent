@@ -1,16 +1,19 @@
-import { Request, Response, NextFunction } from 'express';
+import { Response, NextFunction } from 'express';
 import { z } from 'zod';
 import prisma from '../config/database';
 import { AppError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
 import { t } from '../utils/i18n';
 import { logger } from '../utils/logger';
+import { serializeDecimals } from '../utils/serialize';
 
 // Validation schemas
 const createOrderSchema = z.object({
   customerId: z.string().uuid(),
   productId: z.string().uuid(),
-  orderStatus: z.string().max(50),
+  orderStatus: z.string().max(50).optional(),
+  quantity: z.number().int().min(1).default(1),
+  shippingAddress: z.string().optional(),
 });
 
 const listOrdersSchema = z.object({
@@ -28,7 +31,8 @@ export const createOrder = async (
   next: NextFunction
 ) => {
   try {
-    const { customerId, productId, orderStatus } = createOrderSchema.parse(req.body);
+    const { customerId, productId, orderStatus, quantity, shippingAddress } =
+      createOrderSchema.parse(req.body);
 
     // Verify customer exists
     const customer = await prisma.customer.findUnique({
@@ -38,20 +42,37 @@ export const createOrder = async (
       throw new AppError(404, t('errors.customer_not_found'));
     }
 
-    // Verify product exists
+    // Verify product exists and has enough stock
     const product = await prisma.product.findUnique({
       where: { id: productId },
     });
     if (!product) {
       throw new AppError(404, t('errors.product_not_found'));
     }
+    if (product.stock < quantity) {
+      throw new AppError(400, t('errors.insufficient_stock'));
+    }
 
-    // Create order
+    const unitPrice = product.price;
+    const totalAmount = unitPrice.toNumber() * quantity;
+    const orderNumber = `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+
+    // Create order with one item
     const order = await prisma.order.create({
       data: {
+        orderNumber,
         customerId,
-        productId,
-        orderStatus,
+        totalAmount,
+        status: orderStatus || 'pending',
+        shippingAddress,
+        items: {
+          create: {
+            productId,
+            quantity,
+            price: unitPrice,
+            subtotal: totalAmount,
+          },
+        },
       },
       include: {
         customer: {
@@ -60,14 +81,18 @@ export const createOrder = async (
             phoneNumber: true,
           },
         },
-        product: {
-          select: {
-            id: true,
-            sku: true,
-            name: true,
+        items: {
+          include: {
+            product: true,
           },
         },
       },
+    });
+
+    // Decrement stock
+    await prisma.product.update({
+      where: { id: productId },
+      data: { stock: { decrement: quantity } },
     });
 
     logger.info('Order created', {
@@ -77,12 +102,18 @@ export const createOrder = async (
       userId: req.userId,
     });
 
+    // Attach a single product alias for backward compatibility
+    const responseOrder = {
+      ...order,
+      product: order.items[0]?.product || null,
+    };
+
     res.status(201).json({
       status: 'success',
-      data: { order },
+      data: { order: serializeDecimals(responseOrder) },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -104,11 +135,9 @@ export const getOrderById = async (
             phoneNumber: true,
           },
         },
-        product: {
-          select: {
-            id: true,
-            sku: true,
-            name: true,
+        items: {
+          include: {
+            product: true,
           },
         },
       },
@@ -118,12 +147,17 @@ export const getOrderById = async (
       throw new AppError(404, t('errors.order_not_found'));
     }
 
+    const responseOrder = {
+      ...order,
+      product: order.items[0]?.product || null,
+    };
+
     res.json({
       status: 'success',
-      data: { order },
+      data: { order: serializeDecimals(responseOrder) },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -173,6 +207,7 @@ export const listOrders = async (
                 select: {
                   name: true,
                   price: true,
+                  sku: true,
                 },
               },
             },
@@ -182,18 +217,25 @@ export const listOrders = async (
       prisma.order.count({ where }),
     ]);
 
+    const responseOrders = orders.map((order) => ({
+      ...order,
+      product: order.items[0]?.product || null,
+    }));
+
     res.json({
       status: 'success',
-      orders,
-      pagination: {
-        page: pageNum,
-        limit: limitNum,
-        total,
-        totalPages: Math.ceil(total / limitNum),
+      data: {
+        orders: serializeDecimals(responseOrders),
+        pagination: {
+          page: pageNum,
+          limit: limitNum,
+          total,
+          totalPages: Math.ceil(total / limitNum),
+        },
       },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -208,7 +250,7 @@ export const updateOrderStatus = async (
     const { status } = req.body;
 
     if (!status) {
-      throw new AppError(400, 'Status is required');
+      throw new AppError(400, t('validation.required_field'));
     }
 
     const order = await prisma.order.update({
@@ -227,6 +269,7 @@ export const updateOrderStatus = async (
               select: {
                 name: true,
                 price: true,
+                sku: true,
               },
             },
           },
@@ -240,11 +283,16 @@ export const updateOrderStatus = async (
       userId: req.userId,
     });
 
+    const responseOrder = {
+      ...order,
+      product: order.items[0]?.product || null,
+    };
+
     res.json({
       status: 'success',
-      data: { order },
+      data: { order: serializeDecimals(responseOrder) },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };

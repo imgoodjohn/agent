@@ -1,13 +1,13 @@
 import axios from 'axios'
 import { useAuthStore } from '../store/authStore'
 
-const api = axios.create({
+const apiClient = axios.create({
   baseURL: '/api',
   timeout: 30000,
 })
 
 // 请求拦截器：添加 token
-api.interceptors.request.use(
+apiClient.interceptors.request.use(
   (config) => {
     const { token } = useAuthStore.getState()
     if (token) {
@@ -20,8 +20,8 @@ api.interceptors.request.use(
   }
 )
 
-// 响应拦截器：处理错误
-api.interceptors.response.use(
+// 响应拦截器：直接返回 response.data，并处理 401
+apiClient.interceptors.response.use(
   (response) => response.data,
   (error) => {
     if (error.response?.status === 401) {
@@ -31,5 +31,13 @@ api.interceptors.response.use(
     return Promise.reject(error)
   }
 )
+
+const api = {
+  get: (url: string, config?: any): Promise<any> => apiClient.get(url, config),
+  post: (url: string, data?: any, config?: any): Promise<any> => apiClient.post(url, data, config),
+  put: (url: string, data?: any, config?: any): Promise<any> => apiClient.put(url, data, config),
+  patch: (url: string, data?: any, config?: any): Promise<any> => apiClient.patch(url, data, config),
+  delete: (url: string, config?: any): Promise<any> => apiClient.delete(url, config),
+}
 
 export default api

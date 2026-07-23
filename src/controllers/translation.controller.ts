@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { AuthRequest } from '../middleware/auth';
 import { AIService } from '../services/ai/aiService';
+import { t } from '../utils/i18n';
 import { logger } from '../utils/logger';
 
 // Validation schemas
@@ -39,6 +40,7 @@ export const translateText = async (
 
     res.json({
       status: 'success',
+      message: t('common:success'),
       data: {
         originalText: text,
         translatedText: result.translatedText,
@@ -47,7 +49,7 @@ export const translateText = async (
       },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -74,6 +76,7 @@ export const translateBatch = async (
 
     res.json({
       status: 'success',
+      message: t('common:success'),
       data: {
         translations: results.map((result, index) => ({
           originalText: texts[index],
@@ -84,7 +87,7 @@ export const translateBatch = async (
       },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -113,12 +116,13 @@ export const detectLanguage = async (
 
     res.json({
       status: 'success',
+      message: t('common:success'),
       data: {
         text,
         language,
       },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };

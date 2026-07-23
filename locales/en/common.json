@@ -1,4 +1,8 @@
 {
+  "products": {
+    "deleted": "Product deleted successfully"
+  },
+  "switched_to_ai": "Conversation switched to AI mode",
   "app_name": "WhatsApp AI Customer Service",
   "welcome": "Welcome",
   "success": "Success",

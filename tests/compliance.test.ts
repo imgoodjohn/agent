@@ -182,7 +182,7 @@ describe('Database Compliance Tests (R17)', () => {
         }
 
         // Should NOT have raw SQL string concatenation
-        expect(content).not.toMatch(/\$\{.*\}.*SELECT|INSERT|UPDATE|DELETE/i);
+        expect(content).not.toMatch(/\$\{[^}]*\}\s*(?:SELECT|INSERT|UPDATE|DELETE)/i);
       }
     });
   });

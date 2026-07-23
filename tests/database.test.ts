@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
-import app from '../index';
-import prisma from '../config/database';
+import app from '../src/index';
+import prisma from '../src/config/database';
 
 describe('Database Schema Tests', () => {
   beforeAll(async () => {

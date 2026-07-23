@@ -53,13 +53,20 @@ export class AIService {
     });
 
     if (dbConfig) {
+      const isOllama =
+        (dbConfig.openaiModel || '').toLowerCase().includes('ollama') ||
+        (dbConfig.customEndpoint || '').includes('11434');
+      const isCustom =
+        !!dbConfig.customEndpoint &&
+        !dbConfig.customEndpoint.includes('openai.com');
+
       this.config = {
-        provider: dbConfig.provider as 'ollama' | 'openai' | 'custom',
-        apiUrl: dbConfig.apiUrl || undefined,
-        apiKey: dbConfig.apiKey || undefined,
-        modelName: dbConfig.modelName,
-        temperature: dbConfig.temperature?.toNumber(),
-        maxTokens: dbConfig.maxTokens || 1000,
+        provider: isOllama ? 'ollama' : isCustom ? 'custom' : 'openai',
+        apiUrl: dbConfig.customEndpoint || (isOllama ? (process.env.OLLAMA_API_URL || 'http://localhost:11434') : undefined),
+        apiKey: dbConfig.openaiApiKey || undefined,
+        modelName: dbConfig.openaiModel,
+        temperature: 0.7,
+        maxTokens: 1000,
         customEndpoint: dbConfig.customEndpoint || undefined,
         confidenceThreshold: dbConfig.confidenceThreshold?.toNumber() || 0.7,
       };
@@ -226,25 +233,34 @@ export class AIService {
     const config = await this.getConfig();
 
     if (config.provider === 'ollama') {
-      // Ollama Whisper
+      // Ollama exposes an OpenAI-compatible /v1/audio/transcriptions endpoint
       try {
         const formData = new FormData();
         const blob = new Blob([audioBuffer], { type: mimeType });
         formData.append('file', blob, 'audio.ogg');
-        formData.append('model', 'whisper');
+        formData.append('model', process.env.WHISPER_MODEL || 'whisper-1');
+        formData.append('response_format', 'verbose_json');
 
         const response = await axios.post(
-          `${config.apiUrl}/api/transcribe`,
+          `${config.apiUrl}/v1/audio/transcriptions`,
           formData,
           {
-            headers: { 'Content-Type': 'multipart/form-data' },
+            headers: {
+              'Authorization': `Bearer ${config.apiKey || 'ollama'}`,
+              'Content-Type': 'multipart/form-data',
+            },
             timeout: 120000,
           }
         );
 
         const text = response.data.text || '';
-        const confidence = response.data.confidence || 0.85;
         const language = response.data.language || 'unknown';
+
+        const segments = response.data.segments || [];
+        const avgConfidence = segments.length > 0
+          ? segments.reduce((sum: number, seg: any) => sum + (seg.no_speech_prob || 0), 0) / segments.length
+          : 0.85;
+        const confidence = 1 - avgConfidence;
 
         return { text, confidence, language };
       } catch (error: any) {

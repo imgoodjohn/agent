@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Table, Button, Input, Space, Tag, Modal, Form, InputNumber, Upload, message, Card, Select } from 'antd'
+import { Table, Button, Input, Space, Tag, Modal, Form, InputNumber, Upload, message, Card } from 'antd'
 import { SearchOutlined, PlusOutlined, EditOutlined, DeleteOutlined, UploadOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import type { ColumnsType } from 'antd/es/table'

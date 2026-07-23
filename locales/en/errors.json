@@ -13,5 +13,9 @@
   "order_not_found": "Order not found",
   "customer_not_found": "Customer not found",
   "product_sku_exists": "Product with this SKU already exists",
-  "invalid_2fa_token": "Invalid 2FA token"
+  "invalid_2fa_token": "Invalid 2FA token",
+  "conversation_already_taken": "Conversation already taken by another agent",
+  "insufficient_stock": "Insufficient stock for product",
+  "missing_required_fields": "Missing required fields",
+  "missing_whatsapp_fields": "Missing required WhatsApp fields"
 }
