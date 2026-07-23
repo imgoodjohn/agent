@@ -108,4 +108,20 @@ describe('Workflow Automation and Orders', () => {
     const pending = await prisma.scheduledMessage.count({ where: { sent: false } });
     expect(pending).toBe(0);
   });
+
+  it('POST /api/workflows/rules supports WhatsApp template payload', async () => {
+    const res = await request(app)
+      .post('/api/workflows/rules')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Template follow-up',
+        trigger: 'conversation_closed',
+        delayMinutes: 0,
+        action: 'send_message',
+        payload: { templateName: 'hello_world', message: 'fallback text' },
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.data.rule.payload.templateName).toBe('hello_world');
+  });
 });

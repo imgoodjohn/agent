@@ -41,7 +41,7 @@ router.get(
       orderBy: { createdAt: 'desc' },
     });
 
-    res.json({
+    return res.json({
       status: 'success',
       data: {
         customers: customers.map((c) => ({
@@ -69,7 +69,7 @@ router.post(
       orderBy: { createdAt: 'desc' },
     });
 
-    res.json({ status: 'success', data: { customers } });
+    return res.json({ status: 'success', data: { customers } });
   })
 );
 
@@ -149,7 +149,7 @@ router.patch(
       data: { tags: { set: Array.from(tags) } },
     });
 
-    res.json({ status: 'success', data: { customer: updated } });
+    return res.json({ status: 'success', data: { customer: updated } });
   })
 );
 
@@ -169,7 +169,7 @@ router.put(
       },
     });
 
-    res.json({ status: 'success', data: { customer } });
+    return res.json({ status: 'success', data: { customer } });
   })
 );
 
@@ -183,7 +183,7 @@ router.delete(
       where: { id },
     });
 
-    res.json({ status: 'success', message: 'Customer deleted successfully' });
+    return res.json({ status: 'success', message: 'Customer deleted successfully' });
   })
 );
 

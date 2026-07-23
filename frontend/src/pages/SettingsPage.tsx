@@ -4,6 +4,7 @@ import { SaveOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import MetaAdsSettings from '../components/MetaAdsSettings'
 import WorkflowSettings from '../components/WorkflowSettings'
+import CronLogs from '../components/CronLogs'
 
 export default function SettingsPage() {
   const [aiForm] = Form.useForm()
@@ -145,6 +146,11 @@ export default function SettingsPage() {
             key: 'workflow',
             label: '工作流',
             children: <WorkflowSettings />,
+          },
+          {
+            key: 'logs',
+            label: '任务日志',
+            children: <CronLogs />,
           },
           {
             key: 'integration',

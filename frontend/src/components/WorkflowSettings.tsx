@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Card, Table, Button, Form, Input, Select, InputNumber, Space, message } from 'antd'
+import { Card, Table, Button, Form, Input, Select, InputNumber, Space, message, Tag } from 'antd'
 import api from '../utils/api'
 
 interface WorkflowRule {
@@ -9,11 +9,13 @@ interface WorkflowRule {
   delayMinutes: number
   action: string
   isActive: boolean
+  payload?: any
 }
 
 export default function WorkflowSettings() {
   const [rules, setRules] = useState<WorkflowRule[]>([])
   const [loading, setLoading] = useState(false)
+  const [editing, setEditing] = useState<string | null>(null)
   const [form] = Form.useForm()
 
   const load = async () => {
@@ -43,6 +45,17 @@ export default function WorkflowSettings() {
     }
   }
 
+  const handleUpdate = async (id: string, values: any) => {
+    try {
+      await api.put(`/workflows/rules/${id}`, values)
+      message.success('规则已更新')
+      setEditing(null)
+      load()
+    } catch (error) {
+      message.error('更新失败')
+    }
+  }
+
   const handleDelete = async (id: string) => {
     try {
       await api.delete(`/workflows/rules/${id}`)
@@ -63,13 +76,24 @@ export default function WorkflowSettings() {
     }
   }
 
+  const triggerColor: Record<string, string> = {
+    order_created: 'blue',
+    order_status_changed: 'orange',
+    conversation_closed: 'purple',
+  }
+
+  const actionColor: Record<string, string> = {
+    add_tag: 'green',
+    send_message: 'cyan',
+  }
+
   return (
     <Card
       title="工作流自动化"
       extra={<Button type="primary" onClick={handleRun}>执行延时消息</Button>}
       loading={loading}
     >
-      <Form form={form} layout="inline" onFinish={handleAdd}>
+      <Form form={form} layout="inline" onFinish={handleAdd} style={{ marginBottom: 16 }}>
         <Form.Item name="name" rules={[{ required: true }]}>
           <Input placeholder="规则名称" />
         </Form.Item>
@@ -78,6 +102,9 @@ export default function WorkflowSettings() {
             { value: 'order_created', label: '订单创建' },
             { value: 'order_status_changed', label: '订单状态变更' },
             { value: 'conversation_closed', label: '会话关闭' },
+            { value: 'no_interaction_12h', label: '12h 无互动' },
+            { value: 'window_expiring_24h', label: '24h 窗口到期前' },
+            { value: 'abandoned', label: '流失/放弃' },
           ]} />
         </Form.Item>
         <Form.Item name="delayMinutes" initialValue={0} rules={[{ required: true }]}>
@@ -90,10 +117,13 @@ export default function WorkflowSettings() {
           ]} />
         </Form.Item>
         <Form.Item name={['payload', 'tag']}>
-          <Input placeholder="标签值（add_tag）" />
+          <Input placeholder="标签值" />
         </Form.Item>
         <Form.Item name={['payload', 'message']}>
-          <Input placeholder="消息内容（send_message）" />
+          <Input placeholder="消息内容" />
+        </Form.Item>
+        <Form.Item name={['payload', 'templateName']}>
+          <Input placeholder="WhatsApp 模板名" />
         </Form.Item>
         <Form.Item>
           <Button type="primary" htmlType="submit">添加</Button>
@@ -103,17 +133,68 @@ export default function WorkflowSettings() {
       <Table
         dataSource={rules}
         rowKey="id"
-        style={{ marginTop: 16 }}
+        pagination={{ pageSize: 10 }}
+        expandable={{
+          expandedRowRender: (record: WorkflowRule) => (
+            <div style={{ paddingLeft: 24 }}>
+              <Space>
+                <Tag color="blue">触发器</Tag>
+                <span>{record.trigger}</span>
+              </Space>
+              <div style={{ margin: '8px 0' }}>
+                <Tag color="default">延迟 {record.delayMinutes} 分钟</Tag>
+                <span style={{ margin: '0 8px' }}>→</span>
+                <Tag color={actionColor[record.action] || 'default'}>{record.action}</Tag>
+              </div>
+              {record.payload && (
+                <pre style={{ background: '#f5f5f5', padding: 8, borderRadius: 4 }}>
+                  {JSON.stringify(record.payload, null, 2)}
+                </pre>
+              )}
+            </div>
+          ),
+          rowExpandable: () => true,
+        }}
         columns={[
-          { title: '名称', dataIndex: 'name' },
-          { title: '触发器', dataIndex: 'trigger' },
+          {
+            title: '名称',
+            dataIndex: 'name',
+            render: (text: string, record: WorkflowRule) =>
+              editing === record.id ? (
+                <Form onFinish={(values) => handleUpdate(record.id, values)} initialValues={record} layout="inline">
+                  <Form.Item name="name" rules={[{ required: true }]}>
+                    <Input style={{ width: 140 }} />
+                  </Form.Item>
+                  <Button type="primary" htmlType="submit" size="small">保存</Button>
+                  <Button size="small" onClick={() => setEditing(null)}>取消</Button>
+                </Form>
+              ) : (
+                text
+              ),
+          },
+          {
+            title: '触发器',
+            dataIndex: 'trigger',
+            render: (v: string) => <Tag color={triggerColor[v] || 'default'}>{v}</Tag>,
+          },
           { title: '延迟(分)', dataIndex: 'delayMinutes' },
-          { title: '动作', dataIndex: 'action' },
-          { title: '启用', dataIndex: 'isActive', render: (v: boolean) => (v ? '是' : '否') },
+          {
+            title: '动作',
+            dataIndex: 'action',
+            render: (v: string) => <Tag color={actionColor[v] || 'default'}>{v}</Tag>,
+          },
+          {
+            title: '启用',
+            dataIndex: 'isActive',
+            render: (v: boolean) => (v ? '是' : '否'),
+          },
           {
             title: '操作',
             render: (_: any, record: WorkflowRule) => (
-              <Button size="small" danger onClick={() => handleDelete(record.id)}>删除</Button>
+              <Space>
+                <Button size="small" onClick={() => { setEditing(record.id); form.setFieldsValue(record); }}>编辑</Button>
+                <Button size="small" danger onClick={() => handleDelete(record.id)}>删除</Button>
+              </Space>
             ),
           },
         ]}

@@ -358,13 +358,14 @@ model WorkflowRule {
 
 // Scheduled messages for workflow automation
 model ScheduledMessage {
-  id          String    @id @default(uuid())
-  customerId  String    @map("customer_id")
-  content     String    @db.Text
-  scheduledAt DateTime  @map("scheduled_at")
-  sent        Boolean   @default(false)
-  sentAt      DateTime? @map("sent_at")
-  createdAt   DateTime  @default(now()) @map("created_at")
+  id           String    @id @default(uuid())
+  customerId   String    @map("customer_id")
+  content      String    @db.Text
+  templateName String?   @map("template_name") @db.VarChar(100)
+  scheduledAt  DateTime  @map("scheduled_at")
+  sent         Boolean   @default(false)
+  sentAt       DateTime? @map("sent_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
 
   customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
