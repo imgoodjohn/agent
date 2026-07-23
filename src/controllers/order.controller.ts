@@ -11,10 +11,15 @@ import { WorkflowService } from '../services/workflow.service';
 // Validation schemas
 const createOrderSchema = z.object({
   customerId: z.string().uuid(),
-  productId: z.string().uuid(),
+  productId: z.string().uuid().optional(),
+  orderType: z.enum(['sale', 'appointment', 'delivery']).optional().default('sale'),
   orderStatus: z.string().max(50).optional(),
   quantity: z.number().int().min(1).default(1),
   shippingAddress: z.string().optional(),
+  consultedSku: z.string().optional(),
+  summary: z.string().optional(),
+  phoneNumber: z.string().optional(),
+  notes: z.string().optional(),
 });
 
 const workflowService = new WorkflowService();
@@ -24,6 +29,7 @@ const listOrdersSchema = z.object({
   limit: z.string().optional().default('20'),
   customerId: z.string().uuid().optional(),
   status: z.string().optional(),
+  orderType: z.string().optional(),
   search: z.string().optional(),
 });
 
@@ -34,8 +40,18 @@ export const createOrder = async (
   next: NextFunction
 ) => {
   try {
-    const { customerId, productId, orderStatus, quantity, shippingAddress } =
-      createOrderSchema.parse(req.body);
+    const {
+      customerId,
+      productId,
+      orderType,
+      orderStatus,
+      quantity,
+      shippingAddress,
+      consultedSku,
+      summary,
+      phoneNumber,
+      notes,
+    } = createOrderSchema.parse(req.body);
 
     // Verify customer exists
     const customer = await prisma.customer.findUnique({
@@ -45,63 +61,66 @@ export const createOrder = async (
       throw new AppError(404, t('errors.customer_not_found'));
     }
 
-    // Verify product exists and has enough stock
-    const product = await prisma.product.findUnique({
-      where: { id: productId },
-    });
-    if (!product) {
-      throw new AppError(404, t('errors.product_not_found'));
-    }
-    if (product.stock < quantity) {
-      throw new AppError(400, t('errors.insufficient_stock'));
+    let totalAmount = 0;
+    let orderItems: any[] = [];
+
+    if (productId && orderType !== 'appointment') {
+      const product = await prisma.product.findUnique({
+        where: { id: productId },
+      });
+      if (!product) {
+        throw new AppError(404, t('errors.product_not_found'));
+      }
+      if (product.stock < quantity) {
+        throw new AppError(400, t('errors.insufficient_stock'));
+      }
+
+      const unitPrice = product.price;
+      totalAmount = unitPrice.toNumber() * quantity;
+      orderItems.push({
+        productId,
+        quantity,
+        price: unitPrice,
+        subtotal: totalAmount,
+      });
+
+      await prisma.product.update({
+        where: { id: productId },
+        data: { stock: { decrement: quantity } },
+      });
     }
 
-    const unitPrice = product.price;
-    const totalAmount = unitPrice.toNumber() * quantity;
     const orderNumber = `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
-    // Create order with one item
     const order = await prisma.order.create({
       data: {
         orderNumber,
         customerId,
+        orderType,
         totalAmount,
         status: orderStatus || 'pending',
         shippingAddress,
-        items: {
-          create: {
-            productId,
-            quantity,
-            price: unitPrice,
-            subtotal: totalAmount,
-          },
-        },
+        consultedSku,
+        summary,
+        phoneNumber: phoneNumber || customer.phoneNumber,
+        notes,
+        items: orderItems.length > 0 ? { create: orderItems } : undefined,
       },
       include: {
         customer: {
-          select: {
-            id: true,
-            phoneNumber: true,
-          },
+          select: { id: true, phoneNumber: true },
         },
         items: {
-          include: {
-            product: true,
-          },
+          include: { product: true },
         },
       },
-    });
-
-    // Decrement stock
-    await prisma.product.update({
-      where: { id: productId },
-      data: { stock: { decrement: quantity } },
     });
 
     logger.info('Order created', {
       orderId: order.id,
       customerId,
       productId,
+      orderType,
       userId: req.userId,
     });
 
@@ -111,7 +130,6 @@ export const createOrder = async (
       status: order.status,
     });
 
-    // Attach a single product alias for backward compatibility
     const responseOrder = {
       ...order,
       product: order.items[0]?.product || null,
@@ -139,15 +157,10 @@ export const getOrderById = async (
       where: { id },
       include: {
         customer: {
-          select: {
-            id: true,
-            phoneNumber: true,
-          },
+          select: { id: true, phoneNumber: true },
         },
         items: {
-          include: {
-            product: true,
-          },
+          include: { product: true },
         },
       },
     });
@@ -170,6 +183,42 @@ export const getOrderById = async (
   }
 };
 
+// Get order history by customer
+export const getOrderHistoryByCustomer = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { customerId } = req.params;
+
+    const orders = await prisma.order.findMany({
+      where: { customerId },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        customer: {
+          select: { phoneNumber: true, name: true },
+        },
+        items: {
+          include: { product: { select: { name: true, sku: true, price: true } } },
+        },
+      },
+    });
+
+    const responseOrders = orders.map((order) => ({
+      ...order,
+      product: order.items[0]?.product || null,
+    }));
+
+    res.json({
+      status: 'success',
+      data: { orders: serializeDecimals(responseOrders) },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 // List orders with pagination
 export const listOrders = async (
   req: AuthRequest,
@@ -177,19 +226,17 @@ export const listOrders = async (
   next: NextFunction
 ) => {
   try {
-    const { page, limit, customerId, status, search } = listOrdersSchema.parse(req.query);
+    const { page, limit, customerId, status, orderType, search } =
+      listOrdersSchema.parse(req.query);
 
     const pageNum = parseInt(page);
     const limitNum = parseInt(limit);
     const skip = (pageNum - 1) * limitNum;
 
     const where: any = {};
-    if (customerId) {
-      where.customerId = customerId;
-    }
-    if (status) {
-      where.status = status;
-    }
+    if (customerId) where.customerId = customerId;
+    if (status) where.status = status;
+    if (orderType) where.orderType = orderType;
     if (search) {
       where.OR = [
         { orderNumber: { contains: search } },
@@ -205,19 +252,12 @@ export const listOrders = async (
         orderBy: { createdAt: 'desc' },
         include: {
           customer: {
-            select: {
-              phoneNumber: true,
-              name: true,
-            },
+            select: { phoneNumber: true, name: true },
           },
           items: {
             include: {
               product: {
-                select: {
-                  name: true,
-                  price: true,
-                  sku: true,
-                },
+                select: { name: true, price: true, sku: true },
               },
             },
           },
@@ -267,19 +307,12 @@ export const updateOrderStatus = async (
       data: { status },
       include: {
         customer: {
-          select: {
-            phoneNumber: true,
-            name: true,
-          },
+          select: { phoneNumber: true, name: true },
         },
         items: {
           include: {
             product: {
-              select: {
-                name: true,
-                price: true,
-                sku: true,
-              },
+              select: { name: true, price: true, sku: true },
             },
           },
         },

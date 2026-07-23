@@ -84,9 +84,13 @@ model Order {
   id              String    @id @default(uuid())
   orderNumber     String    @unique @map("order_number") @db.VarChar(50)
   customerId      String    @map("customer_id")
+  orderType       String    @default("sale") @map("order_type") @db.VarChar(20) // sale, appointment, delivery
   totalAmount     Decimal   @map("total_amount") @db.Decimal(10, 2)
   status          String    @default("pending") @db.VarChar(50) // pending, paid, shipped, delivered, cancelled
   shippingAddress String?   @map("shipping_address") @db.Text
+  consultedSku    String?   @map("consulted_sku") @db.VarChar(50)
+  summary         String?   @db.Text
+  phoneNumber     String?   @map("phone_number") @db.VarChar(50)
   notes           String?   @db.Text
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
@@ -97,6 +101,7 @@ model Order {
 
   @@index([customerId])
   @@index([status])
+  @@index([orderType])
   @@index([orderNumber])
   @@map("orders")
 }

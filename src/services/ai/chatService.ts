@@ -86,13 +86,18 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'create_order',
-      description: 'Create a new order for the customer',
+      description: 'Create a new order for the customer. Use orderType appointment for booking a product viewing, delivery when customer confirms purchase and provides address, sale for direct purchase.',
       parameters: {
         type: 'object',
         properties: {
           customerId: {
             type: 'string',
             description: 'Customer ID',
+          },
+          orderType: {
+            type: 'string',
+            enum: ['sale', 'appointment', 'delivery'],
+            description: 'Order type: sale, appointment (viewing), or delivery',
           },
           items: {
             type: 'array',
@@ -104,18 +109,30 @@ const TOOLS = [
               },
               required: ['productId', 'quantity'],
             },
-            description: 'Order items',
+            description: 'Order items (optional for appointment/delivery)',
           },
           shippingAddress: {
             type: 'object',
-            description: 'Shipping address (optional)',
+            description: 'Shipping address (required for delivery)',
+          },
+          consultedSku: {
+            type: 'string',
+            description: 'SKU the customer asked about',
+          },
+          summary: {
+            type: 'string',
+            description: 'Conversation summary to attach to the order',
+          },
+          phoneNumber: {
+            type: 'string',
+            description: 'Customer phone number to attach',
           },
           notes: {
             type: 'string',
             description: 'Order notes (optional)',
           },
         },
-        required: ['customerId', 'items'],
+        required: ['customerId'],
       },
     },
   },

@@ -233,17 +233,30 @@ export class ToolExecutor {
     }
   }
 
-  // 创建订单
+  // 创建订单（支持销售单、预约单、派送单）
   async createOrder(params: {
     customerId: string;
-    items: Array<{ productId: string; quantity: number }>;
+    items?: Array<{ productId: string; quantity: number }>;
+    orderType?: 'sale' | 'appointment' | 'delivery';
     shippingAddress?: any;
+    consultedSku?: string;
+    summary?: string;
+    phoneNumber?: string;
     notes?: string;
   }): Promise<ToolResult> {
     try {
-      const { customerId, items, shippingAddress, notes } = params;
+      const {
+        customerId,
+        items = [],
+        orderType = 'sale',
+        shippingAddress,
+        consultedSku,
+        summary,
+        phoneNumber,
+        notes,
+      } = params;
 
-      logger.debug('Creating order', { customerId, itemCount: items.length });
+      logger.debug('Creating order', { customerId, itemCount: items.length, orderType });
 
       // 验证商品库存和计算总价
       let totalAmount = 0;
@@ -281,17 +294,26 @@ export class ToolExecutor {
 
       // 创建订单
       const orderNumber = `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+
+      // 回填客户信息
+      const customer = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { phoneNumber: true },
+      });
+
       const order = await prisma.order.create({
         data: {
           orderNumber,
           customerId,
+          orderType,
           totalAmount,
           status: 'pending',
           shippingAddress,
+          consultedSku,
+          summary,
+          phoneNumber: phoneNumber || customer?.phoneNumber,
           notes,
-          items: {
-            create: orderItems,
-          },
+          items: orderItems.length > 0 ? { create: orderItems } : undefined,
         },
         include: {
           items: {
