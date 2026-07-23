@@ -200,81 +200,150 @@ class WhatsAppQueue {
       orderBy: { lastMessageAt: 'desc' },
     });
 
-    const history = this.buildHistory(conversation?.messages as any[] || []);
+    const allText = batch.every((j) => !j.message?.type || j.message.type === 'text');
+    const batchSize = batch.length;
 
-    // 3. 合并 n 秒窗口内的所有消息（含文本/语音/图片/文档），预处理成文本后统一进模型
-    const parts: Array<{
-      type: 'text' | 'voice' | 'image' | 'document';
-      content?: string;
-      buffer?: Buffer;
-      mimeType?: string;
-      caption?: string;
-      audioUrl?: string;
-      imageUrl?: string;
-    }> = [];
-    const metadata: any = { batchSize: batch.length };
+    let messages: any[] = (conversation?.messages as any[]) || [];
+    let requiresHuman = false;
+    let lastCustomerMessageAt = new Date();
 
-    for (const job of batch) {
-      const message = job.message;
-      const messageType = message?.type || 'text';
+    // 3. 全纯文本才合并；含语音/图片/文档则按顺序一条一条处理
+    if (allText) {
+      const parts = batch
+        .map((j) => ({ type: 'text' as const, content: j.message?.text?.body }))
+        .filter((p) => !!p.content);
 
-      if (messageType === 'text') {
-        const body = message.text?.body;
-        if (body) parts.push({ type: 'text', content: body });
-      } else if (messageType === 'audio' || messageType === 'voice') {
-        const audioId = message.audio?.id || message.voice?.id;
-        if (audioId) {
-          try {
-            const { buffer, mimeType, audioUrl } = await this.media.processWhatsAppAudio(audioId);
-            parts.push({ type: 'voice', buffer, mimeType, audioUrl });
-            metadata.audioUrl = audioUrl;
-          } catch (error: any) {
-            logger.error('Failed to process WhatsApp audio', { error: error.message, audioId });
-            parts.push({ type: 'text', content: '[语音消息处理失败]' });
-          }
-        } else {
-          parts.push({ type: 'text', content: '[语音消息]' });
+      if (parts.length === 0) return;
+
+      const history = this.buildHistory(messages);
+      const result = await this.chat.processMessage(customer.id, parts, history);
+      requiresHuman = result.requiresHuman;
+
+      const customerMessage = this.buildCustomerMessage(firstMessage?.id, 'text', result, batchSize);
+      const aiMessage = this.buildAiMessage(result);
+      messages = [...messages, customerMessage, aiMessage];
+
+      if (result.content) {
+        await this.sender.sendText(phone, result.content);
+      }
+    } else {
+      for (let i = 0; i < batch.length; i++) {
+        const job = batch[i];
+        const message = job.message;
+        const messageType = message?.type || 'text';
+        const history = this.buildHistory(messages);
+
+        const part = await this.buildMessagePart(message, i + 1, batchSize);
+        if (!part) continue;
+
+        const result = await this.chat.processMessage(customer.id, [part], history);
+        if (result.requiresHuman) requiresHuman = true;
+
+        const customerMessage = this.buildCustomerMessage(message?.id || this.generateId(), messageType, result, 1, i + 1);
+        const aiMessage = this.buildAiMessage(result);
+        messages = [...messages, customerMessage, aiMessage];
+
+        if (result.content) {
+          await this.sender.sendText(phone, result.content);
         }
-      } else if (messageType === 'image') {
-        const caption = message.image?.caption || '[图片]';
-        const imageId = message.image?.id;
-        if (imageId) {
-          try {
-            const { buffer, mimeType, imageUrl } = await this.media.processWhatsAppImage(imageId);
-            parts.push({ type: 'image', buffer, mimeType, caption, imageUrl });
-            metadata.imageUrl = imageUrl;
-          } catch (error: any) {
-            logger.error('Failed to process WhatsApp image', { error: error.message, imageId });
-            parts.push({ type: 'text', content: `[图片] ${caption}` });
-          }
-        } else {
-          parts.push({ type: 'text', content: `[图片] ${caption}` });
-        }
-      } else if (messageType === 'document') {
-        const filename = message.document?.filename || '[文档]';
-        parts.push({ type: 'document', content: filename });
-        metadata.documentId = message.document?.id;
-      } else {
-        parts.push({ type: 'text', content: `[${messageType}消息]` });
+        lastCustomerMessageAt = new Date();
       }
     }
 
-    if (parts.length === 0) return;
+    // 4. 保存会话（只保存转录/描述文本，不保留原始媒体 token）
+    if (conversation) {
+      await prisma.conversation.update({
+        where: { id: conversation.id },
+        data: {
+          messages: { set: messages },
+          status: requiresHuman ? 'processing' : 'unread',
+          lastMessageAt: new Date(),
+          lastCustomerMessageAt,
+        },
+      });
+    } else {
+      await prisma.conversation.create({
+        data: {
+          customerId: customer.id,
+          messages,
+          status: requiresHuman ? 'processing' : 'unread',
+          lastMessageAt: new Date(),
+          lastCustomerMessageAt,
+        },
+      });
+    }
+  }
 
-    const result = await this.chat.processMessage(customer.id, parts, history);
+  private async buildMessagePart(
+    message: any,
+    sequence: number,
+    total: number
+  ): Promise<{ type: 'text' | 'voice' | 'image' | 'document'; content?: string; buffer?: Buffer; mimeType?: string; caption?: string; audioUrl?: string; imageUrl?: string; sequence: number; total: number } | null> {
+    const messageType = message?.type || 'text';
 
-    // 4. 保存客户消息（只保存转录/描述文本，不保留原始媒体 token）
-    const customerMessage: any = {
-      id: firstMessage?.id || this.generateId(),
+    if (messageType === 'text') {
+      const body = message.text?.body;
+      if (!body) return null;
+      return { type: 'text', content: body, sequence, total };
+    }
+
+    if (messageType === 'audio' || messageType === 'voice') {
+      const audioId = message.audio?.id || message.voice?.id;
+      if (audioId) {
+        try {
+          const { buffer, mimeType, audioUrl } = await this.media.processWhatsAppAudio(audioId);
+          return { type: 'voice', buffer, mimeType, audioUrl, sequence, total };
+        } catch (error: any) {
+          logger.error('Failed to process WhatsApp audio', { error: error.message, audioId });
+          return { type: 'text', content: '[语音消息处理失败]', sequence, total };
+        }
+      }
+      return { type: 'text', content: '[语音消息]', sequence, total };
+    }
+
+    if (messageType === 'image') {
+      const caption = message.image?.caption || '[图片]';
+      const imageId = message.image?.id;
+      if (imageId) {
+        try {
+          const { buffer, mimeType, imageUrl } = await this.media.processWhatsAppImage(imageId);
+          return { type: 'image', buffer, mimeType, caption, imageUrl, sequence, total };
+        } catch (error: any) {
+          logger.error('Failed to process WhatsApp image', { error: error.message, imageId });
+          return { type: 'text', content: `[图片] ${caption}`, sequence, total };
+        }
+      }
+      return { type: 'text', content: `[图片] ${caption}`, sequence, total };
+    }
+
+    if (messageType === 'document') {
+      const filename = message.document?.filename || '[文档]';
+      return { type: 'document', content: filename, sequence, total };
+    }
+
+    return { type: 'text', content: `[${messageType}消息]`, sequence, total };
+  }
+
+  private buildCustomerMessage(messageId: string, messageType: string, result: any, batchSize: number, sequence?: number): any {
+    const metadata: any = { messageType, batchSize };
+    if (result.audioUrl) metadata.audioUrl = result.audioUrl;
+    if (result.imageUrl) metadata.imageUrl = result.imageUrl;
+    if (Array.isArray(result.audioUrls)) metadata.audioUrls = result.audioUrls;
+    if (Array.isArray(result.imageUrls)) metadata.imageUrls = result.imageUrls;
+
+    return {
+      id: messageId || this.generateId(),
       from: 'customer',
-      type: 'mixed',
+      type: messageType,
       content: result.originalText || '[消息]',
       contentZh: result.originalTextZh,
       timestamp: new Date().toISOString(),
-      metadata: { ...metadata, confidence: result.confidence },
+      metadata: { ...metadata, confidence: result.confidence, sequence },
     };
+  }
 
-    const aiMessage = {
+  private buildAiMessage(result: any): any {
+    return {
       id: this.generateId(),
       from: 'ai',
       content: result.content,
@@ -286,33 +355,6 @@ class WhatsAppQueue {
         toolCallCount: result.toolCallCount,
       },
     };
-
-    if (conversation) {
-      await prisma.conversation.update({
-        where: { id: conversation.id },
-        data: {
-          messages: { push: [customerMessage, aiMessage] },
-          status: result.requiresHuman ? 'processing' : 'unread',
-          lastMessageAt: new Date(),
-          lastCustomerMessageAt: new Date(),
-        },
-      });
-    } else {
-      conversation = await prisma.conversation.create({
-        data: {
-          customerId: customer.id,
-          messages: [customerMessage, aiMessage],
-          status: result.requiresHuman ? 'processing' : 'unread',
-          lastMessageAt: new Date(),
-          lastCustomerMessageAt: new Date(),
-        },
-      });
-    }
-
-    // 5. 发送 AI 回复
-    if (result.content) {
-      await this.sender.sendText(phone, result.content);
-    }
   }
 
   private buildHistory(messages: any[]): any[] {

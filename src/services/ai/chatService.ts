@@ -23,6 +23,9 @@ export interface ChatResult {
   requiresHumanReason?: string;
   toolCallCount?: number;
   audioUrl?: string;
+  imageUrl?: string;
+  audioUrls?: string[];
+  imageUrls?: string[];
 }
 
 // Internal tool definitions for the customer-facing agent
@@ -321,6 +324,8 @@ export class ChatService {
       caption?: string;
       audioUrl?: string;
       imageUrl?: string;
+      sequence?: number;
+      total?: number;
     }>,
     conversationHistory: ChatMessage[] = [],
     manualLanguage?: string
@@ -329,26 +334,36 @@ export class ChatService {
       const textParts: string[] = [];
       let minConfidence = 1;
       let hasMedia = false;
-      const metadata: any = {};
+      const metadata: any = { mediaCount: parts.length };
 
-      for (const part of parts) {
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        const seq = part.sequence ?? i + 1;
+        const total = part.total;
+        const seqLabel = total ? `[${seq}/${total}]` : `[${seq}]`;
         if (part.type === 'text' && part.content) {
-          textParts.push(part.content);
+          textParts.push(`${seqLabel} ${part.content}`);
         } else if (part.type === 'voice' && part.buffer) {
           hasMedia = true;
           const { text, confidence } = await this.aiService.voiceToText(part.buffer, part.mimeType || 'audio/ogg');
-          textParts.push(`[voice transcription${confidence !== undefined ? ` confidence ${confidence.toFixed(2)}` : ''}]: ${text}`);
+          textParts.push(`${seqLabel} voice transcription${confidence !== undefined ? ` confidence ${confidence.toFixed(2)}` : ''}: ${text}`);
           if (confidence !== undefined) minConfidence = Math.min(minConfidence, confidence);
-          if (part.audioUrl) metadata.audioUrl = part.audioUrl;
+          if (part.audioUrl) {
+            metadata.audioUrls = metadata.audioUrls || [];
+            metadata.audioUrls.push(part.audioUrl);
+          }
         } else if (part.type === 'image' && part.buffer) {
           hasMedia = true;
           const prompt = part.caption || 'Describe this image in detail. If there is a product, identify the product and any visible brand/model.';
           const { description, confidence } = await this.aiService.describeImage(part.buffer, part.mimeType || 'image/jpeg', prompt);
-          textParts.push(`[image description${confidence !== undefined ? ` confidence ${confidence.toFixed(2)}` : ''}]: ${description}`);
+          textParts.push(`${seqLabel} image description${confidence !== undefined ? ` confidence ${confidence.toFixed(2)}` : ''}: ${description}`);
           if (confidence !== undefined) minConfidence = Math.min(minConfidence, confidence);
-          if (part.imageUrl) metadata.imageUrl = part.imageUrl;
+          if (part.imageUrl) {
+            metadata.imageUrls = metadata.imageUrls || [];
+            metadata.imageUrls.push(part.imageUrl);
+          }
         } else if (part.type === 'document') {
-          textParts.push(`[document]: ${part.content || ''}`);
+          textParts.push(`${seqLabel} document: ${part.content || ''}`);
         }
       }
 

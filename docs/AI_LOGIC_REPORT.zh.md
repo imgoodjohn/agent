@@ -6,6 +6,7 @@ AI 层基于 **OpenAI SDK**，统一走一个 OpenAI-compatible endpoint（生�
 
 核心设计：
 - **一个多模态 Agent**：`ChatService` 统一处理文本、语音、图片、文档，统一入口为 `processMessage`。
+- 窗口内多条消息：全纯文本时合并成一条；含语音/图片/文档时按顺序逐条处理，每条标上 `[1/total]`、`[2/total]` 序号。
 - `processMessage` 会把窗口内多条消息（文本/语音/图片/文档）预处理成一段文本，再调用同一个对话模型生成回复。
 - **语音**：默认走 `audioModel`（如 `whisper-1`）转录成文字，再进对话模型；**图片**：调用 vision 模型生成描述文本，再进对话模型。
 - **Tool-call 循环**：模型可调本地工具反复获取信息，最多 5 轮。
@@ -97,6 +98,8 @@ AI 层基于 **OpenAI SDK**，统一走一个 OpenAI-compatible endpoint（生�
 #### SKU 标签
 
 **后端不再自动打任何标签**。当模型识别到客户对产品 SKU 感兴趣时，应调用 `add_customer_tag` 工具，并将 `tag` 设为 `sku:<SKU>`。`add_customer_tag` 的工具描述中已明确说明此用法。
+
+前端 `CustomerTags` 组件会自动识别 `sku:` 前缀，以金色标签展示并去掉前缀（如 `SKU: ABC-123`）。
 
 ### 2.4 `WhatsAppQueue`（`src/services/queue/messageQueue.ts`）
 

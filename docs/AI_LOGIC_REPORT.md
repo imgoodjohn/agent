@@ -6,7 +6,8 @@ The AI layer is built on the **OpenAI SDK** and uses a single OpenAI-compatible 
 
 Key design choices:
 - **One multimodal agent**: `ChatService` exposes a unified `processMessage` entry, plus helpers `processText`, `processVoice`, `processImageFromBuffer`, etc.
-- `processMessage` merges multiple incoming messages (text / voice / image / document) within a configurable window into a single text prompt, then calls the same chat model.
+- `processMessage` merges multiple incoming messages within a configurable window. All-text batches are merged into a single prompt; batches containing voice/image/document are processed sequentially, each tagged with `[1/total]`, `[2/total]`, etc.
+- `processMessage` preprocesses each part and then calls the same chat model.
 - **Audio** is first transcribed via `openai.audio.transcriptions.create` using a configurable `audioModel` (default `whisper-1`).
 - **Images** are described by a vision model before being fed into the chat model.
 - **Tool-call loop**: the model can call local tools repeatedly until it has enough information to produce the final reply.
@@ -72,7 +73,7 @@ Customer-facing tools:
 
 `search_external_network` is kept in `ToolExecutor` but is **not** exposed in `ChatService.TOOLS`.
 
-**No backend auto-tagging**: the agent decides when to call `add_customer_tag` with a tag like `sku:<SKU>`.
+**No backend auto-tagging**: the agent decides when to call `add_customer_tag` with a tag like `sku:<SKU>`. The `CustomerTags` frontend component recognizes the `sku:` prefix and renders it as a gold "SKU: ..." tag.
 
 ### 2.4 `WhatsAppQueue` (`src/services/queue/messageQueue.ts`)
 

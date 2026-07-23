@@ -137,23 +137,22 @@ export class ToolExecutor {
       const q = query.trim();
       if (!q) return [];
 
-      const searchExpr = Prisma.sql`to_tsvector('simple', COALESCE(name, '') || ' ' || COALESCE(description, '') || ' ' || COALESCE(sku, '') || ' ' || COALESCE(array_to_string(tags, ' '), '') || ' ' || COALESCE(details::text, ''))`;
-      const tsQuery = Prisma.sql`plainto_tsquery('simple', ${q})`;
+      const tsQuery = Prisma.sql`plainto_tsquery('pg_catalog.simple', ${q})`;
 
       const results: any[] = await prisma.$queryRaw`
         SELECT
-          id,
-          sku,
-          name,
-          description,
-          price::text as price,
-          stock,
-          category,
-          tags,
-          details,
-          ts_rank_cd(${searchExpr}, ${tsQuery}) as rank
-        FROM "products"
-        WHERE ${searchExpr} @@ ${tsQuery}
+          p.id,
+          p.sku,
+          p.name,
+          p.description,
+          p.price::text as price,
+          p.stock,
+          p.category,
+          p.tags,
+          p.details,
+          ts_rank_cd(product_fulltext_vector(p), ${tsQuery}) as rank
+        FROM "products" p
+        WHERE product_fulltext_vector(p) @@ ${tsQuery}
         ORDER BY rank DESC
         LIMIT ${limit}
       `;
