@@ -572,6 +572,60 @@ export class ToolExecutor {
     }
   }
 
+  // 更新会话内部备注（先读取，避免重复；append 模式保留原备注并追加）
+  async updateInternalNotes(params: {
+    customerId: string;
+    note: string;
+    mode?: 'append' | 'replace';
+  }): Promise<ToolResult> {
+    try {
+      const { customerId, note, mode = 'append' } = params;
+      const trimmedNote = (note || '').trim();
+      if (!trimmedNote) {
+        return { success: false, error: 'Note cannot be empty' };
+      }
+
+      const conversation = await prisma.conversation.findFirst({
+        where: { customerId },
+        orderBy: { lastMessageAt: 'desc' },
+      });
+      if (!conversation) {
+        return { success: false, error: 'Conversation not found for customer' };
+      }
+
+      const existingNotes = (conversation.internalNotes || '').trim();
+
+      if (mode === 'append') {
+        if (existingNotes.toLowerCase().includes(trimmedNote.toLowerCase())) {
+          return {
+            success: true,
+            data: { message: 'Note already exists', internalNotes: existingNotes },
+          };
+        }
+
+        const noteWithTimestamp = `[${new Date().toISOString()}] ${trimmedNote}`;
+        const newNotes = existingNotes ? `${existingNotes}\n${noteWithTimestamp}` : noteWithTimestamp;
+
+        const updated = await prisma.conversation.update({
+          where: { id: conversation.id },
+          data: { internalNotes: newNotes },
+        });
+
+        return { success: true, data: { internalNotes: updated.internalNotes } };
+      }
+
+      const updated = await prisma.conversation.update({
+        where: { id: conversation.id },
+        data: { internalNotes: trimmedNote },
+      });
+
+      return { success: true, data: { internalNotes: updated.internalNotes } };
+    } catch (error: any) {
+      logger.error('Update internal notes failed', { error: error.message, params });
+      return { success: false, error: error.message };
+    }
+  }
+
   // 列出数据库中所有产品标签并去重
   async listProductTags(): Promise<ToolResult> {
     try {
@@ -676,6 +730,8 @@ export class ToolExecutor {
         return this.listCustomerTags(params);
       case 'list_product_tags':
         return this.listProductTags();
+      case 'update_internal_notes':
+        return this.updateInternalNotes(params);
       case 'search_external_network':
         return this.searchExternalNetwork(params);
       default:
