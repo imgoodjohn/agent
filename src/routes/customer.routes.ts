@@ -8,11 +8,11 @@ const router = Router();
 // 所有路由需要认证
 router.use(authenticate);
 
-// 获取客户列表
+// 获取客户列表（支持按标签筛选）
 router.get(
   '/',
   asyncHandler(async (req, res) => {
-    const { search } = req.query;
+    const { search, tags } = req.query;
 
     const where: any = {};
     if (search) {
@@ -21,6 +21,11 @@ router.get(
         { name: { contains: search as string } },
         { email: { contains: search as string } },
       ];
+    }
+
+    if (tags && typeof tags === 'string') {
+      const tagList = tags.split(',').map((t) => t.trim());
+      where.tags = { hasEvery: tagList };
     }
 
     const customers = await prisma.customer.findMany({
@@ -37,12 +42,34 @@ router.get(
     });
 
     res.json({
-      customers: customers.map((c) => ({
-        ...c,
-        conversationCount: c._count.conversations,
-        orderCount: c._count.orders,
-      })),
+      status: 'success',
+      data: {
+        customers: customers.map((c) => ({
+          ...c,
+          conversationCount: c._count.conversations,
+          orderCount: c._count.orders,
+        })),
+      },
     });
+  })
+);
+
+// 按标签搜索客户
+router.post(
+  '/search-by-tags',
+  asyncHandler(async (req, res) => {
+    const { tags } = req.body;
+
+    if (!Array.isArray(tags) || tags.length === 0) {
+      return res.status(400).json({ status: 'error', message: 'tags array is required' });
+    }
+
+    const customers = await prisma.customer.findMany({
+      where: { tags: { hasEvery: tags } },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    res.json({ status: 'success', data: { customers } });
   })
 );
 
@@ -67,10 +94,10 @@ router.get(
     });
 
     if (!customer) {
-      return res.status(404).json({ message: 'Customer not found' });
+      return res.status(404).json({ status: 'error', message: 'Customer not found' });
     }
 
-    return res.json(customer);
+    return res.json({ status: 'success', data: { customer } });
   })
 );
 
@@ -81,7 +108,7 @@ router.post(
     const { phoneNumber, name, email, tags } = req.body;
 
     if (!phoneNumber) {
-      return res.status(400).json({ message: 'Phone number is required' });
+      return res.status(400).json({ status: 'error', message: 'Phone number is required' });
     }
 
     const customer = await prisma.customer.create({
@@ -93,7 +120,36 @@ router.post(
       },
     });
 
-    return res.status(201).json(customer);
+    return res.status(201).json({ status: 'success', data: { customer } });
+  })
+);
+
+// 更新客户标签（手动增删改）
+router.patch(
+  '/:id/tags',
+  asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const { add, remove } = req.body;
+
+    const customer = await prisma.customer.findUnique({ where: { id } });
+    if (!customer) {
+      return res.status(404).json({ status: 'error', message: 'Customer not found' });
+    }
+
+    let tags = new Set(customer.tags);
+    if (Array.isArray(add)) {
+      add.forEach((tag: string) => tags.add(tag));
+    }
+    if (Array.isArray(remove)) {
+      remove.forEach((tag: string) => tags.delete(tag));
+    }
+
+    const updated = await prisma.customer.update({
+      where: { id },
+      data: { tags: { set: Array.from(tags) } },
+    });
+
+    res.json({ status: 'success', data: { customer: updated } });
   })
 );
 
@@ -113,7 +169,7 @@ router.put(
       },
     });
 
-    res.json(customer);
+    res.json({ status: 'success', data: { customer } });
   })
 );
 
@@ -127,7 +183,7 @@ router.delete(
       where: { id },
     });
 
-    res.json({ message: 'Customer deleted successfully' });
+    res.json({ status: 'success', message: 'Customer deleted successfully' });
   })
 );
 

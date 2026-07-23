@@ -26,6 +26,7 @@ model Customer {
   scheduledMessages ScheduledMessage[]
   followUpLogs     FollowUpLog[]
 
+  @@index([tags])
   @@map("customers")
 }
 
@@ -74,6 +75,7 @@ model Product {
   // Relations
   orderItems  OrderItem[]
 
+  @@index([tags])
   @@map("products")
 }
 
