@@ -13,7 +13,7 @@ export class WorkflowService {
     for (const rule of rules) {
       try {
         if (rule.action === 'send_message') {
-          const payload = rule.payload as { message?: string; templateName?: string };
+          const payload = rule.payload as { message?: string; templateName?: string; templateParams?: any[] };
           if (payload.message || payload.templateName) {
             const scheduledAt = new Date(Date.now() + rule.delayMinutes * 60 * 1000);
             await prisma.scheduledMessage.create({
@@ -21,6 +21,7 @@ export class WorkflowService {
                 customerId: context.customerId,
                 content: payload.message || '',
                 templateName: payload.templateName || null,
+                templateParams: payload.templateParams || undefined,
                 scheduledAt,
               },
             });
@@ -54,7 +55,8 @@ export class WorkflowService {
     for (const msg of pending) {
       try {
         if (msg.templateName) {
-          await this.sender.sendTemplate(msg.customer.phoneNumber, msg.templateName);
+          const params = msg.templateParams as any[] | null;
+          await this.sender.sendTemplate(msg.customer.phoneNumber, msg.templateName, 'zh_CN', params || undefined);
         } else {
           await this.sender.sendText(msg.customer.phoneNumber, msg.content);
         }

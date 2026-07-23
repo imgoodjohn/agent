@@ -5,14 +5,32 @@ import { logger } from '../utils/logger';
 const GRAPH_API = process.env.META_GRAPH_API_URL || 'https://graph.facebook.com/v18.0';
 
 export class WhatsAppSenderService {
-  async sendTemplate(phone: string, templateName: string, languageCode = 'zh_CN') {
-    return this.sendRaw(phone, {
+  async sendTemplate(phone: string, templateName: string, languageCode = 'zh_CN', templateParams?: any[]) {
+    const components: any[] = [];
+
+    if (templateParams && templateParams.length > 0) {
+      components.push({
+        type: 'body',
+        parameters: templateParams.map((value) => ({
+          type: typeof value === 'object' ? value.type || 'text' : 'text',
+          text: typeof value === 'object' ? value.text || String(value) : String(value),
+        })),
+      });
+    }
+
+    const message: any = {
       type: 'template',
       template: {
         name: templateName,
         language: { code: languageCode },
       },
-    });
+    };
+
+    if (components.length > 0) {
+      message.template.components = components;
+    }
+
+    return this.sendRaw(phone, message);
   }
 
   async sendText(phone: string, text: string) {

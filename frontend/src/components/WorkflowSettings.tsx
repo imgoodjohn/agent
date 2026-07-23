@@ -34,9 +34,21 @@ export default function WorkflowSettings() {
     load()
   }, [])
 
+  const parsePayload = (values: any) => {
+    const payload = { ...values.payload }
+    if (payload.templateParams && typeof payload.templateParams === 'string') {
+      try {
+        payload.templateParams = JSON.parse(payload.templateParams)
+      } catch (e) {
+        payload.templateParams = [payload.templateParams]
+      }
+    }
+    return { ...values, payload }
+  }
+
   const handleAdd = async (values: any) => {
     try {
-      await api.post('/workflows/rules', values)
+      await api.post('/workflows/rules', parsePayload(values))
       message.success('规则已添加')
       form.resetFields()
       load()
@@ -124,6 +136,9 @@ export default function WorkflowSettings() {
         </Form.Item>
         <Form.Item name={['payload', 'templateName']}>
           <Input placeholder="WhatsApp 模板名" />
+        </Form.Item>
+        <Form.Item name={['payload', 'templateParams']}>
+          <Input placeholder='模板变量 JSON 数组，如 ["John", "123"]' />
         </Form.Item>
         <Form.Item>
           <Button type="primary" htmlType="submit">添加</Button>
