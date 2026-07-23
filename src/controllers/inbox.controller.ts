@@ -1,10 +1,11 @@
-import { Request, Response, NextFunction } from 'express';
+import { Response, NextFunction } from 'express';
 import { z } from 'zod';
 import prisma from '../config/database';
 import { AppError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
 import { t } from '../utils/i18n';
 import { logger } from '../utils/logger';
+import { serializeDecimals } from '../utils/serialize';
 
 // Validation schemas
 const listConversationsSchema = z.object({
@@ -191,7 +192,7 @@ export const listConversations = async (
       },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -232,7 +233,7 @@ export const updateConversationStatus = async (
       data: { conversation },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -291,7 +292,7 @@ export const assignConversation = async (
       data: { conversation },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -321,7 +322,7 @@ export const updateConversationPriority = async (
       data: { conversation },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -379,7 +380,7 @@ export const getConversationStats = async (
       },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -417,7 +418,7 @@ export const batchUpdateConversations = async (
       data: { count: result.count },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -459,7 +460,7 @@ export const updateInternalNotes = async (
       data: { conversation },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -498,10 +499,10 @@ export const switchToAI = async (
     res.json({
       status: 'success',
       data: { conversation },
-      message: t('success.switched_to_ai'),
+      message: t('common:switched_to_ai'),
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -534,9 +535,9 @@ export const getCustomerOrders = async (
 
     res.json({
       status: 'success',
-      data: { orders },
+      data: { orders: serializeDecimals(orders) },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };

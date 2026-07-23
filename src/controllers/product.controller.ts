@@ -1,25 +1,30 @@
-import { Request, Response, NextFunction } from 'express';
+import { Response, NextFunction } from 'express';
 import { z } from 'zod';
 import prisma from '../config/database';
 import { AppError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
 import { t } from '../utils/i18n';
 import { logger } from '../utils/logger';
+import { serializeDecimals } from '../utils/serialize';
 
 // Validation schemas
 const createProductSchema = z.object({
+  sku: z.string().max(50).optional(),
   name: z.string().max(100),
   description: z.string().optional(),
-  price: z.number().positive(),
-  stock: z.number().int().min(0),
+  details: z.any().optional(),
+  price: z.number().positive().optional(),
+  stock: z.number().int().min(0).optional(),
   category: z.string().optional(),
   tags: z.array(z.string()).optional(),
   imageUrl: z.string().optional(),
 });
 
 const updateProductSchema = z.object({
+  sku: z.string().max(50).optional(),
   name: z.string().max(100).optional(),
   description: z.string().optional(),
+  details: z.any().optional(),
   price: z.number().positive().optional(),
   stock: z.number().int().min(0).optional(),
   category: z.string().optional(),
@@ -69,7 +74,7 @@ export const searchProducts = async (
     res.json({
       status: 'success',
       data: {
-        products,
+        products: serializeDecimals(products),
         pagination: {
           page: pageNum,
           limit: limitNum,
@@ -79,7 +84,7 @@ export const searchProducts = async (
       },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -108,10 +113,10 @@ export const listProducts = async (
 
     res.json({
       status: 'success',
-      products,
+      products: serializeDecimals(products),
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -124,10 +129,23 @@ export const createProduct = async (
   try {
     const data = createProductSchema.parse(req.body);
 
+    // Backwards-compatible normalization: accept price/stock/category inside details
+    const details = (data.details || {}) as Record<string, any>;
+    const price = data.price ?? details.price ?? 0;
+    const stock = data.stock ?? details.stock ?? 100;
+    const category = data.category ?? details.category;
+
     const product = await prisma.product.create({
       data: {
-        ...data,
+        sku: data.sku,
+        name: data.name,
+        description: data.description,
+        details: data.details,
+        price,
+        stock,
+        category,
         tags: data.tags || [],
+        imageUrl: data.imageUrl,
       },
     });
 
@@ -139,10 +157,10 @@ export const createProduct = async (
 
     res.status(201).json({
       status: 'success',
-      data: { product },
+      data: { product: serializeDecimals(product) },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -165,10 +183,10 @@ export const getProductById = async (
 
     res.json({
       status: 'success',
-      data: { product },
+      data: { product: serializeDecimals(product) },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -194,10 +212,10 @@ export const updateProduct = async (
 
     res.json({
       status: 'success',
-      data: { product },
+      data: { product: serializeDecimals(product) },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -221,9 +239,9 @@ export const deleteProduct = async (
 
     res.json({
       status: 'success',
-      message: 'Product deleted successfully',
+      message: t('products.deleted'),
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };

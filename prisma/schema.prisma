@@ -13,7 +13,7 @@ datasource db {
 // Customer table
 model Customer {
   id           String         @id @default(uuid())
-  phoneNumber  String         @unique @map("phone_number") @db.VarChar(15)
+  phoneNumber  String         @unique @map("phone_number") @db.VarChar(50)
   name         String?        @db.VarChar(100)
   email        String?        @db.VarChar(255)
   tags         String[]       @default([])
@@ -23,7 +23,6 @@ model Customer {
   // Relations
   conversations Conversation[]
   orders        Order[]
-  ordersExtended OrderExtended[]
 
   @@map("customers")
 }
@@ -34,7 +33,7 @@ model Conversation {
   customerId String   @map("customer_id")
   messages   Json     // JSON array of message objects
   context    Json?    // Contextual information
-  status     String   @default("unread") @db.VarChar(20) // unread, read, processing, resolved
+  status     String   @default("unread") @db.VarChar(20) // unread, read, processing, resolved, closed
   assignedTo String?  @map("assigned_to") // 分配给哪个客服
   priority   Int      @default(0) // 优先级 0-5
   lastMessageAt DateTime? @map("last_message_at") // 最后一条消息时间
@@ -58,8 +57,10 @@ model Conversation {
 // Product table
 model Product {
   id          String   @id @default(uuid())
+  sku         String?  @unique @db.VarChar(50)
   name        String   @db.VarChar(200)
   description String?  @db.Text
+  details     Json?
   price       Decimal  @db.Decimal(10, 2)
   stock       Int      @default(0)
   category    String?  @db.VarChar(100)
@@ -82,6 +83,7 @@ model Order {
   totalAmount     Decimal   @map("total_amount") @db.Decimal(10, 2)
   status          String    @default("pending") @db.VarChar(50) // pending, paid, shipped, delivered, cancelled
   shippingAddress String?   @map("shipping_address") @db.Text
+  notes           String?   @db.Text
   createdAt       DateTime  @default(now()) @map("created_at")
   updatedAt       DateTime  @updatedAt @map("updated_at")
 
@@ -102,6 +104,7 @@ model OrderItem {
   productId String   @map("product_id")
   quantity  Int
   price     Decimal  @db.Decimal(10, 2)
+  subtotal  Decimal  @db.Decimal(10, 2)
   createdAt DateTime @default(now()) @map("created_at")
 
   // Relations
@@ -178,7 +181,7 @@ model Tag {
 }
 
 // AI Configuration table
-model AIConfig {
+model AiConfig {
   id                    String   @id @default(uuid())
   purpose               String   @db.VarChar(20) // chat, voice
   openaiApiKey          String   @map("openai_api_key") @db.VarChar(255)
@@ -192,66 +195,6 @@ model AIConfig {
   @@index([isActive])
   @@index([purpose])
   @@map("ai_configs")
-}
-
-// Product table (extended for tool executor)
-model ProductExtended {
-  id          String   @id @default(uuid())
-  sku         String   @unique @db.VarChar(50)
-  name        String   @db.VarChar(200)
-  description String?  @db.Text
-  price       Decimal  @db.Decimal(10, 2)
-  stock       Int      @default(0)
-  category    String?  @db.VarChar(100)
-  attributes  Json?    // Additional attributes
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
-
-  // Relations
-  orderItems  OrderItemExtended[]
-
-  @@index([category])
-  @@index([sku])
-  @@map("products_extended")
-}
-
-// Order table (extended for tool executor)
-model OrderExtended {
-  id              String    @id @default(uuid())
-  customerId      String    @map("customer_id")
-  totalAmount     Decimal   @map("total_amount") @db.Decimal(10, 2)
-  status          String    @default("pending") @db.VarChar(50) // pending, processing, shipped, delivered, cancelled
-  shippingAddress Json?     @map("shipping_address")
-  notes           String?   @db.Text
-  createdAt       DateTime  @default(now()) @map("created_at")
-  updatedAt       DateTime  @updatedAt @map("updated_at")
-
-  // Relations
-  customer        Customer  @relation(fields: [customerId], references: [id], onDelete: Cascade)
-  items           OrderItemExtended[]
-
-  @@index([customerId])
-  @@index([status])
-  @@map("orders_extended")
-}
-
-// Order Item table (extended)
-model OrderItemExtended {
-  id        String   @id @default(uuid())
-  orderId   String   @map("order_id")
-  productId String   @map("product_id")
-  quantity  Int
-  price     Decimal  @db.Decimal(10, 2)
-  subtotal  Decimal  @db.Decimal(10, 2)
-  createdAt DateTime @default(now()) @map("created_at")
-
-  // Relations
-  order     OrderExtended @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  product   ProductExtended @relation(fields: [productId], references: [id], onDelete: Restrict)
-
-  @@index([orderId])
-  @@index([productId])
-  @@map("order_items_extended")
 }
 
 // Knowledge base table

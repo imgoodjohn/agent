@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { ChatService } from '../services/ai/chatService';
-import { AIService } from '../services/ai/aiService';
+import { t } from '../utils/i18n';
 import { logger } from '../utils/logger';
 import { z } from 'zod';
 import prisma from '../config/database';
@@ -28,11 +28,9 @@ const whatsappVoiceSchema = z.object({
 
 class AIController {
   private chatService: ChatService;
-  private aiService: AIService;
 
   constructor() {
     this.chatService = new ChatService();
-    this.aiService = new AIService('chat');
   }
 
   // 处理聊天消息
@@ -113,11 +111,19 @@ class AIController {
 
       // 如果需要人工介入，更新会话状态并实时推送给所有客服
       if (result.requiresHuman && conversation.status !== 'processing') {
-        await prisma.conversation.update({
+        conversation = await prisma.conversation.update({
           where: { id: conversation.id },
           data: {
             status: 'processing',
             assignedTo: null, // 未分配，等待客服接管
+          },
+          include: {
+            customer: {
+              select: {
+                phoneNumber: true,
+                name: true,
+              },
+            },
           },
         });
 
@@ -197,7 +203,7 @@ class AIController {
       logger.error('Chat processing failed', { error: error.message });
       res.status(400).json({
         status: 'error',
-        message: error.message,
+        message: t('errors.internal_server_error'),
       });
     }
   };
@@ -302,7 +308,7 @@ class AIController {
       logger.error('Voice processing failed', { error: error.message });
       res.status(400).json({
         status: 'error',
-        message: error.message,
+        message: t('errors.internal_server_error'),
       });
     }
   };
@@ -403,7 +409,7 @@ class AIController {
       logger.error('WhatsApp voice processing failed', { error: error.message });
       res.status(400).json({
         status: 'error',
-        message: error.message,
+        message: t('errors.internal_server_error'),
       });
     }
   };

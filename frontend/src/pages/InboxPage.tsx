@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
-import { Layout, List, Card, Input, Button, Tag, Space, Avatar, Badge, Empty, Spin, message } from 'antd'
-import { SearchOutlined, UserOutlined, PhoneOutlined } from '@ant-design/icons'
+import { Layout, List, Input, Button, Tag, Space, Avatar, Empty, Spin, message } from 'antd'
+import { SearchOutlined, UserOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import { useWebSocketStore } from '../store/websocketStore'
 import ChatPanel from '../components/ChatPanel'
@@ -10,7 +10,7 @@ const { Sider, Content } = Layout
 
 interface Conversation {
   id: string
-  status: 'unread' | 'read' | 'processing' | 'resolved'
+  status: 'unread' | 'read' | 'processing' | 'resolved' | 'closed'
   priority: number
   lastMessageAt: string
   lastCustomerMessageAt?: string
@@ -95,7 +95,7 @@ export default function InboxPage() {
     })
 
     // 会话更新
-    socket.on('conversation:updated', ({ conversationId, update }: any) => {
+    socket.on('conversation:updated', ({ update }: any) => {
       if (update.takenOver) {
         message.info(`会话已被 ${update.agentName} 接管`)
         loadConversations()
@@ -126,6 +126,7 @@ export default function InboxPage() {
       read: 'blue',
       processing: 'orange',
       resolved: 'green',
+      closed: 'default',
     }
     return colors[status] || 'default'
   }

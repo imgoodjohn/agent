@@ -1,4 +1,5 @@
-import { Request, Response, NextFunction } from 'express';
+import { Response, NextFunction } from 'express';
+import { randomUUID } from 'crypto';
 import { z } from 'zod';
 import prisma from '../config/database';
 import { AppError } from '../middleware/errorHandler';
@@ -36,7 +37,7 @@ export const sendMessage = async (
     // Append message to conversation
     const messages = conversation.messages as any[];
     const newMessage = {
-      id: crypto.randomUUID(),
+      id: randomUUID(),
       content,
       sender,
       timestamp: new Date().toISOString(),
@@ -50,7 +51,7 @@ export const sendMessage = async (
     const updatedConversation = await prisma.conversation.update({
       where: { id: conversationId },
       data: {
-        messages,
+        messages: messages as any,
       },
       include: {
         customer: {
@@ -78,6 +79,6 @@ export const sendMessage = async (
       },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };

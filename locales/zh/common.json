@@ -1,4 +1,8 @@
 {
+  "products": {
+    "deleted": "商品删除成功"
+  },
+  "switched_to_ai": "已切换为 AI 模式",
   "app_name": "WhatsApp AI 客服系统",
   "welcome": "欢迎",
   "success": "成功",

@@ -46,7 +46,7 @@ router.get(
       return res.status(404).json({ message: 'Knowledge item not found' });
     }
 
-    res.json(item);
+    return res.json(item);
   })
 );
 
@@ -69,7 +69,7 @@ router.post(
       },
     });
 
-    res.status(201).json(item);
+    return res.status(201).json(item);
   })
 );
 
@@ -130,7 +130,7 @@ router.post(
       orderBy: { updatedAt: 'desc' },
     });
 
-    res.json({ items });
+    return res.json({ items });
   })
 );
 

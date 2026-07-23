@@ -20,14 +20,14 @@ router.get('/webhook', async (req: Request, res: Response) => {
 
     if (mode === 'subscribe' && token === config?.whatsappVerifyToken) {
       logger.info('Webhook verified successfully');
-      res.status(200).send(challenge);
+      return res.status(200).send(challenge);
     } else {
       logger.warn('Webhook verification failed', { mode, token });
-      res.sendStatus(403);
+      return res.sendStatus(403);
     }
   } catch (error) {
     logger.error('Webhook verification error', { error });
-    res.sendStatus(500);
+    return res.sendStatus(500);
   }
 });
 
@@ -43,9 +43,9 @@ router.post('/webhook', async (req: Request, res: Response) => {
         where: { isActive: true },
       });
 
-      if (config?.whatsappVerifyToken) {
+      if (config?.metaAppSecret) {
         const expectedSignature = crypto
-          .createHmac('sha256', config.whatsappVerifyToken)
+          .createHmac('sha256', config.metaAppSecret)
           .update(JSON.stringify(body))
           .digest('hex');
 
@@ -72,8 +72,11 @@ router.post('/webhook', async (req: Request, res: Response) => {
         }
       }
     }
+
+    return;
   } catch (error) {
     logger.error('Webhook processing error', { error });
+    return res.sendStatus(500);
   }
 });
 
@@ -96,8 +99,6 @@ async function handleIncomingMessage(message: any, value: any) {
       where: { phoneNumber },
     });
 
-    let isNewCustomer = false;
-
     if (!customer) {
       // 自动创建新客户
       const profile = value.contacts?.find((c: any) => c.wa_id === phoneNumber)?.profile;
@@ -108,8 +109,6 @@ async function handleIncomingMessage(message: any, value: any) {
           tags: ['whatsapp', 'new_customer'], // 仅新客户打默认标签
         },
       });
-
-      isNewCustomer = true;
 
       logger.info('New customer created from WhatsApp', {
         customerId: customer.id,

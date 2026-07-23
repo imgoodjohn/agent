@@ -70,7 +70,7 @@ router.get(
       return res.status(404).json({ message: 'Customer not found' });
     }
 
-    res.json(customer);
+    return res.json(customer);
   })
 );
 
@@ -93,7 +93,7 @@ router.post(
       },
     });
 
-    res.status(201).json(customer);
+    return res.status(201).json(customer);
   })
 );
 

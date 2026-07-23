@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { authenticate } from '../middleware/auth';
 import prisma from '../config/database';
 import { asyncHandler } from '../middleware/errorHandler';
+import { t } from '../utils/i18n';
+import { serializeDecimals } from '../utils/serialize';
 
 const router = Router();
 
@@ -11,22 +13,22 @@ router.use(authenticate);
 // 获取配置
 router.get(
   '/config',
-  asyncHandler(async (req, res) => {
+  asyncHandler(async (_req, res) => {
     // 获取 AI 配置
-    const aiConfig = await prisma.aIConfig.findFirst({
+    const aiConfig = await prisma.aiConfig.findFirst({
       where: { purpose: 'chat' },
     });
 
     // 获取集成配置
     const integrationConfig = await prisma.integrationConfig.findFirst();
 
-    res.json({
+    return res.json({
       aiConfig: aiConfig
         ? {
             openaiApiKey: aiConfig.openaiApiKey,
             openaiModel: aiConfig.openaiModel,
             customEndpoint: aiConfig.customEndpoint,
-            confidenceThreshold: aiConfig.confidenceThreshold,
+            confidenceThreshold: aiConfig.confidenceThreshold?.toNumber() || 0.7,
           }
         : null,
       integrationConfig: integrationConfig
@@ -49,16 +51,16 @@ router.put(
     const { openaiApiKey, openaiModel, customEndpoint, confidenceThreshold } = req.body;
 
     if (!openaiApiKey || !openaiModel || confidenceThreshold === undefined) {
-      return res.status(400).json({ message: 'Missing required fields' });
+      return res.status(400).json({ message: t('errors.missing_required_fields') });
     }
 
     // 查找或创建 chat 配置
-    let config = await prisma.aIConfig.findFirst({
+    let config = await prisma.aiConfig.findFirst({
       where: { purpose: 'chat' },
     });
 
     if (config) {
-      config = await prisma.aIConfig.update({
+      config = await prisma.aiConfig.update({
         where: { id: config.id },
         data: {
           openaiApiKey,
@@ -68,7 +70,7 @@ router.put(
         },
       });
     } else {
-      config = await prisma.aIConfig.create({
+      config = await prisma.aiConfig.create({
         data: {
           purpose: 'chat',
           openaiApiKey,
@@ -79,7 +81,15 @@ router.put(
       });
     }
 
-    res.json(config);
+    return res.json({
+      status: 'success',
+      aiConfig: config ? serializeDecimals({
+        openaiApiKey: config.openaiApiKey,
+        openaiModel: config.openaiModel,
+        customEndpoint: config.customEndpoint,
+        confidenceThreshold: config.confidenceThreshold,
+      }) : null,
+    });
   })
 );
 
@@ -96,7 +106,7 @@ router.put(
     } = req.body;
 
     if (!whatsappAccessToken || !whatsappPhoneNumberId || !whatsappVerifyToken) {
-      return res.status(400).json({ message: 'Missing required WhatsApp fields' });
+      return res.status(400).json({ message: t('errors.missing_whatsapp_fields') });
     }
 
     let config = await prisma.integrationConfig.findFirst();
@@ -124,7 +134,7 @@ router.put(
       });
     }
 
-    res.json(config);
+    return res.json({ status: 'success' });
   })
 );
 

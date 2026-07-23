@@ -10,7 +10,7 @@ export interface AuthRequest extends Request {
 
 export const authenticate = (
   req: AuthRequest,
-  res: Response,
+  _res: Response,
   next: NextFunction
 ) => {
   try {
@@ -30,12 +30,12 @@ export const authenticate = (
     req.userRole = decoded.role;
     next();
   } catch (error) {
-    next(new AppError(401, t('errors.invalid_token')));
+    return next(new AppError(401, t('errors.invalid_token')));
   }
 };
 
 export const authorize = (...roles: string[]) => {
-  return (req: AuthRequest, res: Response, next: NextFunction) => {
+  return (req: AuthRequest, _res: Response, next: NextFunction) => {
     if (!req.userRole || !roles.includes(req.userRole)) {
       return next(new AppError(403, t('errors.forbidden')));
     }

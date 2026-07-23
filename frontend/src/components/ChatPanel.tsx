@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { Card, Input, Button, Space, Tag, Avatar, message, Modal } from 'antd'
-import { SendOutlined, AudioOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined } from '@ant-design/icons'
+import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import dayjs from 'dayjs'
 
@@ -52,7 +52,7 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
     setSending(true)
     try {
       await api.post('/ai/chat', {
-        customerId: conversation.customer.phoneNumber,
+        customerId: conversation.customer.id,
         message: inputValue,
         conversationId: conversation.id,
       })
@@ -151,7 +151,7 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
           marginBottom: 16,
         }}
       >
-        <Space align="start" direction={isCustomer ? 'horizontal' : 'horizontal-reverse'}>
+        <Space align="start" style={{ flexDirection: isCustomer ? 'row' : 'row-reverse' }}>
           <Avatar
             icon={isCustomer ? <UserOutlined /> : isAI ? <RobotOutlined /> : <UserOutlined />}
             style={{

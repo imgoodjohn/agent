@@ -1,22 +1,7 @@
 import { useState, useEffect } from 'react'
-import { Card, Form, Input, InputNumber, Button, message, Tabs, Space, Divider } from 'antd'
+import { Card, Form, Input, InputNumber, Button, message, Tabs, Divider } from 'antd'
 import { SaveOutlined } from '@ant-design/icons'
 import api from '../utils/api'
-
-interface AIConfig {
-  openaiApiKey: string
-  openaiModel: string
-  customEndpoint?: string
-  confidenceThreshold: number
-}
-
-interface IntegrationConfig {
-  whatsappAccessToken?: string
-  whatsappPhoneNumberId?: string
-  whatsappVerifyToken?: string
-  metaAppId?: string
-  metaAppSecret?: string
-}
 
 export default function SettingsPage() {
   const [aiForm] = Form.useForm()

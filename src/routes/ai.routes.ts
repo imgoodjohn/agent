@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import aiController from '../controllers/ai.controller';
-import { authenticate } from '../middlewares/auth.middleware';
+import { authenticate } from '../middleware/auth';
 
 const router = Router();
 
@@ -11,7 +11,7 @@ const upload = multer({
   limits: {
     fileSize: 10 * 1024 * 1024, // 10MB
   },
-  fileFilter: (req, file, cb) => {
+  fileFilter: (_req: any, file, cb) => {
     const allowedMimes = ['audio/ogg', 'audio/mpeg', 'audio/wav', 'audio/webm', 'audio/mp4'];
     if (allowedMimes.includes(file.mimetype)) {
       cb(null, true);

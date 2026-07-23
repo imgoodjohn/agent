@@ -180,7 +180,7 @@ export class ChatService {
     const customer = await prisma.customer.findUnique({
       where: { id: customerId },
       include: {
-        ordersExtended: {
+        orders: {
           take: 5,
           orderBy: { createdAt: 'desc' },
           include: {
@@ -217,7 +217,7 @@ export class ChatService {
     // 获取客户最近关注的产品类型（用于上下文）
     const recentCategories = [
       ...new Set(
-        customer?.ordersExtended
+        customer?.orders
           .flatMap(o => o.items.map(i => i.product.category))
           .filter(Boolean) || []
       ),
@@ -230,7 +230,7 @@ export class ChatService {
 - Name: ${customer.name || 'Unknown'}
 - Email: ${customer.email || 'Unknown'}
 - Current Tags: ${(customer.tags || []).join(', ') || 'None'}
-- Recent Orders: ${customer.ordersExtended?.length || 0}
+- Recent Orders: ${customer.orders?.length || 0}
 - Recent Product Interests: ${recentCategories.join(', ') || 'None'}`
       : '';
 
@@ -295,7 +295,7 @@ IMPORTANT: The "message" field MUST be in ${language}, and "message_zh" MUST be 
     const customer = await prisma.customer.findUnique({
       where: { id: customerId },
       include: {
-        ordersExtended: {
+        orders: {
           take: 5,
           orderBy: { createdAt: 'desc' },
           include: {
@@ -313,7 +313,7 @@ IMPORTANT: The "message" field MUST be in ${language}, and "message_zh" MUST be 
 
     const contextTags = [
       ...new Set(
-        customer?.ordersExtended
+        customer?.orders
           .flatMap(o => o.items.map(i => i.product.category))
           .filter(Boolean) || []
       ),

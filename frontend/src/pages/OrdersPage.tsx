@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Table, Button, Input, Space, Tag, Modal, Form, message, Card, Select } from 'antd'
+import { Table, Button, Input, Space, Tag, Modal, message, Card, Select } from 'antd'
 import { SearchOutlined, EyeOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import type { ColumnsType } from 'antd/es/table'
@@ -41,7 +41,7 @@ export default function OrdersPage() {
           status: statusFilter === 'all' ? undefined : statusFilter,
         },
       })
-      setOrders(response.orders)
+      setOrders(response.data.orders)
     } catch (error) {
       message.error('加载失败')
     } finally {

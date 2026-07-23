@@ -1,6 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
-import { z } from 'zod';
 import prisma from '../config/database';
+import { t } from '../utils/i18n';
 import { logger } from '../utils/logger';
 import { getWebSocketService } from '../services/websocket.service';
 
@@ -21,7 +21,7 @@ export const takeOverConversation = async (
     if (!userId) {
       return res.status(401).json({
         status: 'error',
-        message: 'Unauthorized',
+        message: t('errors.unauthorized'),
       });
     }
 
@@ -34,7 +34,7 @@ export const takeOverConversation = async (
     if (existingConversation?.assignedTo && existingConversation.assignedTo !== userId) {
       return res.status(409).json({
         status: 'error',
-        message: 'Conversation already taken by another agent',
+        message: t('errors.conversation_already_taken'),
       });
     }
 
@@ -86,6 +86,6 @@ export const takeOverConversation = async (
       data: { conversation },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };

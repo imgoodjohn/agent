@@ -1,4 +1,4 @@
-import { Request, Response, NextFunction } from 'express';
+import { Response, NextFunction } from 'express';
 import { z } from 'zod';
 import prisma from '../config/database';
 import { AppError } from '../middleware/errorHandler';
@@ -66,7 +66,7 @@ export const createConversation = async (
       data: { conversation },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -101,7 +101,7 @@ export const getConversationById = async (
       data: { conversation },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
 
@@ -152,6 +152,6 @@ export const listConversations = async (
       },
     });
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };
