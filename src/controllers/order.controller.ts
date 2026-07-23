@@ -6,6 +6,7 @@ import { AuthRequest } from '../middleware/auth';
 import { t } from '../utils/i18n';
 import { logger } from '../utils/logger';
 import { serializeDecimals } from '../utils/serialize';
+import { WorkflowService } from '../services/workflow.service';
 
 // Validation schemas
 const createOrderSchema = z.object({
@@ -15,6 +16,8 @@ const createOrderSchema = z.object({
   quantity: z.number().int().min(1).default(1),
   shippingAddress: z.string().optional(),
 });
+
+const workflowService = new WorkflowService();
 
 const listOrdersSchema = z.object({
   page: z.string().optional().default('1'),
@@ -100,6 +103,12 @@ export const createOrder = async (
       customerId,
       productId,
       userId: req.userId,
+    });
+
+    await workflowService.trigger('order_created', {
+      customerId,
+      orderId: order.id,
+      status: order.status,
     });
 
     // Attach a single product alias for backward compatibility
@@ -281,6 +290,12 @@ export const updateOrderStatus = async (
       orderId: id,
       status,
       userId: req.userId,
+    });
+
+    await workflowService.trigger('order_status_changed', {
+      customerId: order.customerId,
+      orderId: order.id,
+      status,
     });
 
     const responseOrder = {

@@ -21,8 +21,9 @@ model Customer {
   updatedAt    DateTime       @updatedAt @map("updated_at")
 
   // Relations
-  conversations Conversation[]
-  orders        Order[]
+  conversations    Conversation[]
+  orders           Order[]
+  scheduledMessages ScheduledMessage[]
 
   @@map("customers")
 }
@@ -335,6 +336,39 @@ model MetaAdReport {
   @@index([accountId])
   @@index([reportDate])
   @@map("meta_ad_reports")
+}
+
+// Workflow automation rules for customer follow-up and delayed messages
+model WorkflowRule {
+  id            String  @id @default(uuid())
+  name          String  @db.VarChar(100)
+  trigger       String  @db.VarChar(50) // order_created, order_status_changed, conversation_closed
+  delayMinutes  Int     @map("delay_minutes") @default(0)
+  action        String  @db.VarChar(50) // send_message, add_tag
+  payload       Json    // { message?: string; tag?: string }
+  isActive      Boolean @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  @@map("workflow_rules")
+}
+
+// Scheduled messages for workflow automation
+model ScheduledMessage {
+  id          String    @id @default(uuid())
+  customerId  String    @map("customer_id")
+  content     String    @db.Text
+  scheduledAt DateTime  @map("scheduled_at")
+  sent        Boolean   @default(false)
+  sentAt      DateTime? @map("sent_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@index([scheduledAt])
+  @@index([sent])
+  @@map("scheduled_messages")
 }
 
 // Budget automation rules
