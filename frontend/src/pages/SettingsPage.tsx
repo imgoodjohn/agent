@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react'
 import { Card, Form, Input, InputNumber, Button, message, Tabs, Divider } from 'antd'
 import { SaveOutlined } from '@ant-design/icons'
 import api from '../utils/api'
+import MetaAdsSettings from '../components/MetaAdsSettings'
+import WorkflowSettings from '../components/WorkflowSettings'
 
 export default function SettingsPage() {
   const [aiForm] = Form.useForm()
@@ -133,6 +135,16 @@ export default function SettingsPage() {
                 </Form.Item>
               </Form>
             ),
+          },
+          {
+            key: 'meta',
+            label: 'Meta 广告',
+            children: <MetaAdsSettings />,
+          },
+          {
+            key: 'workflow',
+            label: '工作流',
+            children: <WorkflowSettings />,
           },
           {
             key: 'integration',
