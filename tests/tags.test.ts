@@ -68,23 +68,27 @@ describe('Tagging System', () => {
     expect(removeRes.body.data.customer.tags).not.toContain('new-tag');
   });
 
-  it('toolExecutor.searchProducts adds sku tag on exact SKU match', async () => {
+  it('toolExecutor.searchProducts does not auto-add sku tag; add_customer_tag tool is available', async () => {
     const { ToolExecutor } = await import('../src/services/ai/toolExecutor');
     const executor = new ToolExecutor();
 
     const customer = await prisma.customer.create({
-      data: { phoneNumber: '+8613900006666', name: 'Sku Tag Customer' },
+      data: { phoneNumber: `+861390000${Date.now()}`, name: 'Sku Tag Customer' },
     });
 
     const product = await prisma.product.create({
-      data: { sku: 'TAG-SKU-001', name: 'Tag Product', price: 20, stock: 30 },
+      data: { sku: `TAG-SKU-${Date.now()}`, name: 'Tag Product', price: 20, stock: 30 },
     });
 
-    const result = await executor.searchProducts({ query: 'TAG-SKU-001', customerId: customer.id });
+    const result = await executor.searchProducts({ query: product.sku, customerId: customer.id });
     expect(result.success).toBe(true);
 
     const updated = await prisma.customer.findUnique({ where: { id: customer.id } });
-    expect(updated?.tags).toContain('sku:TAG-SKU-001');
+    expect(updated?.tags).not.toContain(`sku:${product.sku}`);
+
+    // The agent can still call add_customer_tag explicitly
+    const add = await executor.addCustomerTag({ customerId: customer.id, tag: `sku:${product.sku}` });
+    expect(add.success).toBe(true);
 
     await prisma.product.delete({ where: { id: product.id } });
     await prisma.customer.delete({ where: { id: customer.id } });

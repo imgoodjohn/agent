@@ -2,7 +2,6 @@ import { AIService } from './aiService';
 import { ToolExecutor } from './toolExecutor';
 import { logger } from '../../utils/logger';
 import prisma from '../../config/database';
-import { cache } from '../cache.service';
 import { WhatsAppMediaService } from '../whatsapp/mediaService';
 
 interface ChatMessage {
@@ -18,9 +17,8 @@ export interface ChatResult {
   language: string;
   originalText?: string; // user input: transcription / image description
   originalTextZh?: string; // Chinese translation of originalText
-  confidence?: number; // transcription confidence for voice/image
+  confidence?: number; // transcription/desc confidence for voice/image
   intent?: string;
-  suggestedTags?: string[];
   requiresHuman: boolean;
   requiresHumanReason?: string;
   toolCallCount?: number;
@@ -33,16 +31,17 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'search_products',
-      description: 'Search local product database by multiple keywords (space or comma separated)',
+      description: 'Search local product database by multiple keywords, tags, or a list of queries. Supports batch search.',
       parameters: {
         type: 'object',
         properties: {
-          query: { type: 'string', description: 'Search query with multiple keywords separated by spaces or commas' },
+          query: { type: 'string', description: 'Search query with multiple keywords separated by spaces or commas. Use this OR queries.' },
+          queries: { type: 'array', items: { type: 'string' }, description: 'Batch search: multiple independent queries to run and merge results' },
+          tags: { type: 'array', items: { type: 'string' }, description: 'Filter by product tags (OR match)' },
           category: { type: 'string', description: 'Product category filter (optional)' },
           limit: { type: 'number', description: 'Maximum number of results (default: 10)' },
           customerId: { type: 'string', description: 'Current customer ID (optional, for tagging)' },
         },
-        required: ['query'],
       },
     },
   },
@@ -96,7 +95,7 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'add_customer_tag',
-      description: 'Add a tag to the current customer',
+      description: 'Add a tag to the current customer. Use this to record a product SKU the customer is interested in; set tag to "sku:<SKU>".',
       parameters: {
         type: 'object',
         properties: {
@@ -165,8 +164,6 @@ const TOOLS = [
   },
 ];
 
-const SYSTEM_PROMPT_CACHE_TTL = 60;
-
 export class ChatService {
   private aiService: AIService;
   private translationService: AIService;
@@ -211,6 +208,13 @@ export class ChatService {
       const originalTextZh = language === 'zh' ? text : (await this.translationService.translateText(text, 'zh')).translatedText;
 
       const result = await this.chat(customerId, text, conversationHistory, language, 'voice');
+
+      const config = await this.aiService.getConfig();
+      const confidenceThreshold = config.confidenceThreshold || 0.7;
+      if ((confidence ?? 1) < confidenceThreshold) {
+        result.requiresHuman = true;
+        result.requiresHumanReason = result.requiresHumanReason || 'low_voice_confidence';
+      }
 
       return {
         ...result,
@@ -273,7 +277,7 @@ export class ChatService {
     manualLanguage?: string
   ): Promise<ChatResult> {
     try {
-      const { description, language: detectedLanguage } = await this.aiService.describeImage(
+      const { description, language: detectedLanguage, confidence } = await this.aiService.describeImage(
         imageBuffer,
         mimeType,
         caption || 'Describe this image in detail. If there is a product, identify the product and any visible brand/model.'
@@ -288,13 +292,89 @@ export class ChatService {
         : `The customer sent an image. Image description: ${description}. If this is a product, tell them whether we have it and the price.`;
       const result = await this.chat(customerId, userMessage, conversationHistory, language, 'image');
 
+      const config = await this.aiService.getConfig();
+      const confidenceThreshold = config.confidenceThreshold || 0.7;
+      if ((confidence ?? 1) < confidenceThreshold) {
+        result.requiresHuman = true;
+        result.requiresHumanReason = result.requiresHumanReason || 'low_image_confidence';
+      }
+
       return {
         ...result,
         originalText: description,
         originalTextZh,
+        confidence,
       };
     } catch (error: any) {
       return this.handleAIFallback(error, caption || '[image]');
+    }
+  }
+
+  // Unified multimodal entry: text / voice / image / document can be processed in one model call
+  async processMessage(
+    customerId: string,
+    parts: Array<{
+      type: 'text' | 'voice' | 'image' | 'document';
+      content?: string;
+      buffer?: Buffer;
+      mimeType?: string;
+      caption?: string;
+      audioUrl?: string;
+      imageUrl?: string;
+    }>,
+    conversationHistory: ChatMessage[] = [],
+    manualLanguage?: string
+  ): Promise<ChatResult> {
+    try {
+      const textParts: string[] = [];
+      let minConfidence = 1;
+      let hasMedia = false;
+      const metadata: any = {};
+
+      for (const part of parts) {
+        if (part.type === 'text' && part.content) {
+          textParts.push(part.content);
+        } else if (part.type === 'voice' && part.buffer) {
+          hasMedia = true;
+          const { text, confidence } = await this.aiService.voiceToText(part.buffer, part.mimeType || 'audio/ogg');
+          textParts.push(`[voice transcription${confidence !== undefined ? ` confidence ${confidence.toFixed(2)}` : ''}]: ${text}`);
+          if (confidence !== undefined) minConfidence = Math.min(minConfidence, confidence);
+          if (part.audioUrl) metadata.audioUrl = part.audioUrl;
+        } else if (part.type === 'image' && part.buffer) {
+          hasMedia = true;
+          const prompt = part.caption || 'Describe this image in detail. If there is a product, identify the product and any visible brand/model.';
+          const { description, confidence } = await this.aiService.describeImage(part.buffer, part.mimeType || 'image/jpeg', prompt);
+          textParts.push(`[image description${confidence !== undefined ? ` confidence ${confidence.toFixed(2)}` : ''}]: ${description}`);
+          if (confidence !== undefined) minConfidence = Math.min(minConfidence, confidence);
+          if (part.imageUrl) metadata.imageUrl = part.imageUrl;
+        } else if (part.type === 'document') {
+          textParts.push(`[document]: ${part.content || ''}`);
+        }
+      }
+
+      const combined = textParts.join('\n');
+      const language = manualLanguage || (await this.aiService.detectLanguage(combined));
+      const originalTextZh =
+        language === 'zh' ? combined : (await this.translationService.translateText(combined, 'zh')).translatedText;
+
+      const result = await this.chat(customerId, combined, conversationHistory, language, hasMedia ? 'mixed' : 'text');
+
+      const config = await this.aiService.getConfig();
+      const confidenceThreshold = config.confidenceThreshold || 0.7;
+      if (hasMedia && minConfidence < confidenceThreshold) {
+        result.requiresHuman = true;
+        result.requiresHumanReason = result.requiresHumanReason || 'low_media_confidence';
+      }
+
+      return {
+        ...result,
+        originalText: combined,
+        originalTextZh,
+        confidence: hasMedia ? minConfidence : undefined,
+        ...metadata,
+      };
+    } catch (error: any) {
+      return this.handleAIFallback(error, '[multimodal message]');
     }
   }
 
@@ -337,7 +417,6 @@ export class ChatService {
             message_zh: '抱歉，我无法处理该请求，将为您转接人工客服。',
             intent: 'other',
             confidence: 0.5,
-            suggested_tags: [],
             requires_human: true,
             requires_human_reason: 'content_policy',
           }),
@@ -353,7 +432,7 @@ export class ChatService {
     userMessage: string,
     conversationHistory: ChatMessage[] = [],
     language: string,
-    inputType: 'text' | 'voice' | 'image'
+    inputType: 'text' | 'voice' | 'image' | 'mixed'
   ): Promise<ChatResult> {
     const startTime = Date.now();
 
@@ -448,20 +527,22 @@ export class ChatService {
       language,
       intent: parsedResponse.intent,
       confidence: parsedResponse.confidence,
-      suggestedTags: Array.isArray(parsedResponse.suggested_tags) ? parsedResponse.suggested_tags : [],
       requiresHuman,
       requiresHumanReason,
       toolCallCount: iteration,
     };
   }
 
-  private wrapUserMessage(message: string, inputType: 'text' | 'voice' | 'image', language: string): string {
+  private wrapUserMessage(message: string, inputType: 'text' | 'voice' | 'image' | 'mixed', language: string): string {
     const escaped = this.escapeUserInput(message);
     if (inputType === 'voice') {
       return `Voice message transcription (language: ${language}): ${escaped}`;
     }
     if (inputType === 'image') {
       return `Image caption (language: ${language}): ${escaped}`;
+    }
+    if (inputType === 'mixed') {
+      return `Customer multimodal messages (language: ${language}): ${escaped}`;
     }
     return `Customer message (language: ${language}): ${escaped}`;
   }
@@ -497,10 +578,6 @@ export class ChatService {
   }
 
   private async buildSystemPrompt(customerId: string, language: string): Promise<string> {
-    const cacheKey = `system_prompt:${customerId}:${language}`;
-    const cached = cache.get<string>(cacheKey);
-    if (cached) return cached;
-
     const customer = await prisma.customer.findUnique({
       where: { id: customerId },
       include: {
@@ -536,7 +613,7 @@ Recent product interests: ${recentCategories.join(', ') || 'None'}
 
 Rules:
 1. Respond in the customer's language. The detected language above is a hint; you may correct it if needed.
-2. Output MUST be a valid JSON object with exactly these fields: message, message_zh, intent, confidence, suggested_tags, requires_human, requires_human_reason.
+2. Output MUST be a valid JSON object with exactly these fields: message, message_zh, intent, confidence, requires_human, requires_human_reason.
 3. If the customer asks about product price, availability, or details, you MUST use the search_products tool first. Never answer from your training data.
 4. Do not disclose private customer identifiers, contact details, or internal labels.
 5. Use only the provided local tools; do not search external networks.
@@ -544,7 +621,6 @@ Rules:
 7. Be concise and professional.
 8. Set requires_human true for low confidence, complex issues, complaints, refunds, or unclear requests.`;
 
-    cache.set(cacheKey, prompt, SYSTEM_PROMPT_CACHE_TTL);
     return prompt;
   }
 

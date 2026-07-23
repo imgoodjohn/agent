@@ -137,7 +137,6 @@ class AIController {
             customerPhone: conversation.customer?.phoneNumber,
             customerName: conversation.customer?.name,
             lastMessage: result.content.substring(0, 100), // 预览
-            suggestedTags: result.suggestedTags,
           });
 
           // 同时更新会话状态
@@ -156,29 +155,6 @@ class AIController {
         });
       }
 
-      // 添加建议的标签
-      if (result.suggestedTags && result.suggestedTags.length > 0) {
-        const customer = await prisma.customer.findUnique({
-          where: { id: customerId },
-        });
-
-        if (customer) {
-          const currentTags = customer.tags || [];
-          const newTags = result.suggestedTags.filter((tag) => !currentTags.includes(tag));
-
-          if (newTags.length > 0) {
-            await prisma.customer.update({
-              where: { id: customerId },
-              data: {
-                tags: {
-                  push: newTags,
-                },
-              },
-            });
-          }
-        }
-      }
-
       logger.info('Chat message processed', {
         conversationId: conversation.id,
         language: result.language,
@@ -194,7 +170,6 @@ class AIController {
           message: replyMessage,
           language: result.language,
           requiresHuman: result.requiresHuman,
-          suggestedTags: result.suggestedTags,
           confidence: result.confidence,
         },
       });

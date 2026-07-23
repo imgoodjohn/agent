@@ -10,126 +10,112 @@ interface ToolResult {
 }
 
 export class ToolExecutor {
-  // 搜索商品（支持多关键词，类似RAG效果）
+  // 搜索商品（支持多关键词、标签过滤、批量查询，类似 RAG 召回排序）
   async searchProducts(params: {
-    query: string;
+    query?: string;
+    queries?: string[];
+    tags?: string[];
     category?: string;
     limit?: number;
     contextTags?: string[]; // 上下文中的产品类型标签
     customerId?: string;
   }): Promise<ToolResult> {
     try {
-      const { query, category, limit = 10, contextTags = [], customerId } = params;
+      const {
+        query,
+        queries = [],
+        tags = [],
+        category,
+        limit = 10,
+        contextTags = [],
+        customerId,
+      } = params;
 
-      logger.debug('Searching products', { query, category, limit, contextTags, customerId });
+      const allQueries = queries.length > 0 ? queries : [query || ''];
+      logger.debug('Searching products', { queries: allQueries, tags, category, limit, contextTags, customerId });
 
-      // 分词：支持多关键词（空格或逗号分隔）
-      const keywords = query
-        .split(/[\s,，]+/)
-        .filter(k => k.length > 0)
-        .map(k => k.trim().toLowerCase());
+      const productMap = new Map<string, any>();
 
-      // 构建多关键词搜索条件（名称、描述、SKU、标签）
-      const searchConditions: Prisma.ProductWhereInput[] = keywords.map(keyword => ({
-        OR: [
-          { name: { contains: keyword, mode: Prisma.QueryMode.insensitive } },
-          { description: { contains: keyword, mode: Prisma.QueryMode.insensitive } },
-          { sku: { contains: keyword, mode: Prisma.QueryMode.insensitive } },
-          { tags: { has: keyword } },
-        ],
-      }));
+      for (const q of allQueries) {
+        const keywords = q
+          .split(/[\s,，]+/)
+          .filter(k => k.length > 0)
+          .map(k => k.trim().toLowerCase());
 
-      // 如果有上下文标签，优先匹配这些类别
-      const categoryConditions: Prisma.ProductWhereInput[] = [];
-      if (category) {
-        categoryConditions.push({ category });
-      }
-      if (contextTags.length > 0) {
-        categoryConditions.push({ category: { in: contextTags } });
-      }
+        // 构建多关键词搜索条件（名称、描述、SKU、标签）
+        const keywordConditions: Prisma.ProductWhereInput[] = keywords.map(keyword => ({
+          OR: [
+            { name: { contains: keyword, mode: Prisma.QueryMode.insensitive } },
+            { description: { contains: keyword, mode: Prisma.QueryMode.insensitive } },
+            { sku: { contains: keyword, mode: Prisma.QueryMode.insensitive } },
+            { tags: { has: keyword } },
+          ],
+        }));
 
-      // 多关键词取 OR 召回，再用相关度分数排序，更接近 RAG 行为
-      const where: Prisma.ProductWhereInput =
-        categoryConditions.length > 0
-          ? { AND: [{ OR: searchConditions }, { OR: categoryConditions }] }
-          : { OR: searchConditions };
+        const andConditions: Prisma.ProductWhereInput[] = [];
+        if (keywordConditions.length > 0) {
+          andConditions.push({ OR: keywordConditions });
+        }
+        if (tags.length > 0) {
+          andConditions.push({ tags: { hasSome: tags } });
+        }
+        if (category) {
+          andConditions.push({ category });
+        }
+        if (contextTags.length > 0) {
+          andConditions.push({ category: { in: contextTags } });
+        }
 
-      const products = await prisma.product.findMany({
-        where,
-        take: limit,
-        select: {
-          id: true,
-          sku: true,
-          name: true,
-          description: true,
-          price: true,
-          stock: true,
-          category: true,
-          tags: true,
-          details: true,
-        },
-        orderBy: contextTags.length > 0
-          ? { category: 'asc' }
-          : { createdAt: 'desc' },
-      });
+        const where: Prisma.ProductWhereInput =
+          andConditions.length > 0 ? { AND: andConditions } : {};
 
-      // 计算相关度得分（加权多字段匹配，模拟 RAG 召回排序）
-      const scoredProducts = products.map(product => {
-        let score = 0;
-        const name = (product.name || '').toLowerCase();
-        const desc = (product.description || '').toLowerCase();
-        const sku = (product.sku || '').toLowerCase();
-        const details = JSON.stringify(product.details || {}).toLowerCase();
-        const tags = (product.tags || []).map(t => t.toLowerCase());
-
-        keywords.forEach(keyword => {
-          // 精确 SKU 权重最高
-          if (sku === keyword) score += 100;
-          else if (sku.includes(keyword)) score += 40;
-
-          // 名称次之
-          if (name.includes(keyword)) score += 25;
-
-          // 标签再次
-          if (tags.some(t => t.includes(keyword) || keyword.includes(t))) score += 20;
-
-          // 描述和详情
-          if (desc.includes(keyword)) score += 10;
-          if (details.includes(keyword)) score += 5;
+        const products = await prisma.product.findMany({
+          where,
+          take: limit,
+          select: {
+            id: true,
+            sku: true,
+            name: true,
+            description: true,
+            price: true,
+            stock: true,
+            category: true,
+            tags: true,
+            details: true,
+          },
+          orderBy: { createdAt: 'desc' },
         });
 
-        // 类别/上下文标签匹配加分
-        if (contextTags.includes(product.category || '')) {
-          score += 20;
+        for (const product of products) {
+          const score = this.scoreProduct(product, keywords, category, contextTags, tags);
+          if (productMap.has(product.id)) {
+            const existing = productMap.get(product.id);
+            existing.relevanceScore += score;
+          } else {
+            productMap.set(product.id, { ...product, relevanceScore: score });
+          }
         }
-        if (category && category === product.category) {
-          score += 15;
-        }
 
-        return { ...product, relevanceScore: score };
-      });
-
-      // 按相关度排序
-      scoredProducts.sort((a, b) => b.relevanceScore - a.relevanceScore);
-
-      // 触发式 SKU 标签：只有客户明确搜索/提到 SKU 时才自动打标签
-      if (customerId) {
-        const exactSkuMatch = scoredProducts.find((p: any) => p.sku && keywords.includes(p.sku.toLowerCase()));
-        if (exactSkuMatch?.sku) {
-          const customer = await prisma.customer.findUnique({ where: { id: customerId } });
-          const tag = `sku:${exactSkuMatch.sku}`;
-          if (customer && !customer.tags.includes(tag)) {
-            await prisma.customer.update({
-              where: { id: customerId },
-              data: { tags: { push: tag } },
-            });
+        // PostgreSQL 全文检索召回，补充 ILIKE 搜索不到的语义相关商品
+        const ftProducts = await this.fullTextSearch(q, limit * 3, tags, category);
+        for (const product of ftProducts) {
+          const score = this.scoreProduct(product, keywords, category, contextTags, tags);
+          if (score === 0) continue;
+          if (productMap.has(product.id)) {
+            const existing = productMap.get(product.id);
+            existing.relevanceScore += score + product.rank * 100;
+          } else {
+            productMap.set(product.id, { ...product, relevanceScore: score + product.rank * 100 });
           }
         }
       }
 
+      const scoredProducts = Array.from(productMap.values());
+      scoredProducts.sort((a, b) => b.relevanceScore - a.relevanceScore);
+
       return {
         success: true,
-        data: scoredProducts,
+        data: scoredProducts.slice(0, limit),
       };
     } catch (error: any) {
       logger.error('Product search failed', { error: error.message, params });
@@ -138,6 +124,100 @@ export class ToolExecutor {
         error: error.message,
       };
     }
+  }
+
+  // PostgreSQL 全文检索（tsvector + ts_rank_cd），使用 simple 配置器支持中英文混合
+  private async fullTextSearch(
+    query: string,
+    limit: number,
+    filterTags: string[] = [],
+    category?: string
+  ): Promise<any[]> {
+    try {
+      const q = query.trim();
+      if (!q) return [];
+
+      const searchExpr = Prisma.sql`to_tsvector('simple', COALESCE(name, '') || ' ' || COALESCE(description, '') || ' ' || COALESCE(sku, '') || ' ' || COALESCE(array_to_string(tags, ' '), '') || ' ' || COALESCE(details::text, ''))`;
+      const tsQuery = Prisma.sql`plainto_tsquery('simple', ${q})`;
+
+      const results: any[] = await prisma.$queryRaw`
+        SELECT
+          id,
+          sku,
+          name,
+          description,
+          price::text as price,
+          stock,
+          category,
+          tags,
+          details,
+          ts_rank_cd(${searchExpr}, ${tsQuery}) as rank
+        FROM "products"
+        WHERE ${searchExpr} @@ ${tsQuery}
+        ORDER BY rank DESC
+        LIMIT ${limit}
+      `;
+
+      return results
+        .map((p: any) => ({
+          ...p,
+          price: p.price ? Number(p.price) : 0,
+          relevanceScore: 0,
+        }))
+        .filter((p: any) => this.matchesFilters(p, category, filterTags));
+    } catch (error: any) {
+      logger.error('Full-text search failed', { error: error.message, query });
+      return [];
+    }
+  }
+
+  private matchesFilters(product: any, category?: string, filterTags: string[] = []): boolean {
+    if (category && product.category !== category) return false;
+    if (filterTags.length > 0) {
+      const tags: string[] = (product.tags || []).map((t: string) => t.toLowerCase());
+      if (!filterTags.some(t => tags.includes(t.toLowerCase()))) return false;
+    }
+    return true;
+  }
+
+  private scoreProduct(
+    product: any,
+    keywords: string[],
+    category?: string,
+    contextTags: string[] = [],
+    filterTags: string[] = []
+  ): number {
+    let score = 0;
+    const name = (product.name || '').toLowerCase();
+    const desc = (product.description || '').toLowerCase();
+    const sku = (product.sku || '').toLowerCase();
+    const details = JSON.stringify(product.details || {}).toLowerCase();
+    const tags: string[] = (product.tags || []).map((t: string) => t.toLowerCase());
+
+    keywords.forEach(keyword => {
+      if (sku === keyword) score += 100;
+      else if (sku.includes(keyword)) score += 40;
+
+      if (name.includes(keyword)) score += 25;
+
+      if (tags.some(t => t.includes(keyword) || keyword.includes(t))) score += 20;
+
+      if (desc.includes(keyword)) score += 10;
+      if (details.includes(keyword)) score += 5;
+    });
+
+    filterTags.forEach(tag => {
+      if (tags.includes(tag.toLowerCase())) score += 30;
+    });
+
+    if (contextTags.includes(product.category || '')) {
+      score += 20;
+    }
+    if (category && category === product.category) {
+      score += 15;
+    }
+
+    return score;
   }
 
   // 查询订单状态

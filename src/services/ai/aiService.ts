@@ -250,7 +250,7 @@ IMPORTANT:
     imageBuffer: Buffer,
     mimeType: string,
     prompt = 'Describe this image in detail. If there is a product, identify the product and any visible brand/model.'
-  ): Promise<{ description: string; language: string }> {
+  ): Promise<{ description: string; language: string; confidence: number }> {
     const client = await this.getClient();
     const config = await this.getConfig();
 
@@ -280,6 +280,9 @@ IMPORTANT:
     const description = (completion.choices[0].message.content || '').trim();
     const language = await this.detectLanguage(description);
 
-    return { description, language };
+    // vision 模型本身不返回置信度；默认 0.9，若返回空或极短则降低
+    const confidence = description.length > 10 ? 0.9 : description.length > 0 ? 0.6 : 0.3;
+
+    return { description, language, confidence };
   }
 }
