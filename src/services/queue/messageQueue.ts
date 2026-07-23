@@ -200,54 +200,32 @@ class WhatsAppQueue {
       orderBy: { lastMessageAt: 'desc' },
     });
 
-    const allText = batch.every((j) => !j.message?.type || j.message.type === 'text');
     const batchSize = batch.length;
 
     let messages: any[] = (conversation?.messages as any[]) || [];
     let requiresHuman = false;
     let lastCustomerMessageAt = new Date();
 
-    // 3. 全纯文本才合并；含语音/图片/文档则按顺序一条一条处理
-    if (allText) {
-      const parts = batch
-        .map((j) => ({ type: 'text' as const, content: j.message?.text?.body }))
-        .filter((p) => !!p.content);
+    // 3. 合并窗口内所有消息，转译后作为多个 role=user 消息一次性进入主 Chat Agent
+    const parts: any[] = [];
+    for (const job of batch) {
+      const part = await this.buildMessagePart(job.message);
+      if (part) parts.push(part);
+    }
 
-      if (parts.length === 0) return;
+    if (parts.length === 0) return;
 
-      const history = this.buildHistory(messages);
-      const result = await this.chat.processMessage(customer.id, parts, history);
-      requiresHuman = result.requiresHuman;
+    const history = this.buildHistory(messages);
+    const result = await this.chat.processMessage(customer.id, parts, history);
+    requiresHuman = result.requiresHuman;
 
-      const customerMessage = this.buildCustomerMessage(firstMessage?.id, 'text', result, batchSize);
-      const aiMessage = this.buildAiMessage(result);
-      messages = [...messages, customerMessage, aiMessage];
+    const messageType = (firstMessage?.type || 'text') as string;
+    const customerMessage = this.buildCustomerMessage(firstMessage?.id, messageType, result, batchSize);
+    const aiMessage = this.buildAiMessage(result);
+    messages = [...messages, customerMessage, aiMessage];
 
-      if (result.content) {
-        await this.sender.sendText(phone, result.content);
-      }
-    } else {
-      for (let i = 0; i < batch.length; i++) {
-        const job = batch[i];
-        const message = job.message;
-        const messageType = message?.type || 'text';
-        const history = this.buildHistory(messages);
-
-        const part = await this.buildMessagePart(message);
-        if (!part) continue;
-
-        const result = await this.chat.processMessage(customer.id, [part], history);
-        if (result.requiresHuman) requiresHuman = true;
-
-        const customerMessage = this.buildCustomerMessage(message?.id || this.generateId(), messageType, result, 1);
-        const aiMessage = this.buildAiMessage(result);
-        messages = [...messages, customerMessage, aiMessage];
-
-        if (result.content) {
-          await this.sender.sendText(phone, result.content);
-        }
-        lastCustomerMessageAt = new Date();
-      }
+    if (result.content) {
+      await this.sender.sendText(phone, result.content);
     }
 
     // 4. 保存会话（只保存转录/描述文本，不保留原始媒体 token）

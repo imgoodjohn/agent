@@ -6,8 +6,8 @@ The AI layer is built on the **OpenAI SDK** and uses a single OpenAI-compatible 
 
 Key design choices:
 - **One multimodal agent**: `ChatService` exposes a unified `processMessage` entry, plus helpers `processText`, `processVoice`, `processImageFromBuffer`, etc.
-- `processMessage` merges multiple incoming messages within a configurable window. All-text batches are merged into a single prompt; batches containing voice/image/document are processed sequentially, each tagged with `[1/total]`, `[2/total]`, etc.
-- `processMessage` first sends all parts to `MediaTranslationAgent` for ordered transcription/translation, then backfills the translated texts into the main Chat Agent for a single reply.
+- `processMessage` handles multiple incoming messages within a configurable window. Each part is translated by `MediaTranslationAgent`, then sent to the main Chat Agent as a sequence of `role='user'` messages in a single API call.
+- `processMessage` first sends all parts to `MediaTranslationAgent` for ordered transcription/translation, then backfills the translated texts into the main Chat Agent.
 - **Audio** is first transcribed via `openai.audio.transcriptions.create` using a configurable `audioModel` (default `whisper-1`).
 - **Images** are described by a vision model before being fed into the chat model.
 - **Tool-call loop**: the model can call local tools repeatedly until it has enough information to produce the final reply.
@@ -54,17 +54,43 @@ The `AiConfig` schema supports:
 }
 ```
 
+### Sample OpenAI SDK payload (multi-message)
+
+```ts
+{
+  model: 'gpt-4o',
+  messages: [
+    { role: 'system', content: 'You are a professional e-commerce customer service assistant...' },
+    { role: 'user', content: 'Customer message (language: en): Hi' },
+    { role: 'assistant', content: '{"message":"Hi, how can I help?",...}' },
+    { role: 'user', content: 'Customer message (language: en): iPhone 15 Pro Max price' },
+    { role: 'user', content: 'Voice message transcription (language: en): confidence 0.95: How much is it' },
+    { role: 'user', content: 'Image caption (language: en): confidence 0.90: A black iPhone 15 Pro' }
+  ],
+  tools: [...],
+  tool_choice: 'auto',
+  temperature: 0.7,
+  max_tokens: 1000
+}
+```
+
+Notes:
+- Multiple messages in the same merge window are sent as multiple `role='user'` messages in one API call.
+- Each part is wrapped by `wrapUserMessage` with its type prefix.
+- `originalText` / `originalTextZh` are for local storage/logging only.
+
 ### MediaTranslationAgent
 
 `src/services/ai/mediaTranslationAgent.ts` is a dedicated agent that only transcribes/describes and translates media/text to Chinese.
 
-- Processes parts in order (one image/voice per message, no merging).
+- Processes parts in order.
 - Does not call any customer-service tools.
 - Uses a separate system prompt for image description:
   `You are a multilingual image description assistant...`
 - Returns `{ originalText, originalTextZh, confidence, audioUrl, imageUrl }` for each part.
+- Each translated part becomes a separate `role='user'` message in the main Chat Agent API call.
 
-`processMessage` then merges the translated parts into one `originalText` / `originalTextZh` and sends it to the main chat model. If any media confidence is below the configured threshold, `requiresHuman` is set.
+`processMessage` builds one `originalText` / `originalTextZh` for local storage, then sends each translated part as a separate `role='user'` message to the main chat model in a single API call. If any media confidence is below the configured threshold, `requiresHuman` is set.
 
 ### 2.3 `ToolExecutor` (`src/services/ai/toolExecutor.ts`)
 

@@ -6,8 +6,8 @@ AI 层基于 **OpenAI SDK**，统一走一个 OpenAI-compatible endpoint（生�
 
 核心设计：
 - **一个多模态 Agent**：`ChatService` 统一处理文本、语音、图片、文档，统一入口为 `processMessage`。
-- 窗口内多条消息：全纯文本时合并成一条；含语音/图片/文档时按顺序逐条处理，每条标上 `[1/total]`、`[2/total]` 序号。
-- `processMessage` 先把消息批量交给 `MediaTranslationAgent` 逐条转译原文+中文，再回填到主 Chat Agent 统一生成回复。
+- 窗口内多条消息：统一交给 `processMessage` 一次处理，按顺序生成多个 `role='user'` 消息。
+- `MediaTranslationAgent` 先把每条消息转译成原文+中文，再批量回填给主 Chat Agent。
 - **语音**：默认走 `audioModel`（如 `whisper-1`）转录成文字，再进对话模型；**图片**：调用 vision 模型生成描述文本，再进对话模型。
 - **Tool-call 循环**：模型可调本地工具反复获取信息，最多 5 轮。
 - **客服可用工具中移除外部网络搜索**：`search_external_network` 仍在 `ToolExecutor` 中，但不在 `ChatService.TOOLS` 列表里，客户客服无法调用。
@@ -52,6 +52,31 @@ AI 层基于 **OpenAI SDK**，统一走一个 OpenAI-compatible endpoint（生�
 }
 ```
 
+### 发送给 OpenAI SDK 的 payload 示例（多消息）
+
+```ts
+{
+  model: 'gpt-4o',
+  messages: [
+    { role: 'system', content: 'You are a professional e-commerce customer service assistant...' },
+    { role: 'user', content: 'Customer message (language: en): Hi' },
+    { role: 'assistant', content: '{"message":"Hi, how can I help?",...}' },
+    { role: 'user', content: 'Customer message (language: en): iPhone 15 Pro Max price' },
+    { role: 'user', content: 'Voice message transcription (language: en): confidence 0.95: How much is it' },
+    { role: 'user', content: 'Image caption (language: en): confidence 0.90: A black iPhone 15 Pro' }
+  ],
+  tools: [...],
+  tool_choice: 'auto',
+  temperature: 0.7,
+  max_tokens: 1000
+}
+```
+
+说明：
+- 同窗口内多条消息会作为多个 `role='user'` 对象按顺序一次性发送。
+- 每个 part 经 `MediaTranslationAgent` 转译后由 `wrapUserMessage` 加上类型前缀。
+- `originalText` / `originalTextZh` 只是本地存储/日志用，不直接等于 `messages` 数组。
+
 #### 媒体转译 Agent（MediaTranslationAgent）
 
 `src/services/ai/mediaTranslationAgent.ts` 是独立 Agent，只负责把语音/图片/文档/文本转成：
@@ -60,10 +85,10 @@ AI 层基于 **OpenAI SDK**，统一走一个 OpenAI-compatible endpoint（生�
 - `confidence`：模型返回的置信度
 
 处理规则：
-- 多条消息按顺序逐条转译（一个图片/语音一个 message，不合并）。
+- 多条消息按顺序逐条转译（无论纯文本/语音/图片/文档）。
 - 不调用任何客服工具，只使用同一个 endpoint 下的多模态/翻译模型。
 - 图片使用独立 system prompt：`"You are a multilingual image description assistant..."`。
-- 转译结果批量回填给 `ChatService.processMessage`。
+- 转译结果批量回填给 `ChatService.processMessage`，主 Chat Agent 一次性发送多个 `role='user'` 消息。
 
 #### 多模态处理流程
 
@@ -76,10 +101,11 @@ AI 层基于 **OpenAI SDK**，统一走一个 OpenAI-compatible endpoint（生�
 | 混合消息 | `processMessage` | `MediaTranslationAgent` 批量转译后回填原文/中文，再生成 AI 回复 | `originalText` / `originalTextZh` / `confidence` / `audioUrls` / `imageUrls` |
 
 `processMessage` 会：
-1. 把 `parts` 交给 `MediaTranslationAgent`，按顺序逐条转译原文+中文（一个图片/语音一个 message）。
-2. 把转译结果按类型前缀合并成 `originalText` / `originalTextZh`。
-3. 调用主对话模型生成回复。
-4. 如果任意媒体识别置信度低于后台阈值，自动标记 `requiresHuman: true`。
+1. 把 `parts` 交给 `MediaTranslationAgent`，按顺序逐条转译原文+中文。
+2. 生成 `originalText` / `originalTextZh` 用于本地存储。
+3. 向主 Chat Agent 发送多个 `role='user'` 消息（按顺序，每条一个 part）。
+4. 调用主对话模型生成一次回复。
+5. 如果任意媒体识别置信度低于后台阈值，自动标记 `requiresHuman: true`。
 
 #### Tool-call 循环
 

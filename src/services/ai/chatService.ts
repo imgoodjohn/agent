@@ -193,7 +193,7 @@ export class ChatService {
   ): Promise<ChatResult> {
     try {
       const language = manualLanguage || (await this.aiService.detectLanguage(text));
-      return await this.chat(customerId, text, conversationHistory, language, 'text');
+      return await this.chat(customerId, [{ content: text, inputType: 'text' }], conversationHistory, language);
     } catch (error: any) {
       return this.handleAIFallback(error, text);
     }
@@ -212,8 +212,8 @@ export class ChatService {
       const language = manualLanguage || detectedLanguage;
 
       const originalTextZh = language === 'zh' ? text : (await this.translationService.translateText(text, 'zh')).translatedText;
-
-      const result = await this.chat(customerId, text, conversationHistory, language, 'voice');
+      const voiceContent = `confidence ${confidence.toFixed(2)}: ${text}`;
+      const result = await this.chat(customerId, [{ content: voiceContent, inputType: 'voice' }], conversationHistory, language);
 
       const config = await this.aiService.getConfig();
       const confidenceThreshold = config.confidenceThreshold || 0.7;
@@ -224,7 +224,7 @@ export class ChatService {
 
       return {
         ...result,
-        originalText: text,
+        originalText: voiceContent,
         originalTextZh,
         confidence,
       };
@@ -261,7 +261,7 @@ export class ChatService {
           ? imageDescription
           : (await this.translationService.translateText(imageDescription, 'zh')).translatedText;
 
-      const result = await this.chat(customerId, imageDescription, conversationHistory, language, 'image');
+      const result = await this.chat(customerId, [{ content: imageDescription, inputType: 'image' }], conversationHistory, language);
 
       return {
         ...result,
@@ -293,10 +293,8 @@ export class ChatService {
       const originalTextZh =
         language === 'zh' ? description : (await this.translationService.translateText(description, 'zh')).translatedText;
 
-      const userMessage = caption
-        ? `The customer sent an image with caption: "${caption}". Image description: ${description}. If this is a product, tell them whether we have it and the price.`
-        : `The customer sent an image. Image description: ${description}. If this is a product, tell them whether we have it and the price.`;
-      const result = await this.chat(customerId, userMessage, conversationHistory, language, 'image');
+      const imageContent = `confidence ${confidence.toFixed(2)}: ${caption ? `[caption: ${caption}] ` : ''}${description}`;
+      const result = await this.chat(customerId, [{ content: imageContent, inputType: 'image' }], conversationHistory, language);
 
       const config = await this.aiService.getConfig();
       const confidenceThreshold = config.confidenceThreshold || 0.7;
@@ -307,7 +305,7 @@ export class ChatService {
 
       return {
         ...result,
-        originalText: description,
+        originalText: imageContent,
         originalTextZh,
         confidence,
       };
@@ -329,33 +327,42 @@ export class ChatService {
       // 批量转译：语音/图片/文档/文本按顺序逐条处理，返回原文+中文
       const translations = await this.mediaTranslationAgent.translateParts(parts);
 
-      const originalTextLines: string[] = [];
+      const userMessages: Array<{ content: string; inputType: 'text' | 'voice' | 'image' | 'document' }> = [];
       const originalTextZhLines: string[] = [];
       let minConfidence: number | undefined;
       let hasMedia = false;
       const metadata: any = { mediaCount: parts.length };
 
-      for (const t of translations) {
-        const confidenceLabel = t.confidence !== undefined ? ` confidence ${t.confidence.toFixed(2)}` : '';
-        const prefix =
-          t.type === 'voice'
-            ? `voice transcription${confidenceLabel}: `
-            : t.type === 'image'
-            ? `image description${confidenceLabel}: `
-            : t.type === 'document'
-            ? 'document: '
-            : '';
-        originalTextLines.push(prefix ? `${prefix}${t.originalText}` : t.originalText);
+      for (let i = 0; i < translations.length; i++) {
+        const t = translations[i];
+        const part = parts[i];
 
-        const zhPrefix =
-          t.type === 'voice'
-            ? `语音转录${confidenceLabel}: `
-            : t.type === 'image'
-            ? `图片描述${confidenceLabel}: `
-            : t.type === 'document'
-            ? '文档: '
-            : '';
-        originalTextZhLines.push(zhPrefix ? `${zhPrefix}${t.originalTextZh}` : t.originalTextZh);
+        const confidenceLabel = t.confidence !== undefined ? `confidence ${t.confidence.toFixed(2)}: ` : '';
+        const zhConfidenceLabel = t.confidence !== undefined ? `confidence ${t.confidence.toFixed(2)}: ` : '';
+
+        let content = '';
+        let zhContent = '';
+
+        if (t.type === 'text') {
+          content = t.originalText;
+          zhContent = t.originalTextZh;
+          userMessages.push({ content, inputType: 'text' });
+        } else if (t.type === 'voice') {
+          content = `${confidenceLabel}${t.originalText}`;
+          zhContent = `${zhConfidenceLabel}${t.originalTextZh}`;
+          userMessages.push({ content, inputType: 'voice' });
+        } else if (t.type === 'image') {
+          const caption = part?.caption ? `[caption: ${part.caption}] ` : '';
+          content = `${confidenceLabel}${caption}${t.originalText}`;
+          zhContent = `${zhConfidenceLabel}${caption}${t.originalTextZh}`;
+          userMessages.push({ content, inputType: 'image' });
+        } else if (t.type === 'document') {
+          content = `${t.originalText}`;
+          zhContent = t.originalTextZh;
+          userMessages.push({ content, inputType: 'document' });
+        }
+
+        originalTextZhLines.push(zhContent);
 
         if (t.type !== 'text') hasMedia = true;
         if (t.confidence !== undefined) {
@@ -371,13 +378,13 @@ export class ChatService {
         }
       }
 
-      const originalText = originalTextLines.join('\n');
+      const originalText = userMessages.map((m) => m.content).join('\n');
       const originalTextZh = originalTextZhLines.join('\n');
 
       const combinedForLanguageDetection = translations.map((t) => t.originalText).join('\n');
       const language = manualLanguage || (await this.aiService.detectLanguage(combinedForLanguageDetection));
 
-      const result = await this.chat(customerId, originalText, conversationHistory, language, hasMedia ? 'mixed' : 'text');
+      const result = await this.chat(customerId, userMessages, conversationHistory, language);
 
       const config = await this.aiService.getConfig();
       const confidenceThreshold = config.confidenceThreshold || 0.7;
@@ -449,10 +456,9 @@ export class ChatService {
   // Core chat loop with tools
   private async chat(
     customerId: string,
-    userMessage: string,
+    userMessages: Array<{ content: string; inputType: 'text' | 'voice' | 'image' | 'document' | 'mixed' }>,
     conversationHistory: ChatMessage[] = [],
-    language: string,
-    inputType: 'text' | 'voice' | 'image' | 'mixed'
+    language: string
   ): Promise<ChatResult> {
     const startTime = Date.now();
 
@@ -460,10 +466,10 @@ export class ChatService {
     const messages: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
       ...conversationHistory,
-      {
-        role: 'user',
-        content: this.wrapUserMessage(userMessage, inputType, language),
-      },
+      ...userMessages.map(({ content, inputType }) => ({
+        role: 'user' as const,
+        content: this.wrapUserMessage(content, inputType, language),
+      })),
     ];
 
     let iteration = 0;
@@ -553,13 +559,16 @@ export class ChatService {
     };
   }
 
-  private wrapUserMessage(message: string, inputType: 'text' | 'voice' | 'image' | 'mixed', language: string): string {
+  private wrapUserMessage(message: string, inputType: 'text' | 'voice' | 'image' | 'document' | 'mixed', language: string): string {
     const escaped = this.escapeUserInput(message);
     if (inputType === 'voice') {
       return `Voice message transcription (language: ${language}): ${escaped}`;
     }
     if (inputType === 'image') {
       return `Image caption (language: ${language}): ${escaped}`;
+    }
+    if (inputType === 'document') {
+      return `Document message (language: ${language}): ${escaped}`;
     }
     if (inputType === 'mixed') {
       return `Customer multimodal messages (language: ${language}): ${escaped}`;
