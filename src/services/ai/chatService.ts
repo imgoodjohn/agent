@@ -166,6 +166,22 @@ const TOOLS = [
       },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'update_internal_notes',
+      description: 'Update internal notes for the current conversation. Use append mode to keep existing notes and add a new note; use replace to overwrite. Before appending, the existing notes are read to avoid duplicate entries. Internal notes must never be disclosed to the customer.',
+      parameters: {
+        type: 'object',
+        properties: {
+          customerId: { type: 'string' },
+          note: { type: 'string', description: 'The note to add or replace' },
+          mode: { type: 'string', enum: ['append', 'replace'], description: 'append keeps existing notes and adds the new one; replace overwrites all notes' },
+        },
+        required: ['customerId', 'note'],
+      },
+    },
+  },
 ];
 
 export class ChatService {
