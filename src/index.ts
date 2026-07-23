@@ -25,6 +25,7 @@ import knowledgeRoutes from './routes/knowledge.routes';
 import settingsRoutes from './routes/settings.routes';
 import whatsappRoutes from './routes/whatsapp.routes';
 import translationRoutes from './routes/translation.routes';
+import metaRoutes from './routes/meta.routes';
 
 dotenv.config();
 
@@ -72,6 +73,7 @@ app.use('/api/knowledge', knowledgeRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/config', configRoutes);
 app.use('/api/whatsapp', whatsappRoutes);
+app.use('/api/meta', metaRoutes);
 
 // Error handling middleware (must be last)
 app.use(errorHandler);
