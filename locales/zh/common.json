@@ -1,0 +1,20 @@
+{
+  "app_name": "WhatsApp AI 客服系统",
+  "welcome": "欢迎",
+  "success": "成功",
+  "failed": "失败",
+  "loading": "加载中...",
+  "save": "保存",
+  "cancel": "取消",
+  "delete": "删除",
+  "edit": "编辑",
+  "create": "创建",
+  "update": "更新",
+  "search": "搜索",
+  "filter": "筛选",
+  "export": "导出",
+  "import": "导入",
+  "confirm": "确认",
+  "yes": "是",
+  "no": "否"
+}

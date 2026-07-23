@@ -1,0 +1,9 @@
+{
+  "invalid_input": "Invalid input data",
+  "required_field": "This field is required",
+  "invalid_email": "Invalid email format",
+  "invalid_phone": "Invalid phone number format",
+  "password_too_short": "Password must be at least 8 characters",
+  "password_mismatch": "Passwords do not match",
+  "invalid_uuid": "Invalid UUID format"
+}

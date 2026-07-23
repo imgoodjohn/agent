@@ -1,0 +1,137 @@
+import axios from 'axios';
+import { logger } from '../../utils/logger';
+import prisma from '../../config/database';
+import { writeFile, mkdir } from 'fs/promises';
+import { join } from 'path';
+
+interface WhatsAppMediaResponse {
+  url: string;
+  mime_type: string;
+  sha256: string;
+  file_size: number;
+  id: string;
+}
+
+export class WhatsAppMediaService {
+  private accessToken: string | null = null;
+
+  // 获取 WhatsApp 访问令牌
+  async getAccessToken(): Promise<string> {
+    if (this.accessToken) {
+      return this.accessToken;
+    }
+
+    // 从数据库读取配置
+    const config = await prisma.integrationConfig.findFirst({
+      where: {
+        provider: 'whatsapp',
+        isActive: true,
+      },
+    });
+
+    if (!config?.accessToken) {
+      throw new Error('WhatsApp access token not configured');
+    }
+
+    this.accessToken = config.accessToken;
+    return this.accessToken;
+  }
+
+  // 获取媒体文件元数据（包含下载URL）
+  async getMediaMetadata(mediaId: string): Promise<WhatsAppMediaResponse> {
+    const accessToken = await this.getAccessToken();
+    const apiVersion = process.env.WHATSAPP_API_VERSION || 'v21.0';
+
+    try {
+      const response = await axios.get(
+        `https://graph.facebook.com/${apiVersion}/${mediaId}`,
+        {
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+          },
+        }
+      );
+
+      logger.info('Media metadata retrieved', { mediaId, mimeType: response.data.mime_type });
+      return response.data;
+    } catch (error: any) {
+      logger.error('Failed to get media metadata', {
+        error: error.message,
+        mediaId,
+        status: error.response?.status,
+      });
+      throw new Error(`Failed to get media metadata: ${error.message}`);
+    }
+  }
+
+  // 下载媒体文件
+  async downloadMedia(mediaUrl: string): Promise<Buffer> {
+    const accessToken = await this.getAccessToken();
+
+    try {
+      const response = await axios.get(mediaUrl, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+        responseType: 'arraybuffer',
+        timeout: 60000,
+      });
+
+      logger.info('Media downloaded', { size: response.data.length });
+      return Buffer.from(response.data);
+    } catch (error: any) {
+      logger.error('Failed to download media', {
+        error: error.message,
+        status: error.response?.status,
+      });
+      throw new Error(`Failed to download media: ${error.message}`);
+    }
+  }
+
+  // 保存音频文件到本地（供客服播放）
+  async saveAudioFile(buffer: Buffer, fileName: string): Promise<string> {
+    const audioDir = join(process.cwd(), 'uploads', 'audio');
+
+    try {
+      await mkdir(audioDir, { recursive: true });
+      const filePath = join(audioDir, fileName);
+      await writeFile(filePath, buffer);
+
+      // 返回可访问的URL
+      const audioUrl = `/uploads/audio/${fileName}`;
+      logger.info('Audio file saved', { filePath, audioUrl });
+
+      return audioUrl;
+    } catch (error: any) {
+      logger.error('Failed to save audio file', { error: error.message });
+      throw new Error(`Failed to save audio file: ${error.message}`);
+    }
+  }
+
+  // 完整流程：从 WhatsApp webhook 获取音频
+  async processWhatsAppAudio(mediaId: string): Promise<{
+    buffer: Buffer;
+    mimeType: string;
+    audioUrl: string;
+  }> {
+    logger.info('Processing WhatsApp audio', { mediaId });
+
+    // 1. 获取媒体元数据（包含下载URL，有效期5分钟）
+    const metadata = await this.getMediaMetadata(mediaId);
+
+    // 2. 下载音频文件
+    const buffer = await this.downloadMedia(metadata.url);
+
+    // 3. 保存到本地供客服播放
+    const timestamp = Date.now();
+    const extension = metadata.mime_type.split('/')[1] || 'ogg';
+    const fileName = `${mediaId}_${timestamp}.${extension}`;
+    const audioUrl = await this.saveAudioFile(buffer, fileName);
+
+    return {
+      buffer,
+      mimeType: metadata.mime_type,
+      audioUrl,
+    };
+  }
+}

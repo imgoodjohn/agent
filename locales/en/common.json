@@ -1,0 +1,20 @@
+{
+  "app_name": "WhatsApp AI Customer Service",
+  "welcome": "Welcome",
+  "success": "Success",
+  "failed": "Failed",
+  "loading": "Loading...",
+  "save": "Save",
+  "cancel": "Cancel",
+  "delete": "Delete",
+  "edit": "Edit",
+  "create": "Create",
+  "update": "Update",
+  "search": "Search",
+  "filter": "Filter",
+  "export": "Export",
+  "import": "Import",
+  "confirm": "Confirm",
+  "yes": "Yes",
+  "no": "No"
+}

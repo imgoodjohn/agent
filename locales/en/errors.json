@@ -1,0 +1,17 @@
+{
+  "internal_server_error": "Internal server error",
+  "unauthorized": "Unauthorized access",
+  "forbidden": "Access forbidden",
+  "not_found": "Resource not found",
+  "invalid_token": "Invalid or expired token",
+  "rate_limit_exceeded": "Too many requests, please try again later",
+  "invalid_credentials": "Invalid email or password",
+  "email_already_exists": "Email already exists",
+  "user_not_found": "User not found",
+  "conversation_not_found": "Conversation not found",
+  "product_not_found": "Product not found",
+  "order_not_found": "Order not found",
+  "customer_not_found": "Customer not found",
+  "product_sku_exists": "Product with this SKU already exists",
+  "invalid_2fa_token": "Invalid 2FA token"
+}

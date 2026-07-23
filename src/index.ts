@@ -1,0 +1,85 @@
+import express, { Application } from 'express';
+import { createServer } from 'http';
+import { join } from 'path';
+import cors from 'cors';
+import helmet from 'helmet';
+import dotenv from 'dotenv';
+import { errorHandler } from './middleware/errorHandler';
+import { requestLogger } from './middleware/requestLogger';
+import { rateLimiter } from './middleware/rateLimiter';
+import { logger } from './utils/logger';
+import { initializeI18n } from './utils/i18n';
+import { initializeWebSocket } from './services/websocket.service';
+
+// Import routes
+import conversationRoutes from './routes/conversation.routes';
+import messageRoutes from './routes/message.routes';
+import orderRoutes from './routes/order.routes';
+import productRoutes from './routes/product.routes';
+import configRoutes from './routes/config.routes';
+import authRoutes from './routes/auth.routes';
+import inboxRoutes from './routes/inbox.routes';
+import aiRoutes from './routes/ai.routes';
+import customerRoutes from './routes/customer.routes';
+import knowledgeRoutes from './routes/knowledge.routes';
+import settingsRoutes from './routes/settings.routes';
+import whatsappRoutes from './routes/whatsapp.routes';
+import translationRoutes from './routes/translation.routes';
+
+dotenv.config();
+
+const app: Application = express();
+const server = createServer(app);
+const PORT = process.env.PORT || 3000;
+
+// Initialize i18n
+initializeI18n();
+
+// Initialize WebSocket
+initializeWebSocket(server);
+
+// Security middleware
+app.use(helmet());
+app.use(cors());
+app.use(rateLimiter);
+
+// Body parsing middleware
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+// 静态文件服务（用于音频播放）
+app.use('/uploads', express.static(join(process.cwd(), 'uploads')));
+
+// Request logging
+app.use(requestLogger);
+
+// Health check endpoint
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+// API routes
+app.use('/api/auth', authRoutes);
+app.use('/api/inbox', inboxRoutes);
+app.use('/api/ai', aiRoutes);
+app.use('/api/translate', translationRoutes);
+app.use('/api/conversations', conversationRoutes);
+app.use('/api/messages', messageRoutes);
+app.use('/api/orders', orderRoutes);
+app.use('/api/products', productRoutes);
+app.use('/api/customers', customerRoutes);
+app.use('/api/knowledge', knowledgeRoutes);
+app.use('/api/settings', settingsRoutes);
+app.use('/api/config', configRoutes);
+app.use('/api/whatsapp', whatsappRoutes);
+
+// Error handling middleware (must be last)
+app.use(errorHandler);
+
+// Start server
+server.listen(PORT, () => {
+  logger.info(`Server running on port ${PORT} in ${process.env.NODE_ENV} mode`);
+  logger.info('WebSocket server initialized');
+});
+
+export default app;

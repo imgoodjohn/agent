@@ -1,0 +1,241 @@
+import { useState, useEffect } from 'react'
+import { Layout, List, Card, Input, Button, Tag, Space, Avatar, Badge, Empty, Spin, message } from 'antd'
+import { SearchOutlined, UserOutlined, PhoneOutlined } from '@ant-design/icons'
+import api from '../utils/api'
+import { useWebSocketStore } from '../store/websocketStore'
+import ChatPanel from '../components/ChatPanel'
+import CustomerInfo from '../components/CustomerInfo'
+
+const { Sider, Content } = Layout
+
+interface Conversation {
+  id: string
+  status: 'unread' | 'read' | 'processing' | 'resolved'
+  priority: number
+  lastMessageAt: string
+  lastCustomerMessageAt?: string
+  internalNotes?: string
+  messages: any[]
+  customer: {
+    id: string
+    phoneNumber: string
+    name?: string
+    tags?: string[]
+  }
+  assignedTo?: string
+  assignee?: {
+    name?: string
+    email: string
+  }
+  is24HourWindowOpen?: boolean
+  canSendFreeMessage?: boolean
+}
+
+export default function InboxPage() {
+  const [conversations, setConversations] = useState<Conversation[]>([])
+  const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [filter, setFilter] = useState<string>('all')
+  const { socket } = useWebSocketStore()
+
+  // 加载会话列表
+  const loadConversations = async () => {
+    setLoading(true)
+    try {
+      const response = await api.get('/inbox/conversations', {
+        params: { status: filter === 'all' ? undefined : filter },
+      })
+      setConversations(response.data.conversations)
+    } catch (error) {
+      message.error('加载失败')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadConversations()
+  }, [filter])
+
+  // WebSocket 监听
+  useEffect(() => {
+    if (!socket) return
+
+    // 新消息
+    socket.on('message:new', ({ conversationId, message }: any) => {
+      setConversations((prev) =>
+        prev.map((conv) =>
+          conv.id === conversationId
+            ? { ...conv, messages: [...conv.messages, message], lastMessageAt: message.timestamp }
+            : conv
+        )
+      )
+
+      // 如果是当前会话，更新选中会话
+      if (selectedConversation?.id === conversationId) {
+        setSelectedConversation((prev) =>
+          prev ? { ...prev, messages: [...prev.messages, message] } : null
+        )
+      }
+    })
+
+    // 待接管通知
+    socket.on('conversation:needsHuman', (data: any) => {
+      const reasonText: Record<string, string> = {
+        low_confidence: '置信度过低',
+        complex_issue: '复杂问题',
+        complaint: '客户投诉',
+        other: '其他原因',
+      }
+      message.warning(`新会话需要人工接管：${data.customerPhone || data.customerName} - ${reasonText[data.reason] || data.reason}`)
+      if (data.suggestedTags && data.suggestedTags.length > 0) {
+        message.info(`AI建议标签：${data.suggestedTags.join(', ')}`)
+      }
+      loadConversations() // 刷新列表
+    })
+
+    // 会话更新
+    socket.on('conversation:updated', ({ conversationId, update }: any) => {
+      if (update.takenOver) {
+        message.info(`会话已被 ${update.agentName} 接管`)
+        loadConversations()
+      }
+    })
+
+    return () => {
+      socket.off('message:new')
+      socket.off('conversation:needsHuman')
+      socket.off('conversation:updated')
+    }
+  }, [socket, selectedConversation])
+
+  // 接管会话
+  const handleTakeOver = async (conversationId: string) => {
+    try {
+      await api.post(`/inbox/conversations/${conversationId}/take-over`)
+      message.success('接管成功')
+      loadConversations()
+    } catch (error: any) {
+      message.error(error.response?.data?.message || '接管失败')
+    }
+  }
+
+  const getStatusColor = (status: string) => {
+    const colors: Record<string, string> = {
+      unread: 'red',
+      read: 'blue',
+      processing: 'orange',
+      resolved: 'green',
+    }
+    return colors[status] || 'default'
+  }
+
+  return (
+    <Layout style={{ height: '100%', background: '#fff' }}>
+      {/* 左侧：会话列表 */}
+      <Sider width={320} theme="light" style={{ borderRight: '1px solid #f0f0f0' }}>
+        <div style={{ padding: 16 }}>
+          <Input
+            placeholder="搜索会话"
+            prefix={<SearchOutlined />}
+            style={{ marginBottom: 16 }}
+          />
+          <Space style={{ marginBottom: 16 }}>
+            <Button
+              type={filter === 'all' ? 'primary' : 'default'}
+              onClick={() => setFilter('all')}
+            >
+              全部
+            </Button>
+            <Button
+              type={filter === 'unread' ? 'primary' : 'default'}
+              onClick={() => setFilter('unread')}
+            >
+              未读
+            </Button>
+            <Button
+              type={filter === 'processing' ? 'primary' : 'default'}
+              onClick={() => setFilter('processing')}
+            >
+              处理中
+            </Button>
+          </Space>
+        </div>
+
+        <Spin spinning={loading}>
+          <List
+            dataSource={conversations}
+            renderItem={(conv) => (
+              <List.Item
+                style={{
+                  padding: '12px 16px',
+                  cursor: 'pointer',
+                  background: selectedConversation?.id === conv.id ? '#e6f7ff' : 'transparent',
+                }}
+                onClick={() => setSelectedConversation(conv)}
+              >
+                <List.Item.Meta
+                  avatar={<Avatar icon={<UserOutlined />} />}
+                  title={
+                    <Space>
+                      <span>{conv.customer.name || conv.customer.phoneNumber}</span>
+                      <Tag color={getStatusColor(conv.status)}>{conv.status}</Tag>
+                      {conv.is24HourWindowOpen === false && (
+                        <Tag color="orange" style={{ fontSize: 11 }}>
+                          24h窗口已关闭
+                        </Tag>
+                      )}
+                      {!conv.assignedTo && conv.status === 'processing' && (
+                        <Button
+                          size="small"
+                          type="primary"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleTakeOver(conv.id)
+                          }}
+                        >
+                          接管
+                        </Button>
+                      )}
+                    </Space>
+                  }
+                  description={
+                    <div>
+                      <div>{conv.messages[conv.messages.length - 1]?.content.substring(0, 30)}...</div>
+                      {conv.customer.tags && conv.customer.tags.length > 0 && (
+                        <div style={{ marginTop: 4 }}>
+                          {conv.customer.tags.map((tag: string) => (
+                            <Tag key={tag} color="blue" style={{ fontSize: 11 }}>
+                              {tag}
+                            </Tag>
+                          ))}
+                        </div>
+                      )}
+                      <small>{new Date(conv.lastMessageAt).toLocaleString()}</small>
+                    </div>
+                  }
+                />
+              </List.Item>
+            )}
+          />
+        </Spin>
+      </Sider>
+
+      {/* 中间：聊天面板 */}
+      <Content>
+        {selectedConversation ? (
+          <ChatPanel conversation={selectedConversation} />
+        ) : (
+          <Empty description="请选择一个会话" style={{ marginTop: 100 }} />
+        )}
+      </Content>
+
+      {/* 右侧：客户信息 */}
+      {selectedConversation && (
+        <Sider width={300} theme="light" style={{ borderLeft: '1px solid #f0f0f0' }}>
+          <CustomerInfo conversation={selectedConversation} />
+        </Sider>
+      )}
+    </Layout>
+  )
+}

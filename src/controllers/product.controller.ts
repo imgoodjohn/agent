@@ -1,0 +1,229 @@
+import { Request, Response, NextFunction } from 'express';
+import { z } from 'zod';
+import prisma from '../config/database';
+import { AppError } from '../middleware/errorHandler';
+import { AuthRequest } from '../middleware/auth';
+import { t } from '../utils/i18n';
+import { logger } from '../utils/logger';
+
+// Validation schemas
+const createProductSchema = z.object({
+  name: z.string().max(100),
+  description: z.string().optional(),
+  price: z.number().positive(),
+  stock: z.number().int().min(0),
+  category: z.string().optional(),
+  tags: z.array(z.string()).optional(),
+  imageUrl: z.string().optional(),
+});
+
+const updateProductSchema = z.object({
+  name: z.string().max(100).optional(),
+  description: z.string().optional(),
+  price: z.number().positive().optional(),
+  stock: z.number().int().min(0).optional(),
+  category: z.string().optional(),
+  tags: z.array(z.string()).optional(),
+  imageUrl: z.string().optional(),
+});
+
+const searchProductsSchema = z.object({
+  search: z.string().optional(),
+  page: z.string().optional().default('1'),
+  limit: z.string().optional().default('20'),
+});
+
+// Search for products
+export const searchProducts = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { search, page, limit } = searchProductsSchema.parse(req.query);
+
+    const pageNum = parseInt(page);
+    const limitNum = parseInt(limit);
+    const skip = (pageNum - 1) * limitNum;
+
+    const where = search
+      ? {
+          OR: [
+            { name: { contains: search, mode: 'insensitive' as const } },
+            { description: { contains: search, mode: 'insensitive' as const } },
+            { tags: { hasSome: [search] } },
+          ],
+        }
+      : {};
+
+    const [products, total] = await Promise.all([
+      prisma.product.findMany({
+        where,
+        skip,
+        take: limitNum,
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.product.count({ where }),
+    ]);
+
+    res.json({
+      status: 'success',
+      data: {
+        products,
+        pagination: {
+          page: pageNum,
+          limit: limitNum,
+          total,
+          totalPages: Math.ceil(total / limitNum),
+        },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// List all products
+export const listProducts = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { search } = req.query;
+
+    const where: any = {};
+    if (search) {
+      where.OR = [
+        { name: { contains: search as string } },
+        { description: { contains: search as string } },
+        { tags: { hasSome: [search as string] } },
+      ];
+    }
+
+    const products = await prisma.product.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+    });
+
+    res.json({
+      status: 'success',
+      products,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Create a new product
+export const createProduct = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const data = createProductSchema.parse(req.body);
+
+    const product = await prisma.product.create({
+      data: {
+        ...data,
+        tags: data.tags || [],
+      },
+    });
+
+    logger.info('Product created', {
+      productId: product.id,
+      name: data.name,
+      userId: req.userId,
+    });
+
+    res.status(201).json({
+      status: 'success',
+      data: { product },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Get product by ID
+export const getProductById = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { id } = req.params;
+
+    const product = await prisma.product.findUnique({
+      where: { id },
+    });
+
+    if (!product) {
+      throw new AppError(404, t('errors.product_not_found'));
+    }
+
+    res.json({
+      status: 'success',
+      data: { product },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Update product
+export const updateProduct = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { id } = req.params;
+    const data = updateProductSchema.parse(req.body);
+
+    const product = await prisma.product.update({
+      where: { id },
+      data,
+    });
+
+    logger.info('Product updated', {
+      productId: id,
+      userId: req.userId,
+    });
+
+    res.json({
+      status: 'success',
+      data: { product },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Delete product
+export const deleteProduct = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { id } = req.params;
+
+    await prisma.product.delete({
+      where: { id },
+    });
+
+    logger.info('Product deleted', {
+      productId: id,
+      userId: req.userId,
+    });
+
+    res.json({
+      status: 'success',
+      message: 'Product deleted successfully',
+    });
+  } catch (error) {
+    next(error);
+  }
+};

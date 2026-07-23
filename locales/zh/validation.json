@@ -1,0 +1,9 @@
+{
+  "invalid_input": "输入数据无效",
+  "required_field": "此字段为必填项",
+  "invalid_email": "邮箱格式无效",
+  "invalid_phone": "手机号格式无效",
+  "password_too_short": "密码至少需要8个字符",
+  "password_mismatch": "密码不匹配",
+  "invalid_uuid": "无效的UUID格式"
+}
