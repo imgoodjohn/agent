@@ -16,11 +16,12 @@ export class ToolExecutor {
     category?: string;
     limit?: number;
     contextTags?: string[]; // 上下文中的产品类型标签
+    customerId?: string;
   }): Promise<ToolResult> {
     try {
-      const { query, category, limit = 10, contextTags = [] } = params;
+      const { query, category, limit = 10, contextTags = [], customerId } = params;
 
-      logger.debug('Searching products', { query, category, limit, contextTags });
+      logger.debug('Searching products', { query, category, limit, contextTags, customerId });
 
       // 分词：支持多关键词（空格或逗号分隔）
       const keywords = query
@@ -94,6 +95,20 @@ export class ToolExecutor {
 
       // 按相关度排序
       scoredProducts.sort((a, b) => b.relevanceScore - a.relevanceScore);
+
+      // 触发式 SKU 标签：精确匹配到 SKU 时自动为客户打标签
+      if (customerId) {
+        const exactSkuMatch = scoredProducts.find((p: any) => p.sku && keywords.includes(p.sku.toLowerCase()));
+        if (exactSkuMatch) {
+          const customer = await prisma.customer.findUnique({ where: { id: customerId } });
+          if (customer && !customer.tags.includes(`sku:${exactSkuMatch.sku}`)) {
+            await prisma.customer.update({
+              where: { id: customerId },
+              data: { tags: { push: `sku:${exactSkuMatch.sku}` } },
+            });
+          }
+        }
+      }
 
       return {
         success: true,

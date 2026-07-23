@@ -1,7 +1,10 @@
 import prisma from '../config/database';
 import { logger } from '../utils/logger';
+import { WhatsAppSenderService } from './whatsappSender.service';
 
 export class WorkflowService {
+  private sender = new WhatsAppSenderService();
+
   async trigger(triggerName: string, context: { customerId: string; orderId?: string; status?: string }) {
     const rules = await prisma.workflowRule.findMany({
       where: { trigger: triggerName, isActive: true },
@@ -44,11 +47,12 @@ export class WorkflowService {
   async runScheduledMessages(): Promise<number> {
     const pending = await prisma.scheduledMessage.findMany({
       where: { sent: false, scheduledAt: { lte: new Date() } },
+      include: { customer: { select: { phoneNumber: true } } },
     });
 
     for (const msg of pending) {
       try {
-        // In production this would send via WhatsApp; here we mark sent.
+        await this.sender.sendText(msg.customer.phoneNumber, msg.content);
         await prisma.scheduledMessage.update({
           where: { id: msg.id },
           data: { sent: true, sentAt: new Date() },

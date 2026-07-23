@@ -35,6 +35,25 @@ describe('ToolExecutor', () => {
 
       await prisma.product.delete({ where: { id: product.id } });
     });
+
+    it('should add sku tag when exact SKU is searched', async () => {
+      const customer = await prisma.customer.create({
+        data: { phoneNumber: '+8613900003333', name: 'SKU Customer' },
+      });
+
+      const product = await prisma.product.create({
+        data: { sku: 'EXACT-SKU-001', name: 'Exact Product', price: 10, stock: 10 },
+      });
+
+      const result = await executor.searchProducts({ query: 'EXACT-SKU-001', customerId: customer.id });
+      expect(result.success).toBe(true);
+
+      const updated = await prisma.customer.findUnique({ where: { id: customer.id } });
+      expect(updated?.tags).toContain('sku:EXACT-SKU-001');
+
+      await prisma.product.delete({ where: { id: product.id } });
+      await prisma.customer.delete({ where: { id: customer.id } });
+    });
   });
 
   describe('customer tag CRUD', () => {

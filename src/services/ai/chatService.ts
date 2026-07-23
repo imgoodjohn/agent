@@ -53,6 +53,10 @@ const TOOLS = [
             type: 'number',
             description: 'Maximum number of results (default: 10)',
           },
+          customerId: {
+            type: 'string',
+            description: 'Current customer ID (optional, for tagging)',
+          },
         },
         required: ['query'],
       },
