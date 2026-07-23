@@ -10,6 +10,7 @@ import { rateLimiter } from './middleware/rateLimiter';
 import { logger } from './utils/logger';
 import { initializeI18n } from './utils/i18n';
 import { initializeWebSocket } from './services/websocket.service';
+import { CronService } from './services/cron.service';
 
 // Import routes
 import conversationRoutes from './routes/conversation.routes';
@@ -27,6 +28,7 @@ import whatsappRoutes from './routes/whatsapp.routes';
 import translationRoutes from './routes/translation.routes';
 import metaRoutes from './routes/meta.routes';
 import workflowRoutes from './routes/workflow.routes';
+import cronRoutes from './routes/cron.routes';
 
 dotenv.config();
 
@@ -76,12 +78,17 @@ app.use('/api/config', configRoutes);
 app.use('/api/whatsapp', whatsappRoutes);
 app.use('/api/meta', metaRoutes);
 app.use('/api/workflows', workflowRoutes);
+app.use('/api/cron', cronRoutes);
 
 // Error handling middleware (must be last)
 app.use(errorHandler);
 
 // Start server (skip listening in test mode so supertest can bind its own port)
 if (process.env.NODE_ENV !== 'test') {
+  const cronService = new CronService();
+  cronService.start();
+  logger.info('Cron jobs started');
+
   server.listen(PORT, () => {
     logger.info(`Server running on port ${PORT} in ${process.env.NODE_ENV} mode`);
     logger.info('WebSocket server initialized');

@@ -24,6 +24,7 @@ model Customer {
   conversations    Conversation[]
   orders           Order[]
   scheduledMessages ScheduledMessage[]
+  followUpLogs     FollowUpLog[]
 
   @@map("customers")
 }
@@ -385,6 +386,51 @@ model BudgetRule {
   updatedAt   DateTime @updatedAt @map("updated_at")
 
   @@map("budget_rules")
+}
+
+// Follow-up log to avoid duplicate follow-up messages
+model FollowUpLog {
+  id          String   @id @default(uuid())
+  customerId  String   @map("customer_id")
+  trigger     String   @db.VarChar(50) // no_interaction_12h, window_expiring_24h, abandoned
+  sentAt      DateTime @map("sent_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@unique([customerId, trigger])
+  @@index([customerId])
+  @@index([sentAt])
+  @@map("follow_up_logs")
+}
+
+// Lead export log and CSV file path
+model LeadExport {
+  id        String   @id @default(uuid())
+  filePath  String   @map("file_path") @db.VarChar(500)
+  recordCount Int    @map("record_count")
+  emailed   Boolean  @default(false)
+  sentTo    String?  @map("sent_to") @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("lead_exports")
+}
+
+// SMTP configuration for sending emails
+model SmtpConfig {
+  id       String  @id @default(uuid())
+  host     String  @db.VarChar(255)
+  port     Int
+  secure   Boolean @default(false)
+  user     String  @db.VarChar(255)
+  password String  @db.VarChar(255)
+  from     String  @db.VarChar(255)
+  isActive Boolean @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([isActive])
+  @@map("smtp_configs")
 }
 
 // Integration Configuration table (WhatsApp, Meta, etc.)
