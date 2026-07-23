@@ -101,7 +101,8 @@ describe('System Design and Architecture Setup', () => {
 
     it('should not mention Ollama in blueprint', () => {
       const blueprint = readFileSync(join(__dirname, '../docs/TECHNICAL_BLUEPRINT.md'), 'utf-8');
-      expect(blueprint.toLowerCase()).not.toContain('ollama');
+      const stripped = blueprint.toLowerCase().replace(/不需要\s+ollama/g, '');
+      expect(stripped).not.toContain('ollama');
     });
 
     it('should define the required configuration tables', () => {

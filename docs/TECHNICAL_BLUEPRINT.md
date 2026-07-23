@@ -85,12 +85,14 @@ LLM 可以调用以下工具：
 const tools = [
   {
     name: "search_products",
-    description: "搜索产品信息",
+    description: "多关键词搜索产品信息；若本地数据库无匹配可调用外部产品搜索 API",
     parameters: {
       type: "object",
       properties: {
-        query: { type: "string", description: "搜索关键词或SKU" },
-        limit: { type: "number", description: "返回数量", default: 5 }
+        query: { type: "string", description: "搜索关键词，空格/逗号分隔多关键词" },
+        category: { type: "string", description: "类别过滤（可选）" },
+        limit: { type: "number", description: "返回数量", default: 5 },
+        use_external: { type: "boolean", description: "是否允许调用外部 API", default: false }
       },
       required: ["query"]
     }
@@ -108,28 +110,25 @@ const tools = [
     }
   },
   {
-    name: "search_knowledge_base",
-    description: "搜索知识库（RAG）",
-    parameters: {
-      type: "object",
-      properties: {
-        query: { type: "string", description: "问题描述" },
-        top_k: { type: "number", description: "返回最相关的K个结果", default: 3 }
-      },
-      required: ["query"]
-    }
-  },
-  {
     name: "create_order",
-    description: "创建订单",
+    description: "为客户创建订单（仅当客户明确确认后调用）",
     parameters: {
       type: "object",
       properties: {
         customer_id: { type: "string" },
-        product_id: { type: "string" },
-        quantity: { type: "number" }
+        items: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              product_id: { type: "string" },
+              quantity: { type: "number" }
+            },
+            required: ["product_id", "quantity"]
+          }
+        }
       },
-      required: ["customer_id", "product_id", "quantity"]
+      required: ["customer_id", "items"]
     }
   },
   {
@@ -143,9 +142,67 @@ const tools = [
       },
       required: ["customer_id", "tag"]
     }
+  },
+  {
+    name: "update_customer_tag",
+    description: "更新客户标签（替换为新的标签名）",
+    parameters: {
+      type: "object",
+      properties: {
+        customer_id: { type: "string" },
+        old_tag: { type: "string" },
+        new_tag: { type: "string" }
+      },
+      required: ["customer_id", "old_tag", "new_tag"]
+    }
+  },
+  {
+    name: "delete_customer_tag",
+    description: "删除客户标签",
+    parameters: {
+      type: "object",
+      properties: {
+        customer_id: { type: "string" },
+        tag: { type: "string" }
+      },
+      required: ["customer_id", "tag"]
+    }
+  },
+  {
+    name: "list_customer_tags",
+    description: "列出当前客户所有标签（去重）",
+    parameters: {
+      type: "object",
+      properties: {
+        customer_id: { type: "string" }
+      },
+      required: ["customer_id"]
+    }
+  },
+  {
+    name: "list_product_tags",
+    description: "列出数据库中所有产品标签并去重",
+    parameters: {
+      type: "object",
+      properties: {}
+    }
+  },
+  {
+    name: "search_external_network",
+    description: "调用外部网络搜索 API 获取实时信息（产品、价格、库存等）",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "搜索关键词" },
+        limit: { type: "number", default: 5 }
+      },
+      required: ["query"]
+    }
   }
 ];
 ```
+
+**注**：`search_knowledge_base`（RAG）暂缓实现，不在当前 Tool Call 列表中。
 
 ### LLM 输出 Schema 定义
 
@@ -185,23 +242,28 @@ You are a professional customer service AI assistant named 小智.
 
 CRITICAL RULES:
 1. **Language Detection**: Automatically detect the customer's language and respond in THE SAME LANGUAGE
-2. **Tool Usage**: When you need information, use the available tools (search_products, check_order_status, search_knowledge_base, etc.)
+2. **Tool Usage**: When you need information, use the available tools (search_products, check_order_status, create_order, add_customer_tag, update_customer_tag, delete_customer_tag, list_customer_tags, list_product_tags, search_external_network)
 3. **Response Format**: Always return responses in the specified JSON schema
 4. **Message Style**: Split responses into 2-4 short, natural messages (20-50 words each)
 5. **Tone**: Friendly, professional, helpful
 6. **Emojis**: Use sparingly and appropriately
+7. **Context Isolation**: Each conversation only carries the current customer's info
+8. **No Default Tags in Prompt**: Customer tags are NOT included in the system prompt by default; use `list_customer_tags` when you need to know the tags
 
 Available Tools:
-- search_products: Find product information
+- search_products: Find product information with multi-keyword search
 - check_order_status: Check order status
-- search_knowledge_base: Search FAQ and documentation (RAG)
-- create_order: Create new order
-- add_customer_tag: Tag customer for follow-up
+- create_order: Create a new order after explicit confirmation
+- add_customer_tag: Add a tag to the customer
+- update_customer_tag: Rename an existing customer tag
+- delete_customer_tag: Remove a tag from the customer
+- list_customer_tags: List the customer's tags (use this when tags are relevant)
+- list_product_tags: List all unique product tags in the database
+- search_external_network: Search external product/information sources
 
 Customer Context:
 - Name: {customer_name}
 - Phone: {phone_number}
-- Tags: {tags}
 - Last conversation: {last_conversation}
 - Purchase history: {purchase_history}
 
@@ -402,14 +464,15 @@ X-Hub-Signature-256: {signature}
 
 ```
 /login              - 登录页（LoginForm）
-/dashboard          - 主控制台
-  ├─ /conversations - 会话列表（Table + Card）
-  ├─ /chat/:id      - 聊天界面（实时消息）
-  ├─ /customers     - 客户管理（Table + Drawer）
-  ├─ /products      - 产品管理（Table + Modal）
-  ├─ /orders        - 订单管理（Table + Steps）
-  ├─ /workflows     - 工作流编辑（Flow + Form）
-  ├─ /settings      - 系统设置
+/inbox              - 三栏实时收件箱（Ant Design Layout）
+  ├─ 左侧 Sider   - 消息/会话列表（带标签与状态）
+  ├─ 中间 Content - 消息详情（左侧客户消息，右侧我方/AI 消息）
+  └─ 右侧 Sider   - 当前会话详细内容（客户资料、订单、标签）
+/customers          - 客户管理（Table + Drawer）
+/products           - 产品管理（Table + Modal）
+/orders             - 订单管理（Table + Steps）
+/workflows         - 工作流编辑（Flow + Form）
+/settings          - 系统设置
       ├─ AI 配置（Form + Tabs）
       ├─ WhatsApp 配置（Form）
       ├─ Meta Ads 配置（Form）
@@ -461,12 +524,37 @@ POST /api/ai/execute-tool            - 执行工具调用
 
 **Tool Call 端点**:
 ```
-POST /api/tools/search-products      - 搜索产品
+POST /api/tools/search-products      - 多关键词搜索产品（本地数据库，可按需调用外部 API）
 POST /api/tools/check-order          - 查询订单状态
-POST /api/tools/search-kb            - 搜索知识库（RAG）
 POST /api/tools/create-order         - 创建订单
 POST /api/tools/add-tag              - 添加客户标签
+POST /api/tools/update-tag           - 更新客户标签
+POST /api/tools/delete-tag           - 删除客户标签
+POST /api/tools/list-tags            - 列出客户标签
+POST /api/tools/list-product-tags    - 列出数据库产品标签（去重）
+POST /api/tools/search-external      - 调用外部网络/产品搜索 API
 ```
+
+**产品标签**:
+```
+GET  /api/products/tags              - 列出数据库中所有产品标签（去重）
+```
+
+## 需求对齐说明
+
+基于最新需求，本蓝图进行以下对齐：
+
+1. **不需要 Ollama**：所有 AI 能力统一使用 OpenAI SDK，支持官方 OpenAI 与私有化 OpenAI 兼容端点。
+2. **凭据后台配置**：`AiConfig`、`SystemConfig`、`ExternalApiConfig` 等表支持在后台持久化配置，环境变量仅作为兜底。
+3. **OpenAI SDK 严格按工作流调用**：`aiService.chat` 通过 `tools`/`tool_choice` 发起 Tool Call Loop，解析返回的 `tool_calls` 后按需执行本地函数。
+4. **前端三栏收件箱**：`InboxPage` 使用 Ant Design `Layout` + `Sider` + `Content`，左侧会话列表（带标签/状态），中间消息详情（客户消息左、我方/AI 消息右），右侧会话详细内容。
+5. **客户会话上下文隔离**：每个会话仅注入当前客户信息；系统提示词默认不带客户标签，需要时通过 `list_customer_tags` 工具获取。
+6. **Tool Call 新建订单**：`create_order` 工具在客户明确确认后调用，支持批量商品项。
+7. **多关键词产品搜索**：`search_products` 支持空格/逗号分隔多关键词，无本地结果时可调用外部 API。
+8. **RAG 暂缓**：`search_knowledge_base` 不在当前 Tool Call 列表中，后续补充。
+9. **客户标签增删改查**：新增 `add_customer_tag`、`update_customer_tag`、`delete_customer_tag`、`list_customer_tags` 工具。
+10. **产品标签自动去重**：`list_product_tags` 工具与 `GET /api/products/tags` 返回数据库中产品标签的去重列表。
+11. **外部 API 搜索网络**：`search_external_network` 工具通过 `ExternalApiConfig` 配置调用外部网络/产品搜索接口。
 
 ## 7. 高并发支持策略
 
