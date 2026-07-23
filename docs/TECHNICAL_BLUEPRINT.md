@@ -85,14 +85,13 @@ LLM 可以调用以下工具：
 const tools = [
   {
     name: "search_products",
-    description: "多关键词搜索产品信息；若本地数据库无匹配可调用外部产品搜索 API",
+    description: "多关键词搜索产品信息（本地数据库）",
     parameters: {
       type: "object",
       properties: {
         query: { type: "string", description: "搜索关键词，空格/逗号分隔多关键词" },
         category: { type: "string", description: "类别过滤（可选）" },
-        limit: { type: "number", description: "返回数量", default: 5 },
-        use_external: { type: "boolean", description: "是否允许调用外部 API", default: false }
+        limit: { type: "number", description: "返回数量", default: 5 }
       },
       required: ["query"]
     }
@@ -111,7 +110,7 @@ const tools = [
   },
   {
     name: "create_order",
-    description: "为客户创建订单（仅当客户明确确认后调用）",
+    description: "为客户创建订单",
     parameters: {
       type: "object",
       properties: {
@@ -524,7 +523,7 @@ POST /api/ai/execute-tool            - 执行工具调用
 
 **Tool Call 端点**:
 ```
-POST /api/tools/search-products      - 多关键词搜索产品（本地数据库，可按需调用外部 API）
+POST /api/tools/search-products      - 多关键词搜索本地数据库产品
 POST /api/tools/check-order          - 查询订单状态
 POST /api/tools/create-order         - 创建订单
 POST /api/tools/add-tag              - 添加客户标签
@@ -549,8 +548,8 @@ GET  /api/products/tags              - 列出数据库中所有产品标签（�
 3. **OpenAI SDK 严格按工作流调用**：`aiService.chat` 通过 `tools`/`tool_choice` 发起 Tool Call Loop，解析返回的 `tool_calls` 后按需执行本地函数。
 4. **前端三栏收件箱**：`InboxPage` 使用 Ant Design `Layout` + `Sider` + `Content`，左侧会话列表（带标签/状态），中间消息详情（客户消息左、我方/AI 消息右），右侧会话详细内容。
 5. **客户会话上下文隔离**：每个会话仅注入当前客户信息；系统提示词默认不带客户标签，需要时通过 `list_customer_tags` 工具获取。
-6. **Tool Call 新建订单**：`create_order` 工具在客户明确确认后调用，支持批量商品项。
-7. **多关键词产品搜索**：`search_products` 支持空格/逗号分隔多关键词，无本地结果时可调用外部 API。
+6. **Tool Call 新建订单**：`create_order` 工具由系统内部直接调用，支持批量商品项。
+7. **多关键词搜索产品信息**：`search_products` 支持空格/逗号分隔多关键词，仅搜索本地数据库。
 8. **RAG 暂缓**：`search_knowledge_base` 不在当前 Tool Call 列表中，后续补充。
 9. **客户标签增删改查**：新增 `add_customer_tag`、`update_customer_tag`、`delete_customer_tag`、`list_customer_tags` 工具。
 10. **产品标签自动去重**：`list_product_tags` 工具与 `GET /api/products/tags` 返回数据库中产品标签的去重列表。
