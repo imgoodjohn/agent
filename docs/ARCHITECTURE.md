@@ -2,7 +2,7 @@
 
 ## System Overview
 
-This is a comprehensive WhatsApp AI-powered customer service system built with a focus on privacy, security, and scalability. The system uses Ollama for local AI processing and supports cloud AI providers as a fallback.
+This is a comprehensive WhatsApp AI-powered customer service system built with a focus on privacy, security, and scalability. AI credentials and provider settings are managed from the backend database (AiConfig, SystemConfig, ExternalApiConfig). The system uses the official OpenAI SDK with tool calls; OpenAI-compatible custom endpoints are supported. Ollama is not used.
 
 ## Architecture Design
 
@@ -19,13 +19,16 @@ This is a comprehensive WhatsApp AI-powered customer service system built with a
 - Rate Limiting: express-rate-limit
 
 **AI Integration:**
-- Primary: Ollama (Local, Private)
-- Fallback: OpenAI API (Optional, Cloud-based)
+- Primary: OpenAI SDK (cloud or private OpenAI-compatible endpoint)
+- Configuration: Stored in `AiConfig` table and editable via backend settings
+- Tool calls: `search_products`, `check_order_status`, `create_order`, `add_customer_tag`, `update_customer_tag`, `delete_customer_tag`, `search_knowledge_base` (RAG deferred)
+- Context isolation: Each conversation carries only the current customer's info; tags are not exposed unless explicitly listed by a tool
 
 **Database ORM:**
 - Prisma Client for type-safe database queries
 - Automatic schema synchronization
 - Migration management
+- Backend configuration tables: `system_configs`, `ai_configs`, `translation_configs`, `external_api_configs`, `integration_configs`
 
 ## Database Schema
 

@@ -20,10 +20,11 @@
 - **国际化**: i18next + i18next-fs-backend（已完成，EN/ZH/ES/AR）
 
 ### AI 集成
-- **主 AI**: Ollama（本地，私有化）
-- **备用 AI**: OpenAI API（云端，可选）
-- **语音转文字**: Whisper (Ollama) 或 OpenAI Whisper API
-- **翻译**: 独立 LLM 上下文（Ollama 或 OpenAI）
+- **主 AI**: OpenAI SDK（云端或私有化 OpenAI 兼容端点）
+- **备用 AI**: 无（全部走 OpenAI 兼容协议，凭据后台可配置）
+- **语音转文字**: OpenAI Whisper API（通过 OpenAI SDK）
+- **翻译**: 独立 LLM 上下文（通过 OpenAI SDK，语言由 AI 根据输入自动判断输出）
+- **凭据管理**: AiConfig / SystemConfig / ExternalApiConfig 后台配置表
 
 ### 第三方 API
 - **WhatsApp**: Meta WhatsApp Cloud API
@@ -314,7 +315,7 @@ CREATE TABLE system_configs (
 -- AI 配置表
 CREATE TABLE ai_configs (
   id UUID PRIMARY KEY,
-  provider VARCHAR(50) NOT NULL, -- 'ollama' or 'openai'
+  provider VARCHAR(50) NOT NULL, -- 'openai' or 'custom'
   model_name VARCHAR(100) NOT NULL,
   api_url TEXT,
   api_key TEXT, -- 加密存储
@@ -337,12 +338,22 @@ CREATE TABLE integration_configs (
   updated_at TIMESTAMP DEFAULT NOW()
 );
 
--- 翻译配置表（用于界面显示翻译）
+-- 外部 API 配置表（产品搜索、网络搜索等）
+CREATE TABLE external_api_configs (
+  id UUID PRIMARY KEY,
+  name VARCHAR(50) UNIQUE NOT NULL,
+  base_url TEXT NOT NULL,
+  api_key TEXT,
+  headers JSON,
+  is_active BOOLEAN DEFAULT true,
+  created_at TIMESTAMP DEFAULT NOW(),
+  updated_at TIMESTAMP DEFAULT NOW()
+);
+
+-- 翻译配置表（用于界面显示翻译，语言方向由 AI 根据输入自动判断）
 CREATE TABLE translation_configs (
   id UUID PRIMARY KEY,
-  source_lang VARCHAR(10),
-  target_lang VARCHAR(10) DEFAULT 'zh', -- 默认翻译成中文显示
-  provider VARCHAR(50), -- 'ollama' or 'openai'
+  provider VARCHAR(50), -- 'openai' or custom
   model_name VARCHAR(100),
   prompt_template TEXT,
   is_active BOOLEAN DEFAULT true,
@@ -482,7 +493,7 @@ WhatsApp Webhook → Redis Queue → Worker Pool → AI 处理 → 发送回复
 | 风险 | 影响 | 缓解方案 |
 |------|------|----------|
 | Meta API 变更 | 高 | 版本锁定 + 监控官方公告 + 快速适配 |
-| Ollama 性能瓶颈 | 中 | OpenAI 作为备用 + GPU 加速 + 模型优化 |
+| 私有化端点性能瓶颈 | 中 | OpenAI 作为备用 + GPU 加速 + 模型优化 |
 | 高并发消息堆积 | 高 | 消息队列 + 水平扩展 + 优先级队列 |
 | 翻译准确性不足 | 中 | 多模型对比 + 人工审核机制 + 反馈优化 |
 | 实时性要求 | 中 | WebSocket 长连接 + Redis Pub/Sub |
