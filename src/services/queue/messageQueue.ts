@@ -1,77 +1,92 @@
-/**
- * 消息队列服务 - 用于高并发场景下的异步消息处理
- *
- * 功能：
- * 1. 异步处理WhatsApp消息，避免阻塞主线程
- * 2. 支持消息优先级队列
- * 3. 错误重试机制
- * 4. 性能监控和日志记录
- */
-
 import { logger } from '../../utils/logger';
+import prisma from '../../config/database';
+import { ChatService } from '../ai/chatService';
+import { WhatsAppSenderService } from '../whatsappSender.service';
+import { WhatsAppMediaService } from '../whatsapp/mediaService';
 
-interface QueueMessage {
-  id: string;
-  type: 'whatsapp' | 'ai_response' | 'notification';
-  priority: number; // 0-5, 5为最高优先级
-  data: any;
-  retryCount: number;
-  createdAt: Date;
-}
+type WhatsAppJob =
+  | {
+      id: string;
+      type: 'incoming';
+      phone: string;
+      message: any;
+      retryCount: number;
+      createdAt: Date;
+    }
+  | {
+      id: string;
+      type: 'outgoing';
+      phone: string;
+      content?: string;
+      templateName?: string;
+      templateParams?: any[];
+      retryCount: number;
+      createdAt: Date;
+    };
 
-class MessageQueue {
-  private queue: QueueMessage[] = [];
+class WhatsAppQueue {
+  private queue: WhatsAppJob[] = [];
   private processing = false;
   private maxRetries = 3;
-  private concurrency = 5; // 并发处理数量
+  private concurrency = parseInt(process.env.WHATSAPP_QUEUE_CONCURRENCY || '5', 10);
   private currentProcessing = 0;
+  private sender = new WhatsAppSenderService();
+  private chat = new ChatService();
+  private media = new WhatsAppMediaService();
+
   private stats = {
     processed: 0,
     failed: 0,
-    avgProcessingTime: 0,
   };
 
-  /**
-   * 添加消息到队列
-   */
-  public async enqueue(
-    type: QueueMessage['type'],
-    data: any,
-    priority: number = 0
-  ): Promise<string> {
-    const message: QueueMessage = {
+  public async enqueueIncoming(phone: string, message: any): Promise<string> {
+    const job: WhatsAppJob = {
       id: this.generateId(),
-      type,
-      priority,
-      data,
+      type: 'incoming',
+      phone,
+      message,
       retryCount: 0,
       createdAt: new Date(),
     };
-
-    // 按优先级插入队列
-    const insertIndex = this.queue.findIndex(m => m.priority < priority);
-    if (insertIndex === -1) {
-      this.queue.push(message);
-    } else {
-      this.queue.splice(insertIndex, 0, message);
-    }
-
-    logger.debug('Message enqueued', {
-      messageId: message.id,
-      type: message.type,
-      priority: message.priority,
-      queueLength: this.queue.length,
-    });
-
-    // 启动处理
+    this.queue.push(job);
     this.processQueue();
-
-    return message.id;
+    return job.id;
   }
 
-  /**
-   * 处理队列消息
-   */
+  public async enqueueOutgoing(
+    phone: string,
+    content?: string,
+    templateName?: string,
+    templateParams?: any[]
+  ): Promise<string> {
+    const job: WhatsAppJob = {
+      id: this.generateId(),
+      type: 'outgoing',
+      phone,
+      content,
+      templateName,
+      templateParams,
+      retryCount: 0,
+      createdAt: new Date(),
+    };
+    this.queue.push(job);
+    this.processQueue();
+    return job.id;
+  }
+
+  public getStats() {
+    return {
+      ...this.stats,
+      queueLength: this.queue.length,
+      currentProcessing: this.currentProcessing,
+      concurrency: this.concurrency,
+    };
+  }
+
+  private generateId(): string {
+    return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+  }
+
   private async processQueue(): Promise<void> {
     if (this.processing || this.currentProcessing >= this.concurrency) {
       return;
@@ -80,139 +95,216 @@ class MessageQueue {
     this.processing = true;
 
     while (this.queue.length > 0 && this.currentProcessing < this.concurrency) {
-      const message = this.queue.shift();
-      if (!message) continue;
+      const job = this.queue.shift();
+      if (!job) continue;
 
       this.currentProcessing++;
-      this.processMessage(message)
-        .finally(() => {
-          this.currentProcessing--;
-          // 继续处理下一条
-          if (this.queue.length > 0) {
-            this.processQueue();
-          }
-        });
+      this.processJob(job).finally(() => {
+        this.currentProcessing--;
+        if (this.queue.length > 0) {
+          this.processQueue();
+        }
+      });
     }
 
     this.processing = false;
   }
 
-  /**
-   * 处理单条消息
-   */
-  private async processMessage(message: QueueMessage): Promise<void> {
+  private async processJob(job: WhatsAppJob): Promise<void> {
     const startTime = Date.now();
 
     try {
-      logger.info('Processing message', {
-        messageId: message.id,
-        type: message.type,
-        retryCount: message.retryCount,
-      });
-
-      // 根据消息类型调用不同的处理器
-      switch (message.type) {
-        case 'whatsapp':
-          await this.processWhatsAppMessage(message.data);
-          break;
-        case 'ai_response':
-          await this.processAIResponse(message.data);
-          break;
-        case 'notification':
-          await this.processNotification(message.data);
-          break;
-        default:
-          throw new Error(`Unknown message type: ${message.type}`);
+      if (job.type === 'incoming') {
+        await this.processIncoming(job.phone, job.message);
+      } else {
+        if (job.templateName) {
+          await this.sender.sendTemplate(job.phone, job.templateName, 'zh_CN', job.templateParams);
+        } else if (job.content) {
+          await this.sender.sendText(job.phone, job.content);
+        }
       }
 
-      // 更新统计信息
       this.stats.processed++;
-      const processingTime = Date.now() - startTime;
-      this.stats.avgProcessingTime =
-        (this.stats.avgProcessingTime * (this.stats.processed - 1) + processingTime) /
-        this.stats.processed;
-
-      logger.info('Message processed successfully', {
-        messageId: message.id,
-        processingTime,
+      logger.info('WhatsApp job processed', {
+        jobId: job.id,
+        type: job.type,
+        duration: Date.now() - startTime,
       });
     } catch (error: any) {
-      logger.error('Message processing failed', {
-        messageId: message.id,
-        error: error.message,
-        retryCount: message.retryCount,
-      });
+      logger.error('WhatsApp job failed', { jobId: job.id, error: error.message, retry: job.retryCount });
 
-      // 重试逻辑
-      if (message.retryCount < this.maxRetries) {
-        message.retryCount++;
-        // 延迟重试（指数退避）
-        const delay = Math.pow(2, message.retryCount) * 1000;
+      if (job.retryCount < this.maxRetries) {
+        job.retryCount++;
+        const delay = Math.pow(2, job.retryCount) * 1000;
         setTimeout(() => {
-          this.queue.push(message);
+          this.queue.push(job);
           this.processQueue();
         }, delay);
       } else {
         this.stats.failed++;
-        logger.error('Message failed after max retries', {
-          messageId: message.id,
-          maxRetries: this.maxRetries,
+      }
+    }
+  }
+
+  private async processIncoming(phone: string, message: any): Promise<void> {
+    // 1. 查找或创建客户
+    let customer = await prisma.customer.findUnique({ where: { phoneNumber: phone } });
+
+    if (!customer) {
+      const profile = message.profile;
+      customer = await prisma.customer.create({
+        data: {
+          phoneNumber: phone,
+          name: profile?.name || undefined,
+          tags: ['whatsapp', 'new_customer'],
+        },
+      });
+      logger.info('New customer created from WhatsApp queue', { customerId: customer.id, phone });
+    }
+
+    const messageType = message.type || 'text';
+    let metadata: any = {};
+    let result;
+
+    // 2. 查找或创建会话（24小时内未关闭的会话）
+    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    let conversation = await prisma.conversation.findFirst({
+      where: {
+        customerId: customer.id,
+        status: { in: ['unread', 'read', 'processing'] },
+        lastMessageAt: { gte: oneDayAgo },
+      },
+      orderBy: { lastMessageAt: 'desc' },
+    });
+
+    const history = this.buildHistory(conversation?.messages as any[] || []);
+
+    // 3. 按消息类型处理
+    if (messageType === 'text') {
+      const text = message.text?.body || '';
+      if (!text) return;
+      result = await this.chat.processText(customer.id, text, history);
+      metadata = { type: 'text' };
+    } else if (messageType === 'audio' || messageType === 'voice') {
+      const audioId = message.audio?.id || message.voice?.id;
+      metadata = { audioId };
+
+      if (audioId) {
+        try {
+          const { buffer, mimeType, audioUrl } = await this.media.processWhatsAppAudio(audioId);
+          metadata.audioUrl = audioUrl;
+          result = await this.chat.processVoice(customer.id, buffer, mimeType, history);
+        } catch (error: any) {
+          logger.error('Failed to process WhatsApp audio', { error: error.message, audioId });
+          result = await this.chat.processText(customer.id, '[语音消息处理失败]', history);
+        }
+      } else {
+        result = await this.chat.processText(customer.id, '[语音消息]', history);
+      }
+    } else if (messageType === 'image') {
+      const caption = message.image?.caption || '[图片]';
+      const imageId = message.image?.id;
+      metadata = { mediaId: imageId };
+
+      if (imageId) {
+        try {
+          const { buffer, mimeType, imageUrl } = await this.media.processWhatsAppImage(imageId);
+          metadata.imageUrl = imageUrl;
+          result = await this.chat.processImageFromBuffer(customer.id, buffer, mimeType, caption, history);
+        } catch (error: any) {
+          logger.error('Failed to process WhatsApp image', { error: error.message, imageId });
+          result = await this.chat.processImage(customer.id, caption, history);
+        }
+      } else {
+        result = await this.chat.processImage(customer.id, caption, history);
+      }
+    } else if (messageType === 'document') {
+      const filename = message.document?.filename || '[文档]';
+      metadata = { mediaId: message.document?.id };
+      result = await this.chat.processText(customer.id, `[文档] ${filename}`, history);
+    } else {
+      result = await this.chat.processText(customer.id, `[${messageType}消息]`, history);
+    }
+
+    if (!result) return;
+
+    // 4. 保存客户消息（语音/图片保存转录/描述文本，原文文件不进入上下文）
+    const customerMessage: any = {
+      id: message.id || this.generateId(),
+      from: 'customer',
+      type: messageType,
+      content: result.originalText || message.text?.body || message.image?.caption || `[${messageType}消息]`,
+      contentZh: result.originalTextZh,
+      timestamp: new Date().toISOString(),
+      metadata,
+    };
+
+    if (result.confidence !== undefined) {
+      customerMessage.metadata = { ...customerMessage.metadata, confidence: result.confidence };
+    }
+
+    const aiMessage = {
+      id: this.generateId(),
+      from: 'ai',
+      content: result.content,
+      contentZh: result.contentZh,
+      timestamp: new Date().toISOString(),
+      metadata: {
+        intent: result.intent,
+        confidence: result.confidence,
+        toolCallCount: result.toolCallCount,
+      },
+    };
+
+    if (conversation) {
+      await prisma.conversation.update({
+        where: { id: conversation.id },
+        data: {
+          messages: { push: [customerMessage, aiMessage] },
+          status: result.requiresHuman ? 'processing' : 'unread',
+          lastMessageAt: new Date(),
+          lastCustomerMessageAt: new Date(),
+        },
+      });
+    } else {
+      conversation = await prisma.conversation.create({
+        data: {
+          customerId: customer.id,
+          messages: [customerMessage, aiMessage],
+          status: result.requiresHuman ? 'processing' : 'unread',
+          lastMessageAt: new Date(),
+          lastCustomerMessageAt: new Date(),
+        },
+      });
+    }
+
+    // 5. 发送 AI 回复
+    if (result.content) {
+      await this.sender.sendText(phone, result.content);
+    }
+
+    // 6. 添加建议标签
+    if (result.suggestedTags && result.suggestedTags.length > 0) {
+      const currentTags = customer.tags || [];
+      const newTags = result.suggestedTags.filter((tag) => !currentTags.includes(tag));
+      if (newTags.length > 0) {
+        await prisma.customer.update({
+          where: { id: customer.id },
+          data: { tags: { push: newTags } },
         });
       }
     }
   }
 
-  /**
-   * 处理WhatsApp消息
-   */
-  private async processWhatsAppMessage(_data: any): Promise<void> {
-    // 实际处理逻辑（这里简化处理）
-    // 在实际应用中会调用具体的WhatsApp处理服务
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
-
-  /**
-   * 处理AI响应
-   */
-  private async processAIResponse(_data: any): Promise<void> {
-    // 实际处理逻辑
-    await new Promise(resolve => setTimeout(resolve, 100));
-  }
-
-  /**
-   * 处理通知
-   */
-  private async processNotification(_data: any): Promise<void> {
-    // 实际处理逻辑
-    await new Promise(resolve => setTimeout(resolve, 50));
-  }
-
-  /**
-   * 获取队列统计信息
-   */
-  public getStats() {
-    return {
-      ...this.stats,
-      queueLength: this.queue.length,
-      currentProcessing: this.currentProcessing,
-    };
-  }
-
-  /**
-   * 清空队列
-   */
-  public clear(): void {
-    this.queue = [];
-    logger.info('Message queue cleared');
-  }
-
-  /**
-   * 生成唯一ID
-   */
-  private generateId(): string {
-    return `${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+  private buildHistory(messages: any[]): any[] {
+    if (!Array.isArray(messages)) return [];
+    return messages
+      .filter((m) => m.content || m.contentZh)
+      .map((m) => ({
+        role: m.from === 'customer' ? 'user' : 'assistant',
+        content: m.content || m.contentZh || '',
+      }));
   }
 }
 
-// 单例导出
-export const messageQueue = new MessageQueue();
+export const whatsAppQueue = new WhatsAppQueue();

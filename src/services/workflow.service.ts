@@ -1,6 +1,7 @@
 import prisma from '../config/database';
 import { logger } from '../utils/logger';
 import { WhatsAppSenderService } from './whatsappSender.service';
+import { messageVariableService } from './messageVariable.service';
 
 export class WorkflowService {
   private sender = new WhatsAppSenderService();
@@ -22,6 +23,7 @@ export class WorkflowService {
                 content: payload.message || '',
                 templateName: payload.templateName || null,
                 templateParams: payload.templateParams || undefined,
+                context: context as any,
                 scheduledAt,
               },
             });
@@ -29,13 +31,14 @@ export class WorkflowService {
         } else if (rule.action === 'add_tag') {
           const payload = rule.payload as { tag?: string };
           if (payload.tag) {
+            const resolvedTag = await messageVariableService.resolveVariables(payload.tag, context);
             const customer = await prisma.customer.findUnique({
               where: { id: context.customerId },
             });
-            if (customer && !customer.tags.includes(payload.tag)) {
+            if (customer && !customer.tags.includes(resolvedTag)) {
               await prisma.customer.update({
                 where: { id: context.customerId },
-                data: { tags: { push: payload.tag } },
+                data: { tags: { push: resolvedTag } },
               });
             }
           }
@@ -54,12 +57,17 @@ export class WorkflowService {
 
     for (const msg of pending) {
       try {
+        const context = (msg.context as { customerId?: string; orderId?: string; status?: string }) || { customerId: msg.customerId };
+
         if (msg.templateName) {
-          const params = msg.templateParams as any[] | null;
-          await this.sender.sendTemplate(msg.customer.phoneNumber, msg.templateName, 'zh_CN', params || undefined);
+          const rawParams = (msg.templateParams as any[] | null) || [];
+          const params = await messageVariableService.resolveTemplateParams(rawParams, context);
+          await this.sender.sendTemplate(msg.customer.phoneNumber, msg.templateName, 'zh_CN', params);
         } else {
-          await this.sender.sendText(msg.customer.phoneNumber, msg.content);
+          const content = await messageVariableService.resolveVariables(msg.content, context);
+          await this.sender.sendText(msg.customer.phoneNumber, content);
         }
+
         await prisma.scheduledMessage.update({
           where: { id: msg.id },
           data: { sent: true, sentAt: new Date() },

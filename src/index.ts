@@ -11,6 +11,7 @@ import { logger } from './utils/logger';
 import { initializeI18n } from './utils/i18n';
 import { initializeWebSocket } from './services/websocket.service';
 import { CronService } from './services/cron.service';
+import cluster from 'cluster';
 
 // Import routes
 import conversationRoutes from './routes/conversation.routes';
@@ -86,13 +87,31 @@ app.use(errorHandler);
 // Start server (skip listening in test mode so supertest can bind its own port)
 if (process.env.NODE_ENV !== 'test') {
   const cronService = new CronService();
-  cronService.start();
-  logger.info('Cron jobs started');
 
-  server.listen(PORT, () => {
-    logger.info(`Server running on port ${PORT} in ${process.env.NODE_ENV} mode`);
-    logger.info('WebSocket server initialized');
-  });
+  if (process.env.CLUSTER_WORKERS && cluster.isPrimary) {
+    const workers = parseInt(process.env.CLUSTER_WORKERS || '1');
+    cronService.start();
+    logger.info('Cron jobs started on primary');
+    logger.info(`Primary ${process.pid} starting ${workers} workers`);
+    for (let i = 0; i < workers; i++) {
+      cluster.fork();
+    }
+    cluster.on('exit', (worker) => {
+      logger.error(`Worker ${worker.process.pid} died, restarting...`);
+      cluster.fork();
+    });
+  } else if (process.env.CLUSTER_WORKERS && cluster.isWorker) {
+    server.listen(PORT, () => {
+      logger.info(`Worker ${process.pid} running on port ${PORT}`);
+    });
+  } else {
+    cronService.start();
+    logger.info('Cron jobs started');
+    server.listen(PORT, () => {
+      logger.info(`Server running on port ${PORT} in ${process.env.NODE_ENV} mode`);
+      logger.info('WebSocket server initialized');
+    });
+  }
 }
 
 export default app;

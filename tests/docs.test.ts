@@ -31,4 +31,12 @@ describe('Documentation', () => {
     expect(content).toContain('Meta 广告');
     expect(content).toContain('线索日报');
   });
+
+  it('LOAD_TEST_REPORT.md exists and has results', () => {
+    const file = join(docsDir, 'LOAD_TEST_REPORT.md');
+    expect(existsSync(file)).toBe(true);
+    const content = readFileSync(file, 'utf-8');
+    expect(content).toContain('RPS');
+    expect(content).toContain('成功');
+  });
 });

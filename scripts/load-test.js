@@ -5,6 +5,7 @@ const CONCURRENCY = parseInt(process.env.LOAD_TEST_CONCURRENCY || '100', 10);
 const REQUESTS = parseInt(process.env.LOAD_TEST_REQUESTS || '1000', 10);
 
 const url = new URL(TARGET);
+const agent = new http.Agent({ keepAlive: true, maxSockets: CONCURRENCY });
 
 function requestOnce() {
   return new Promise((resolve, reject) => {
@@ -14,6 +15,7 @@ function requestOnce() {
         port: url.port || 80,
         path: '/health',
         method: 'GET',
+        agent,
       },
       (res) => {
         let data = '';
@@ -30,31 +32,26 @@ async function run() {
   const start = Date.now();
   let completed = 0;
   let errors = 0;
-  const queue = [];
 
-  for (let i = 0; i < REQUESTS; i++) {
-    const p = requestOnce()
-      .then((result) => {
-        if (result.status === 200) completed++;
-        else errors++;
-      })
-      .catch(() => {
-        errors++;
-      });
-
-    queue.push(p);
-
-    if (queue.length >= CONCURRENCY) {
-      await Promise.race(queue);
-      const idx = queue.findIndex((x) => x === p);
-      if (idx >= 0) queue.splice(idx, 1);
-    }
+  for (let i = 0; i < REQUESTS; i += CONCURRENCY) {
+    const batchSize = Math.min(CONCURRENCY, REQUESTS - i);
+    const batch = Array.from({ length: batchSize }, () =>
+      requestOnce()
+        .then((result) => {
+          if (result.status === 200) completed++;
+          else errors++;
+        })
+        .catch(() => {
+          errors++;
+        })
+    );
+    await Promise.all(batch);
   }
-
-  await Promise.all(queue);
 
   const duration = Date.now() - start;
   const rps = ((REQUESTS / duration) * 1000).toFixed(2);
+
+  agent.destroy();
 
   console.log(`Requests: ${REQUESTS}`);
   console.log(`Concurrency: ${CONCURRENCY}`);

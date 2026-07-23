@@ -76,6 +76,8 @@ model Product {
   orderItems  OrderItem[]
 
   @@index([tags])
+  @@index([name])
+  @@index([category])
   @@map("products")
 }
 
@@ -200,6 +202,8 @@ model AiConfig {
   apiKey                String?  @map("api_key") @db.VarChar(255)
   apiUrl                String?  @map("api_url") @db.VarChar(255)
   modelName             String?  @map("model_name") @db.VarChar(100)
+  audioModel            String?  @map("audio_model") @db.VarChar(100)
+  imageModel            String?  @map("image_model") @db.VarChar(100)
   temperature           Decimal? @db.Decimal(3, 2)
   maxTokens             Int?     @map("max_tokens")
   confidenceThreshold   Decimal  @map("confidence_threshold") @db.Decimal(3, 2) @default(0.70)
@@ -273,14 +277,18 @@ model TranslationConfig {
 
 // External API configuration table for network product search and other integrations
 model ExternalApiConfig {
-  id        String   @id @default(uuid())
-  name      String   @unique @db.VarChar(50)
-  baseUrl   String   @map("base_url") @db.VarChar(500)
-  apiKey    String?  @map("api_key") @db.VarChar(255)
-  headers   Json?
-  isActive  Boolean  @default(true) @map("is_active")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id          String   @id @default(uuid())
+  name        String   @unique @db.VarChar(50)
+  baseUrl     String   @map("base_url") @db.VarChar(500)
+  apiKey      String?  @map("api_key") @db.VarChar(255)
+  headers     Json?
+  queryParam  String?  @default("q") @map("query_param") @db.VarChar(50)
+  resultPath  String?  @map("result_path") @db.VarChar(100)
+  method      String   @default("GET") @db.VarChar(10)
+  bodyTemplate String? @map("body_template") @db.Text
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
 
   @@index([isActive])
   @@map("external_api_configs")
@@ -368,6 +376,7 @@ model ScheduledMessage {
   content        String    @db.Text
   templateName   String?   @map("template_name") @db.VarChar(100)
   templateParams Json?     @map("template_params")
+  context        Json?     @map("context")
   scheduledAt    DateTime  @map("scheduled_at")
   sent           Boolean   @default(false)
   sentAt         DateTime? @map("sent_at")

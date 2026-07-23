@@ -8,7 +8,7 @@ const prisma = new PrismaClient({
 });
 
 // Graceful shutdown
-process.on('beforeExit', async () => {
+process.once('beforeExit', async () => {
   await prisma.$disconnect();
   logger.info('Database connection closed');
 });

@@ -29,12 +29,13 @@ export class ToolExecutor {
         .filter(k => k.length > 0)
         .map(k => k.trim().toLowerCase());
 
-      // 构建多关键词搜索条件（类似向量搜索的多维度匹配）
+      // 构建多关键词搜索条件（名称、描述、SKU、标签）
       const searchConditions: Prisma.ProductWhereInput[] = keywords.map(keyword => ({
         OR: [
           { name: { contains: keyword, mode: Prisma.QueryMode.insensitive } },
           { description: { contains: keyword, mode: Prisma.QueryMode.insensitive } },
           { sku: { contains: keyword, mode: Prisma.QueryMode.insensitive } },
+          { tags: { has: keyword } },
         ],
       }));
 
@@ -47,10 +48,11 @@ export class ToolExecutor {
         categoryConditions.push({ category: { in: contextTags } });
       }
 
+      // 多关键词取 OR 召回，再用相关度分数排序，更接近 RAG 行为
       const where: Prisma.ProductWhereInput =
         categoryConditions.length > 0
-          ? { AND: [...searchConditions, { OR: categoryConditions }] }
-          : { AND: searchConditions };
+          ? { AND: [{ OR: searchConditions }, { OR: categoryConditions }] }
+          : { OR: searchConditions };
 
       const products = await prisma.product.findMany({
         where,
@@ -63,6 +65,7 @@ export class ToolExecutor {
           price: true,
           stock: true,
           category: true,
+          tags: true,
           details: true,
         },
         orderBy: contextTags.length > 0
@@ -70,23 +73,36 @@ export class ToolExecutor {
           : { createdAt: 'desc' },
       });
 
-      // 计算相关度得分（简单实现，模拟向量相似度）
+      // 计算相关度得分（加权多字段匹配，模拟 RAG 召回排序）
       const scoredProducts = products.map(product => {
         let score = 0;
-        const productText = `${product.name} ${product.description} ${product.sku}`.toLowerCase();
+        const name = (product.name || '').toLowerCase();
+        const desc = (product.description || '').toLowerCase();
+        const sku = (product.sku || '').toLowerCase();
+        const details = JSON.stringify(product.details || {}).toLowerCase();
+        const tags = (product.tags || []).map(t => t.toLowerCase());
 
-        // 关键词匹配得分
         keywords.forEach(keyword => {
-          if (productText.includes(keyword)) {
-            score += 10;
-          }
+          // 精确 SKU 权重最高
+          if (sku === keyword) score += 100;
+          else if (sku.includes(keyword)) score += 40;
+
+          // 名称次之
+          if (name.includes(keyword)) score += 25;
+
+          // 标签再次
+          if (tags.some(t => t.includes(keyword) || keyword.includes(t))) score += 20;
+
+          // 描述和详情
+          if (desc.includes(keyword)) score += 10;
+          if (details.includes(keyword)) score += 5;
         });
 
-        // 类别匹配加分
+        // 类别/上下文标签匹配加分
         if (contextTags.includes(product.category || '')) {
           score += 20;
         }
-        if (category === product.category) {
+        if (category && category === product.category) {
           score += 15;
         }
 
@@ -96,15 +112,16 @@ export class ToolExecutor {
       // 按相关度排序
       scoredProducts.sort((a, b) => b.relevanceScore - a.relevanceScore);
 
-      // 触发式 SKU 标签：精确匹配到 SKU 时自动为客户打标签
+      // 触发式 SKU 标签：只有客户明确搜索/提到 SKU 时才自动打标签
       if (customerId) {
         const exactSkuMatch = scoredProducts.find((p: any) => p.sku && keywords.includes(p.sku.toLowerCase()));
-        if (exactSkuMatch) {
+        if (exactSkuMatch?.sku) {
           const customer = await prisma.customer.findUnique({ where: { id: customerId } });
-          if (customer && !customer.tags.includes(`sku:${exactSkuMatch.sku}`)) {
+          const tag = `sku:${exactSkuMatch.sku}`;
+          if (customer && !customer.tags.includes(tag)) {
             await prisma.customer.update({
               where: { id: customerId },
-              data: { tags: { push: `sku:${exactSkuMatch.sku}` } },
+              data: { tags: { push: tag } },
             });
           }
         }
@@ -236,7 +253,7 @@ export class ToolExecutor {
   // 创建订单（支持销售单、预约单、派送单）
   async createOrder(params: {
     customerId: string;
-    items?: Array<{ productId: string; quantity: number }>;
+    items?: Array<{ productId?: string; sku?: string; quantity: number }>;
     orderType?: 'sale' | 'appointment' | 'delivery';
     shippingAddress?: any;
     consultedSku?: string;
@@ -263,14 +280,23 @@ export class ToolExecutor {
       const orderItems = [];
 
       for (const item of items) {
-        const product = await prisma.product.findUnique({
-          where: { id: item.productId },
-        });
+        let product = null;
+        if (item.productId) {
+          product = await prisma.product.findUnique({ where: { id: item.productId } });
+        } else if (item.sku) {
+          product = await prisma.product.findUnique({ where: { sku: item.sku } });
+        }
+
+        if (!product && item.sku) {
+          product = await prisma.product.findFirst({
+            where: { sku: { contains: item.sku, mode: Prisma.QueryMode.insensitive } },
+          });
+        }
 
         if (!product) {
           return {
             success: false,
-            error: `Product ${item.productId} not found`,
+            error: `Product ${item.productId || item.sku} not found`,
           };
         }
 
@@ -285,7 +311,7 @@ export class ToolExecutor {
         totalAmount += itemTotal;
 
         orderItems.push({
-          productId: item.productId,
+          productId: product.id,
           quantity: item.quantity,
           price: product.price,
           subtotal: itemTotal,
@@ -494,7 +520,6 @@ export class ToolExecutor {
         return { success: false, error: 'No active external API configured' };
       }
 
-      const url = `${config.baseUrl}?q=${encodeURIComponent(query)}&limit=${limit}`;
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         ...(config.headers as Record<string, string> || {}),
@@ -503,8 +528,48 @@ export class ToolExecutor {
         headers['Authorization'] = `Bearer ${config.apiKey}`;
       }
 
-      const response = await axios.get(url, { headers, timeout: 10000 });
-      return { success: true, data: response.data };
+      // 支持 baseUrl 中的模板变量，例如 https://api.example.com/search?q={{query}}&limit={{limit}}
+      let url = config.baseUrl;
+      const hasTemplate = url.includes('{{query}}');
+      const queryParam = config.queryParam || 'q';
+
+      if (hasTemplate) {
+        url = url.replace(/\{\{query\}\}/g, encodeURIComponent(query));
+        url = url.replace(/\{\{limit\}\}/g, String(limit));
+      } else {
+        const separator = url.includes('?') ? '&' : '?';
+        url = `${url}${separator}${queryParam}=${encodeURIComponent(query)}&limit=${limit}`;
+      }
+
+      const method = config.method?.toUpperCase() === 'POST' ? 'post' : 'get';
+      const body = config.bodyTemplate
+        ? JSON.parse(
+            config.bodyTemplate
+              .replace(/\{\{query\}\}/g, query)
+              .replace(/\{\{limit\}\}/g, String(limit))
+          )
+        : undefined;
+
+      const response =
+        method === 'post'
+          ? await axios.post(url, body, { headers, timeout: 10000 })
+          : await axios.get(url, { headers, timeout: 10000 });
+
+      let data = response.data;
+
+      // 支持 resultPath 提取结果，例如 "products" 或 "data.items"
+      if (config.resultPath) {
+        const keys = config.resultPath.split('.');
+        for (const key of keys) {
+          if (data && typeof data === 'object') {
+            data = data[key];
+          }
+        }
+      }
+
+      const results = Array.isArray(data) ? data.slice(0, limit) : data;
+
+      return { success: true, data: results };
     } catch (error: any) {
       logger.error('External network search failed', { error: error.message, params });
       return { success: false, error: error.message };

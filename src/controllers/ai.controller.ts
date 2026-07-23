@@ -54,7 +54,7 @@ class AIController {
       }
 
       // 处理消息（支持手动指定语言）
-      const result = await this.chatService.chat(customerId, message, conversationHistory, language);
+      const result = await this.chatService.processText(customerId, message, conversationHistory, language);
 
       // 保存消息到数据库
       const newMessage = {
@@ -134,7 +134,6 @@ class AIController {
             customerId,
             reason: result.requiresHumanReason || 'unknown',
             confidence: result.confidence,
-            transcriptionConfidence: result.transcriptionConfidence,
             customerPhone: conversation.customer?.phoneNumber,
             customerName: conversation.customer?.name,
             lastMessage: result.content.substring(0, 100), // 预览
@@ -146,7 +145,6 @@ class AIController {
             status: 'processing',
             reason: result.requiresHumanReason || 'unknown',
             confidence: result.confidence,
-            transcriptionConfidence: result.transcriptionConfidence,
             needsHuman: true,
           });
         }
@@ -155,7 +153,6 @@ class AIController {
           conversationId: conversation.id,
           reason: result.requiresHumanReason,
           confidence: result.confidence,
-          transcriptionConfidence: result.transcriptionConfidence,
         });
       }
 
@@ -192,11 +189,13 @@ class AIController {
         status: 'success',
         data: {
           conversationId: conversation.id,
+          reply: result.content,
+          replyZh: result.contentZh,
           message: replyMessage,
           language: result.language,
           requiresHuman: result.requiresHuman,
           suggestedTags: result.suggestedTags,
-          structuredOutput: result.structuredOutput,
+          confidence: result.confidence,
         },
       });
     } catch (error: any) {
@@ -245,14 +244,18 @@ class AIController {
         language
       );
 
-      // 保存消息（类似 chat 方法）
+      // 保存消息
       const voiceMessage = {
         id: `msg_${Date.now()}`,
         from: 'customer',
         type: 'voice',
-        content: result.content, // 转录的文本
+        content: result.originalText || result.content, // 转录的原文文本
+        contentZh: result.originalTextZh,
         language: result.language,
         timestamp: new Date().toISOString(),
+        metadata: {
+          confidence: result.confidence,
+        },
       };
 
       const replyMessage = {
@@ -298,10 +301,13 @@ class AIController {
         status: 'success',
         data: {
           conversationId: conversation.id,
-          transcription: result.content,
-          message: replyMessage,
+          originalText: result.originalText,
+          originalTextZh: result.originalTextZh,
+          reply: result.content,
+          replyZh: result.contentZh,
           language: result.language,
-          structuredOutput: result.structuredOutput,
+          confidence: result.confidence,
+          message: replyMessage,
         },
       });
     } catch (error: any) {
@@ -346,10 +352,14 @@ class AIController {
         id: `msg_${Date.now()}`,
         from: 'customer',
         type: 'voice',
-        content: result.content, // 转录的文本
+        content: result.originalText || result.content, // 转录原文
+        contentZh: result.originalTextZh,
         audioUrl: result.audioUrl, // 音频文件URL（供客服播放）
         language: result.language,
         timestamp: new Date().toISOString(),
+        metadata: {
+          confidence: result.confidence,
+        },
       };
 
       const replyMessage = {
@@ -398,11 +408,14 @@ class AIController {
         status: 'success',
         data: {
           conversationId: conversation.id,
-          transcription: result.content,
-          audioUrl: result.audioUrl, // 客服可以播放这个URL
-          message: replyMessage,
+          originalText: result.originalText,
+          originalTextZh: result.originalTextZh,
+          reply: result.content,
+          replyZh: result.contentZh,
+          audioUrl: result.audioUrl,
           language: result.language,
-          structuredOutput: result.structuredOutput,
+          confidence: result.confidence,
+          message: replyMessage,
         },
       });
     } catch (error: any) {

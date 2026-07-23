@@ -7,6 +7,8 @@ interface AIConfig {
   apiUrl?: string;
   apiKey?: string;
   modelName: string;
+  audioModel?: string;
+  imageModel?: string;
   temperature: number;
   maxTokens: number;
   confidenceThreshold: number;
@@ -14,7 +16,7 @@ interface AIConfig {
 
 interface Message {
   role: 'system' | 'user' | 'assistant' | 'tool';
-  content: string | null;
+  content: string | null | any;
   tool_calls?: any[];
   tool_call_id?: string;
 }
@@ -38,6 +40,11 @@ export class AIService {
 
   constructor(private purpose: 'chat' | 'translation' | 'voice' = 'chat') {}
 
+  // 强制刷新配置缓存
+  invalidateConfig() {
+    this.config = null;
+  }
+
   // 获取 AI 配置（后台数据库配置优先，兼容旧环境变量字段）
   async getConfig(): Promise<AIConfig> {
     if (this.config) {
@@ -56,12 +63,16 @@ export class AIService {
     const apiKey = dbConfig?.apiKey || dbConfig?.openaiApiKey || process.env.OPENAI_API_KEY || undefined;
     const apiUrl = dbConfig?.apiUrl || dbConfig?.customEndpoint || process.env.OPENAI_BASE_URL || undefined;
     const modelName = dbConfig?.modelName || dbConfig?.openaiModel || process.env.OPENAI_MODEL || 'gpt-4';
+    const audioModel = dbConfig?.audioModel || process.env.OPENAI_AUDIO_MODEL || 'whisper-1';
+    const imageModel = dbConfig?.imageModel || modelName;
 
     this.config = {
       provider: isCustom ? 'custom' : 'openai',
       apiUrl,
       apiKey,
       modelName,
+      audioModel,
+      imageModel,
       temperature: dbConfig?.temperature?.toNumber() ?? 0.7,
       maxTokens: dbConfig?.maxTokens ?? 1000,
       confidenceThreshold: dbConfig?.confidenceThreshold?.toNumber() ?? 0.7,
@@ -83,7 +94,7 @@ export class AIService {
     });
   }
 
-  // 统一调用接口（OpenAI SDK / 自定义 OpenAI 兼容端点）
+  // 统一调用接口（OpenAI SDK / 自定义 OpenAI-compatible 端点）
   async chat(messages: Message[], tools?: any[]): Promise<ChatResponse> {
     const config = await this.getConfig();
     const client = await this.getClient();
@@ -135,7 +146,7 @@ export class AIService {
         },
         {
           role: 'user',
-          content: `Detect the language of this text: "${text}"`,
+          content: `Detect the language of this text: "${text.replace(/"/g, '')}"`,
         },
       ] as any,
       temperature: 0,
@@ -148,19 +159,20 @@ export class AIService {
     return validLangs.includes(lang) ? lang : 'en';
   }
 
-  // 语音转文字 (Whisper)
+  // 语音转文字 (Whisper / 可配置 audio model)
   async voiceToText(audioBuffer: Buffer, mimeType: string): Promise<{
     text: string;
     confidence: number;
     language: string;
   }> {
     const client = await this.getClient();
+    const config = await this.getConfig();
 
     const file = new File([audioBuffer], 'audio.ogg', { type: mimeType });
 
     const transcription = await client.audio.transcriptions.create({
       file: file as any,
-      model: 'whisper-1',
+      model: config.audioModel || 'whisper-1',
       response_format: 'verbose_json',
     });
 
@@ -177,11 +189,15 @@ export class AIService {
     return { text, confidence, language };
   }
 
-  // 翻译文本（客服中文 -> 客户语言）
+  // 翻译文本
   async translateText(text: string, targetLanguage: string): Promise<{
     translatedText: string;
     confidence: number;
   }> {
+    if (targetLanguage === 'zh' && /^[\u4e00-\u9fa5]/.test(text)) {
+      return { translatedText: text, confidence: 0.95 };
+    }
+
     const client = await this.getClient();
 
     const completion = await client.chat.completions.create({
@@ -189,7 +205,7 @@ export class AIService {
       messages: [
         {
           role: 'system',
-          content: `You are a professional translator. Translate the following Chinese text to ${targetLanguage}.
+          content: `You are a professional translator. Translate the following text to ${targetLanguage}.
 IMPORTANT:
 1. Return ONLY a JSON object with this exact structure: {"translation": "your translation here", "confidence": 0.0-1.0}
 2. The translation should be natural, fluent, and culturally appropriate.
@@ -199,7 +215,7 @@ IMPORTANT:
         },
         {
           role: 'user',
-          content: `Translate to ${targetLanguage}: "${text}"`,
+          content: `Translate to ${targetLanguage}: "${text.replace(/"/g, '')}"`,
         },
       ] as any,
       temperature: 0.3,
@@ -207,7 +223,10 @@ IMPORTANT:
     });
 
     try {
-      const parsed = JSON.parse((completion.choices[0].message.content || '{}').trim());
+      let raw = (completion.choices[0].message.content || '{}').trim();
+      // 去除可能的 markdown 代码块
+      raw = raw.replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '');
+      const parsed = JSON.parse(raw);
       return {
         translatedText: parsed.translation || text,
         confidence: parsed.confidence || 0.7,
@@ -218,42 +237,49 @@ IMPORTANT:
     }
   }
 
-  // 批量翻译（优化性能）
+  // 批量翻译文本
   async translateBatch(
     texts: string[],
     targetLanguage: string
   ): Promise<Array<{ translatedText: string; confidence: number }>> {
+    return Promise.all(texts.map((text) => this.translateText(text, targetLanguage)));
+  }
+
+  // 图片描述（多模态 vision）
+  async describeImage(
+    imageBuffer: Buffer,
+    mimeType: string,
+    prompt = 'Describe this image in detail. If there is a product, identify the product and any visible brand/model.'
+  ): Promise<{ description: string; language: string }> {
     const client = await this.getClient();
+    const config = await this.getConfig();
+
+    const base64 = imageBuffer.toString('base64');
+    const dataUrl = `data:${mimeType};base64,${base64}`;
 
     const completion = await client.chat.completions.create({
-      model: (await this.getConfig()).modelName,
+      model: config.imageModel || config.modelName,
       messages: [
         {
           role: 'system',
-          content: `You are a professional translator. Translate the following Chinese texts to ${targetLanguage}.
-Return a JSON array with this structure: [{"translation": "...", "confidence": 0.0-1.0}, ...]
-Maintain the same order as input.`,
+          content:
+            'You are a product image caption assistant. Describe the image concisely and output only the description text. Do not include markdown or JSON.',
         },
         {
           role: 'user',
-          content: `Translate these ${texts.length} texts to ${targetLanguage}:\n${texts
-            .map((t, i) => `${i + 1}. ${t}`)
-            .join('\n')}`,
+          content: [
+            { type: 'image_url', image_url: { url: dataUrl } },
+            { type: 'text', text: prompt },
+          ] as any,
         },
       ] as any,
       temperature: 0.3,
-      max_tokens: 2000,
+      max_tokens: 500,
     });
 
-    try {
-      const parsed = JSON.parse((completion.choices[0].message.content || '[]').trim());
-      return parsed.map((item: any, index: number) => ({
-        translatedText: item.translation || texts[index],
-        confidence: item.confidence || 0.7,
-      }));
-    } catch (error: any) {
-      logger.error('Batch translation parse failed', { error: error.message, count: texts.length });
-      return Promise.all(texts.map((text) => this.translateText(text, targetLanguage)));
-    }
+    const description = (completion.choices[0].message.content || '').trim();
+    const language = await this.detectLanguage(description);
+
+    return { description, language };
   }
 }

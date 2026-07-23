@@ -133,6 +133,30 @@ describe('ToolExecutor', () => {
       await prisma.externalApiConfig.delete({ where: { id: config.id } });
     });
 
+    it('should support template URL and resultPath extraction', async () => {
+      const config = await prisma.externalApiConfig.create({
+        data: {
+          name: 'test_search_template',
+          baseUrl: 'https://api.example.com/search?q={{query}}&limit={{limit}}',
+          apiKey: 'test-key',
+          resultPath: 'data.items',
+        },
+      });
+
+      const mock = vi.spyOn(axios, 'get').mockResolvedValue({
+        data: { data: { items: [{ name: 'iPhone' }] } },
+      } as any);
+      const result = await executor.searchExternalNetwork({ query: 'iphone', limit: 2 });
+      expect(result.success).toBe(true);
+      const data = result.data as any;
+      expect(Array.isArray(data)).toBe(true);
+      expect(data.length).toBe(1);
+      expect(mock).toHaveBeenCalledWith('https://api.example.com/search?q=iphone&limit=2', expect.any(Object));
+      mock.mockRestore();
+
+      await prisma.externalApiConfig.delete({ where: { id: config.id } });
+    });
+
     it('should return error when no external API is configured', async () => {
       await prisma.externalApiConfig.deleteMany();
       const result = await executor.searchExternalNetwork({ query: 'iphone' });
