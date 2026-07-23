@@ -60,7 +60,7 @@ AI 层基于 **OpenAI SDK**，统一走一个 OpenAI-compatible endpoint（生�
 - `confidence`：模型返回的置信度
 
 处理规则：
-- 多条消息按顺序逐条转译，并标注 `[1/total]`、`[2/total]`。
+- 多条消息按顺序逐条转译（一个图片/语音一个 message，不合并）。
 - 不调用任何客服工具，只使用同一个 endpoint 下的多模态/翻译模型。
 - 图片使用独立 system prompt：`"You are a multilingual image description assistant..."`。
 - 转译结果批量回填给 `ChatService.processMessage`。
@@ -76,8 +76,8 @@ AI 层基于 **OpenAI SDK**，统一走一个 OpenAI-compatible endpoint（生�
 | 混合消息 | `processMessage` | `MediaTranslationAgent` 批量转译后回填原文/中文，再生成 AI 回复 | `originalText` / `originalTextZh` / `confidence` / `audioUrls` / `imageUrls` |
 
 `processMessage` 会：
-1. 把 `parts` 交给 `MediaTranslationAgent`，按顺序逐条转译原文+中文。
-2. 把转译结果按 `[1/total]`、`[2/total]` 格式合并成 `originalText` / `originalTextZh`。
+1. 把 `parts` 交给 `MediaTranslationAgent`，按顺序逐条转译原文+中文（一个图片/语音一个 message）。
+2. 把转译结果按类型前缀合并成 `originalText` / `originalTextZh`。
 3. 调用主对话模型生成回复。
 4. 如果任意媒体识别置信度低于后台阈值，自动标记 `requiresHuman: true`。
 

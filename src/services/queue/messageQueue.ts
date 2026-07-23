@@ -233,13 +233,13 @@ class WhatsAppQueue {
         const messageType = message?.type || 'text';
         const history = this.buildHistory(messages);
 
-        const part = await this.buildMessagePart(message, i + 1, batchSize);
+        const part = await this.buildMessagePart(message);
         if (!part) continue;
 
         const result = await this.chat.processMessage(customer.id, [part], history);
         if (result.requiresHuman) requiresHuman = true;
 
-        const customerMessage = this.buildCustomerMessage(message?.id || this.generateId(), messageType, result, 1, i + 1);
+        const customerMessage = this.buildCustomerMessage(message?.id || this.generateId(), messageType, result, 1);
         const aiMessage = this.buildAiMessage(result);
         messages = [...messages, customerMessage, aiMessage];
 
@@ -275,16 +275,14 @@ class WhatsAppQueue {
   }
 
   private async buildMessagePart(
-    message: any,
-    sequence: number,
-    total: number
-  ): Promise<{ type: 'text' | 'voice' | 'image' | 'document'; content?: string; buffer?: Buffer; mimeType?: string; caption?: string; audioUrl?: string; imageUrl?: string; sequence: number; total: number } | null> {
+    message: any
+  ): Promise<{ type: 'text' | 'voice' | 'image' | 'document'; content?: string; buffer?: Buffer; mimeType?: string; caption?: string; audioUrl?: string; imageUrl?: string } | null> {
     const messageType = message?.type || 'text';
 
     if (messageType === 'text') {
       const body = message.text?.body;
       if (!body) return null;
-      return { type: 'text', content: body, sequence, total };
+      return { type: 'text', content: body };
     }
 
     if (messageType === 'audio' || messageType === 'voice') {
@@ -292,13 +290,13 @@ class WhatsAppQueue {
       if (audioId) {
         try {
           const { buffer, mimeType, audioUrl } = await this.media.processWhatsAppAudio(audioId);
-          return { type: 'voice', buffer, mimeType, audioUrl, sequence, total };
+          return { type: 'voice', buffer, mimeType, audioUrl };
         } catch (error: any) {
           logger.error('Failed to process WhatsApp audio', { error: error.message, audioId });
-          return { type: 'text', content: '[语音消息处理失败]', sequence, total };
+          return { type: 'text', content: '[语音消息处理失败]' };
         }
       }
-      return { type: 'text', content: '[语音消息]', sequence, total };
+      return { type: 'text', content: '[语音消息]' };
     }
 
     if (messageType === 'image') {
@@ -307,24 +305,24 @@ class WhatsAppQueue {
       if (imageId) {
         try {
           const { buffer, mimeType, imageUrl } = await this.media.processWhatsAppImage(imageId);
-          return { type: 'image', buffer, mimeType, caption, imageUrl, sequence, total };
+          return { type: 'image', buffer, mimeType, caption, imageUrl };
         } catch (error: any) {
           logger.error('Failed to process WhatsApp image', { error: error.message, imageId });
-          return { type: 'text', content: `[图片] ${caption}`, sequence, total };
+          return { type: 'text', content: `[图片] ${caption}` };
         }
       }
-      return { type: 'text', content: `[图片] ${caption}`, sequence, total };
+      return { type: 'text', content: `[图片] ${caption}` };
     }
 
     if (messageType === 'document') {
       const filename = message.document?.filename || '[文档]';
-      return { type: 'document', content: filename, sequence, total };
+      return { type: 'document', content: filename };
     }
 
-    return { type: 'text', content: `[${messageType}消息]`, sequence, total };
+    return { type: 'text', content: `[${messageType}消息]` };
   }
 
-  private buildCustomerMessage(messageId: string, messageType: string, result: any, batchSize: number, sequence?: number): any {
+  private buildCustomerMessage(messageId: string, messageType: string, result: any, batchSize: number): any {
     const metadata: any = { messageType, batchSize };
     if (result.audioUrl) metadata.audioUrl = result.audioUrl;
     if (result.imageUrl) metadata.imageUrl = result.imageUrl;
@@ -338,7 +336,7 @@ class WhatsAppQueue {
       content: result.originalText || '[消息]',
       contentZh: result.originalTextZh,
       timestamp: new Date().toISOString(),
-      metadata: { ...metadata, confidence: result.confidence, sequence },
+      metadata: { ...metadata, confidence: result.confidence },
     };
   }
 

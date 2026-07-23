@@ -329,23 +329,33 @@ export class ChatService {
       // 批量转译：语音/图片/文档/文本按顺序逐条处理，返回原文+中文
       const translations = await this.mediaTranslationAgent.translateParts(parts);
 
-      const textParts: string[] = [];
+      const originalTextLines: string[] = [];
+      const originalTextZhLines: string[] = [];
       let minConfidence: number | undefined;
       let hasMedia = false;
       const metadata: any = { mediaCount: parts.length };
 
       for (const t of translations) {
-        const seqLabel = t.total > 1 ? `[${t.sequence}/${t.total}]` : `[${t.sequence}]`;
+        const confidenceLabel = t.confidence !== undefined ? ` confidence ${t.confidence.toFixed(2)}` : '';
         const prefix =
           t.type === 'voice'
-            ? 'voice transcription'
+            ? `voice transcription${confidenceLabel}: `
             : t.type === 'image'
-            ? 'image description'
+            ? `image description${confidenceLabel}: `
             : t.type === 'document'
-            ? 'document'
-            : 'text';
-        const confidenceLabel = t.confidence !== undefined ? ` confidence ${t.confidence.toFixed(2)}` : '';
-        textParts.push(`${seqLabel} ${prefix}${confidenceLabel}: ${t.originalText}`);
+            ? 'document: '
+            : '';
+        originalTextLines.push(prefix ? `${prefix}${t.originalText}` : t.originalText);
+
+        const zhPrefix =
+          t.type === 'voice'
+            ? `语音转录${confidenceLabel}: `
+            : t.type === 'image'
+            ? `图片描述${confidenceLabel}: `
+            : t.type === 'document'
+            ? '文档: '
+            : '';
+        originalTextZhLines.push(zhPrefix ? `${zhPrefix}${t.originalTextZh}` : t.originalTextZh);
 
         if (t.type !== 'text') hasMedia = true;
         if (t.confidence !== undefined) {
@@ -361,11 +371,8 @@ export class ChatService {
         }
       }
 
-      const originalText = textParts.join('\n');
-      const originalTextZh = translations.map((t) => {
-        const seqLabel = t.total > 1 ? `[${t.sequence}/${t.total}]` : `[${t.sequence}]`;
-        return `${seqLabel} ${t.originalTextZh}`;
-      }).join('\n');
+      const originalText = originalTextLines.join('\n');
+      const originalTextZh = originalTextZhLines.join('\n');
 
       const combinedForLanguageDetection = translations.map((t) => t.originalText).join('\n');
       const language = manualLanguage || (await this.aiService.detectLanguage(combinedForLanguageDetection));

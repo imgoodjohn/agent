@@ -58,7 +58,7 @@ The `AiConfig` schema supports:
 
 `src/services/ai/mediaTranslationAgent.ts` is a dedicated agent that only transcribes/describes and translates media/text to Chinese.
 
-- Processes parts in order and tags them with `[1/total]`, `[2/total]`, etc.
+- Processes parts in order (one image/voice per message, no merging).
 - Does not call any customer-service tools.
 - Uses a separate system prompt for image description:
   `You are a multilingual image description assistant...`

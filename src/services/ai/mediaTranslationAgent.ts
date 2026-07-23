@@ -9,14 +9,10 @@ export interface MediaPart {
   caption?: string;
   audioUrl?: string;
   imageUrl?: string;
-  sequence?: number;
-  total?: number;
 }
 
 export interface MediaTranslation {
   type: MediaPart['type'];
-  sequence: number;
-  total: number;
   originalText: string;
   originalTextZh: string;
   confidence?: number;
@@ -40,20 +36,14 @@ export class MediaTranslationAgent {
   async translateParts(parts: MediaPart[]): Promise<MediaTranslation[]> {
     const results: MediaTranslation[] = [];
 
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i];
-      const sequence = part.sequence ?? i + 1;
-      const total = part.total ?? parts.length;
-
+    for (const part of parts) {
       try {
-        const translation = await this.translatePart(part, sequence, total);
+        const translation = await this.translatePart(part);
         results.push(translation);
       } catch (error: any) {
-        logger.error('Media translation failed', { type: part.type, sequence, error: error.message });
+        logger.error('Media translation failed', { type: part.type, error: error.message });
         results.push({
           type: part.type,
-          sequence,
-          total,
           originalText: part.type === 'text' ? part.content || '' : `[${part.type} translation failed]`,
           originalTextZh: part.type === 'text' ? part.content || '' : `[${part.type} 转译失败]`,
           confidence: 0.1,
@@ -64,14 +54,12 @@ export class MediaTranslationAgent {
     return results;
   }
 
-  private async translatePart(part: MediaPart, sequence: number, total: number): Promise<MediaTranslation> {
+  private async translatePart(part: MediaPart): Promise<MediaTranslation> {
     if (part.type === 'text' && part.content) {
       const originalText = part.content.trim();
       const originalTextZh = await this.translateToZh(originalText);
       return {
         type: 'text',
-        sequence,
-        total,
         originalText,
         originalTextZh,
       };
@@ -83,8 +71,6 @@ export class MediaTranslationAgent {
       const originalTextZh = language === 'zh' ? originalText : await this.translateToZh(originalText);
       return {
         type: 'voice',
-        sequence,
-        total,
         originalText,
         originalTextZh,
         confidence,
@@ -110,8 +96,6 @@ export class MediaTranslationAgent {
       const originalTextZh = await this.translateToZh(originalText);
       return {
         type: 'image',
-        sequence,
-        total,
         originalText,
         originalTextZh,
         confidence,
@@ -124,8 +108,6 @@ export class MediaTranslationAgent {
       const originalTextZh = await this.translateToZh(originalText);
       return {
         type: 'document',
-        sequence,
-        total,
         originalText,
         originalTextZh,
       };
@@ -135,8 +117,6 @@ export class MediaTranslationAgent {
     const originalText = part.content || `[${part.type} message]`;
     return {
       type: part.type,
-      sequence,
-      total,
       originalText,
       originalTextZh: originalText,
     };
