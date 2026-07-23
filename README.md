@@ -1,6 +1,6 @@
 # WhatsApp AI Customer Service System
 
-基于Ollama的私有化WhatsApp智能客服系统 - A comprehensive WhatsApp AI customer service platform
+私有化 WhatsApp 智能客服系统 - 使用 OpenAI SDK 与后台可配置凭据 | A private WhatsApp AI customer service platform powered by the OpenAI SDK with backend-managed credentials
 
 [![Tests](https://img.shields.io/badge/tests-99%20passed-brightgreen)](https://github.com/imgoodjohn/agent)
 [![Coverage](https://img.shields.io/badge/coverage-82.6%25-brightgreen)](https://github.com/imgoodjohn/agent)
@@ -28,7 +28,7 @@
 ### AI问答与翻译 | AI Q&A & Translation
 - 🌍 **多语言支持**: 10+语言自动识别（EN/ZH/PT/ES/AR/FR/DE/JA/KO/RU）
 - 🔄 **双向翻译**: 客户消息自动中译、客服中文翻译为客户语言
-- 🎤 **语音转写**: 支持Ollama Whisper和OpenAI Whisper
+- 🎤 **语音转写**: 通过 OpenAI SDK 调用 Whisper API
 - 📊 **三重置信度评分**: 转录、翻译、回复置信度
 - 👤 **智能转人工**: 低置信度、复杂问题、投诉自动转人工
 
@@ -43,7 +43,7 @@
 
 - **Backend**: Node.js, TypeScript, Express.js
 - **Database**: PostgreSQL with Prisma ORM
-- **AI**: Ollama (local), OpenAI API (optional)
+- **AI**: OpenAI SDK (cloud or private OpenAI-compatible endpoint); credentials managed in backend database
 - **Authentication**: JWT, bcrypt, TOTP (2FA)
 - **Testing**: Vitest, Supertest
 - **Logging**: Winston
@@ -52,7 +52,7 @@
 
 - Node.js 18 or higher
 - PostgreSQL 14 or higher
-- Ollama (for local AI processing)
+- An OpenAI API key or private OpenAI-compatible endpoint configured via backend settings
 
 ## Installation
 
@@ -99,16 +99,20 @@ Set a strong secret for JWT tokens:
 JWT_SECRET=your-super-secret-jwt-key-change-this-in-production
 ```
 
-### Ollama Configuration
-```
-OLLAMA_API_URL=http://localhost:11434
-OLLAMA_MODEL=llama3.1:8b
-```
-
-### Optional: OpenAI Configuration
+### OpenAI / OpenAI-Compatible Configuration
 ```
 OPENAI_API_KEY=sk-your-api-key
 OPENAI_MODEL=gpt-4
+OPENAI_BASE_URL=https://api.openai.com/v1
+```
+
+These are optional fallbacks; the canonical source is the `AiConfig` table in the database.
+
+### External API Configuration (Optional)
+```
+EXTERNAL_API_NAME=product_search
+EXTERNAL_API_BASE_URL=https://api.example.com
+EXTERNAL_API_KEY=your-external-api-key
 ```
 
 ## Running the Application

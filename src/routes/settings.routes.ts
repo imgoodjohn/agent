@@ -25,9 +25,13 @@ router.get(
     return res.json({
       aiConfig: aiConfig
         ? {
-            openaiApiKey: aiConfig.openaiApiKey,
-            openaiModel: aiConfig.openaiModel,
-            customEndpoint: aiConfig.customEndpoint,
+            provider: aiConfig.provider,
+            apiKey: aiConfig.apiKey ? `${aiConfig.apiKey.slice(0, 7)}...${aiConfig.apiKey.slice(-4)}` : aiConfig.openaiApiKey ? `${aiConfig.openaiApiKey.slice(0, 7)}...${aiConfig.openaiApiKey.slice(-4)}` : '',
+            apiUrl: aiConfig.apiUrl || aiConfig.customEndpoint,
+            modelName: aiConfig.modelName || aiConfig.openaiModel,
+            openaiApiKey: aiConfig.apiKey || aiConfig.openaiApiKey,
+            openaiModel: aiConfig.modelName || aiConfig.openaiModel,
+            customEndpoint: aiConfig.apiUrl || aiConfig.customEndpoint,
             confidenceThreshold: aiConfig.confidenceThreshold?.toNumber() || 0.7,
           }
         : null,
@@ -48,9 +52,24 @@ router.get(
 router.put(
   '/ai-config',
   asyncHandler(async (req, res) => {
-    const { openaiApiKey, openaiModel, customEndpoint, confidenceThreshold } = req.body;
+    const {
+      provider,
+      apiKey,
+      apiUrl,
+      modelName,
+      openaiApiKey,
+      openaiModel,
+      customEndpoint,
+      confidenceThreshold,
+      temperature,
+      maxTokens,
+    } = req.body;
 
-    if (!openaiApiKey || !openaiModel || confidenceThreshold === undefined) {
+    const finalApiKey = apiKey || openaiApiKey;
+    const finalApiUrl = apiUrl || customEndpoint;
+    const finalModelName = modelName || openaiModel;
+
+    if (!finalApiKey || !finalModelName || confidenceThreshold === undefined) {
       return res.status(400).json({ message: t('errors.missing_required_fields') });
     }
 
@@ -59,36 +78,39 @@ router.put(
       where: { purpose: 'chat' },
     });
 
+    const data = {
+      provider: provider || 'openai',
+      apiKey: finalApiKey,
+      apiUrl: finalApiUrl || null,
+      modelName: finalModelName,
+      openaiApiKey: finalApiKey,
+      openaiModel: finalModelName,
+      customEndpoint: finalApiUrl || null,
+      confidenceThreshold,
+      temperature: temperature ?? null,
+      maxTokens: maxTokens ?? null,
+    };
+
     if (config) {
-      config = await prisma.aiConfig.update({
-        where: { id: config.id },
-        data: {
-          openaiApiKey,
-          openaiModel,
-          customEndpoint: customEndpoint || null,
-          confidenceThreshold,
-        },
-      });
+      config = await prisma.aiConfig.update({ where: { id: config.id }, data });
     } else {
-      config = await prisma.aiConfig.create({
-        data: {
-          purpose: 'chat',
-          openaiApiKey,
-          openaiModel,
-          customEndpoint: customEndpoint || null,
-          confidenceThreshold,
-        },
-      });
+      config = await prisma.aiConfig.create({ data: { purpose: 'chat', ...data } });
     }
 
     return res.json({
       status: 'success',
-      aiConfig: config ? serializeDecimals({
-        openaiApiKey: config.openaiApiKey,
-        openaiModel: config.openaiModel,
-        customEndpoint: config.customEndpoint,
-        confidenceThreshold: config.confidenceThreshold,
-      }) : null,
+      aiConfig: config
+        ? serializeDecimals({
+            provider: config.provider,
+            apiKey: config.apiKey,
+            apiUrl: config.apiUrl,
+            modelName: config.modelName,
+            openaiApiKey: config.openaiApiKey,
+            openaiModel: config.openaiModel,
+            customEndpoint: config.customEndpoint,
+            confidenceThreshold: config.confidenceThreshold,
+          })
+        : null,
     });
   })
 );

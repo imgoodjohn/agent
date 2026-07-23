@@ -1,6 +1,7 @@
 import { Card, Descriptions, Tag, Space, Divider, List, Empty } from 'antd'
-import { PhoneOutlined, MailOutlined, TagOutlined, ShoppingCartOutlined } from '@ant-design/icons'
+import { PhoneOutlined, MailOutlined, ShoppingCartOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
+import CustomerTags from './CustomerTags'
 
 interface Order {
   id: string
@@ -64,16 +65,7 @@ export default function CustomerInfo({ conversation }: { conversation: Conversat
         {customer.tags && customer.tags.length > 0 && (
           <>
             <Divider style={{ margin: '12px 0' }} />
-            <div>
-              <TagOutlined style={{ marginRight: 8 }} />
-              <Space size={[0, 8]} wrap>
-                {customer.tags.map((tag) => (
-                  <Tag key={tag} color="blue">
-                    {tag}
-                  </Tag>
-                ))}
-              </Space>
-            </div>
+            <CustomerTags tags={customer.tags} showIcon />
           </>
         )}
       </Card>

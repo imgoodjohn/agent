@@ -6,6 +6,7 @@ import { AuthRequest } from '../middleware/auth';
 import { t } from '../utils/i18n';
 import { logger } from '../utils/logger';
 import { serializeDecimals } from '../utils/serialize';
+import { cache } from '../services/cache.service';
 
 // Validation schemas
 const createProductSchema = z.object({
@@ -155,6 +156,8 @@ export const createProduct = async (
       userId: req.userId,
     });
 
+    invalidateProductTagsCache();
+
     res.status(201).json({
       status: 'success',
       data: { product: serializeDecimals(product) },
@@ -210,6 +213,8 @@ export const updateProduct = async (
       userId: req.userId,
     });
 
+    invalidateProductTagsCache();
+
     res.json({
       status: 'success',
       data: { product: serializeDecimals(product) },
@@ -217,6 +222,43 @@ export const updateProduct = async (
   } catch (error) {
     return next(error);
   }
+};
+
+// List all unique product tags
+const PRODUCT_TAGS_CACHE_KEY = 'product:tags';
+
+export const getProductTags = async (
+  _req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const cached = cache.get<string[]>(PRODUCT_TAGS_CACHE_KEY);
+    if (cached) {
+      return res.json({
+        status: 'success',
+        data: cached,
+      });
+    }
+
+    const rows = (await prisma.$queryRawUnsafe<{ tag: string }[]>(
+      `SELECT DISTINCT unnest(tags) as tag FROM products WHERE array_length(tags, 1) > 0`
+    )) || [];
+
+    const tags = rows.map((r) => r.tag).sort();
+    cache.set(PRODUCT_TAGS_CACHE_KEY, tags, 300);
+
+    res.json({
+      status: 'success',
+      data: tags,
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const invalidateProductTagsCache = () => {
+  cache.del(PRODUCT_TAGS_CACHE_KEY);
 };
 
 // Delete product
@@ -236,6 +278,8 @@ export const deleteProduct = async (
       productId: id,
       userId: req.userId,
     });
+
+    invalidateProductTagsCache();
 
     res.json({
       status: 'success',

@@ -5,6 +5,7 @@ import api from '../utils/api'
 import { useWebSocketStore } from '../store/websocketStore'
 import ChatPanel from '../components/ChatPanel'
 import CustomerInfo from '../components/CustomerInfo'
+import CustomerTags from '../components/CustomerTags'
 
 const { Sider, Content } = Layout
 
@@ -88,9 +89,6 @@ export default function InboxPage() {
         other: '其他原因',
       }
       message.warning(`新会话需要人工接管：${data.customerPhone || data.customerName} - ${reasonText[data.reason] || data.reason}`)
-      if (data.suggestedTags && data.suggestedTags.length > 0) {
-        message.info(`AI建议标签：${data.suggestedTags.join(', ')}`)
-      }
       loadConversations() // 刷新列表
     })
 
@@ -205,11 +203,7 @@ export default function InboxPage() {
                       <div>{conv.messages[conv.messages.length - 1]?.content.substring(0, 30)}...</div>
                       {conv.customer.tags && conv.customer.tags.length > 0 && (
                         <div style={{ marginTop: 4 }}>
-                          {conv.customer.tags.map((tag: string) => (
-                            <Tag key={tag} color="blue" style={{ fontSize: 11 }}>
-                              {tag}
-                            </Tag>
-                          ))}
+                          <CustomerTags tags={conv.customer.tags} size="small" />
                         </div>
                       )}
                       <small>{new Date(conv.lastMessageAt).toLocaleString()}</small>

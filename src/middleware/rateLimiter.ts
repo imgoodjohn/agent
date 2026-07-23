@@ -7,4 +7,5 @@ export const rateLimiter = rateLimit({
   message: t('errors.rate_limit_exceeded'),
   standardHeaders: true,
   legacyHeaders: false,
+  skip: (req) => req.path === '/health' || req.path.endsWith('/webhook'),
 });

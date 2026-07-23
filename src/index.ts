@@ -10,6 +10,8 @@ import { rateLimiter } from './middleware/rateLimiter';
 import { logger } from './utils/logger';
 import { initializeI18n } from './utils/i18n';
 import { initializeWebSocket } from './services/websocket.service';
+import { CronService } from './services/cron.service';
+import cluster from 'cluster';
 
 // Import routes
 import conversationRoutes from './routes/conversation.routes';
@@ -25,6 +27,9 @@ import knowledgeRoutes from './routes/knowledge.routes';
 import settingsRoutes from './routes/settings.routes';
 import whatsappRoutes from './routes/whatsapp.routes';
 import translationRoutes from './routes/translation.routes';
+import metaRoutes from './routes/meta.routes';
+import workflowRoutes from './routes/workflow.routes';
+import cronRoutes from './routes/cron.routes';
 
 dotenv.config();
 
@@ -72,16 +77,41 @@ app.use('/api/knowledge', knowledgeRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/config', configRoutes);
 app.use('/api/whatsapp', whatsappRoutes);
+app.use('/api/meta', metaRoutes);
+app.use('/api/workflows', workflowRoutes);
+app.use('/api/cron', cronRoutes);
 
 // Error handling middleware (must be last)
 app.use(errorHandler);
 
 // Start server (skip listening in test mode so supertest can bind its own port)
 if (process.env.NODE_ENV !== 'test') {
-  server.listen(PORT, () => {
-    logger.info(`Server running on port ${PORT} in ${process.env.NODE_ENV} mode`);
-    logger.info('WebSocket server initialized');
-  });
+  const cronService = new CronService();
+
+  if (process.env.CLUSTER_WORKERS && cluster.isPrimary) {
+    const workers = parseInt(process.env.CLUSTER_WORKERS || '1');
+    cronService.start();
+    logger.info('Cron jobs started on primary');
+    logger.info(`Primary ${process.pid} starting ${workers} workers`);
+    for (let i = 0; i < workers; i++) {
+      cluster.fork();
+    }
+    cluster.on('exit', (worker) => {
+      logger.error(`Worker ${worker.process.pid} died, restarting...`);
+      cluster.fork();
+    });
+  } else if (process.env.CLUSTER_WORKERS && cluster.isWorker) {
+    server.listen(PORT, () => {
+      logger.info(`Worker ${process.pid} running on port ${PORT}`);
+    });
+  } else {
+    cronService.start();
+    logger.info('Cron jobs started');
+    server.listen(PORT, () => {
+      logger.info(`Server running on port ${PORT} in ${process.env.NODE_ENV} mode`);
+      logger.info('WebSocket server initialized');
+    });
+  }
 }
 
 export default app;

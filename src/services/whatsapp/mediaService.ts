@@ -105,6 +105,25 @@ export class WhatsAppMediaService {
     }
   }
 
+  // 保存图片文件到本地
+  async saveImageFile(buffer: Buffer, fileName: string): Promise<string> {
+    const imageDir = join(process.cwd(), 'uploads', 'images');
+
+    try {
+      await mkdir(imageDir, { recursive: true });
+      const filePath = join(imageDir, fileName);
+      await writeFile(filePath, buffer);
+
+      const imageUrl = `/uploads/images/${fileName}`;
+      logger.info('Image file saved', { filePath, imageUrl });
+
+      return imageUrl;
+    } catch (error: any) {
+      logger.error('Failed to save image file', { error: error.message });
+      throw new Error(`Failed to save image file: ${error.message}`);
+    }
+  }
+
   // 完整流程：从 WhatsApp webhook 获取音频
   async processWhatsAppAudio(mediaId: string): Promise<{
     buffer: Buffer;
@@ -129,6 +148,29 @@ export class WhatsAppMediaService {
       buffer,
       mimeType: metadata.mime_type,
       audioUrl,
+    };
+  }
+
+  // 完整流程：从 WhatsApp webhook 获取图片
+  async processWhatsAppImage(mediaId: string): Promise<{
+    buffer: Buffer;
+    mimeType: string;
+    imageUrl: string;
+  }> {
+    logger.info('Processing WhatsApp image', { mediaId });
+
+    const metadata = await this.getMediaMetadata(mediaId);
+    const buffer = await this.downloadMedia(metadata.url);
+
+    const timestamp = Date.now();
+    const extension = metadata.mime_type.split('/')[1] || 'jpg';
+    const fileName = `${mediaId}_${timestamp}.${extension}`;
+    const imageUrl = await this.saveImageFile(buffer, fileName);
+
+    return {
+      buffer,
+      mimeType: metadata.mime_type,
+      imageUrl,
     };
   }
 }

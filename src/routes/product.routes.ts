@@ -7,6 +7,9 @@ const router = Router();
 // All routes require authentication
 router.use(authenticate);
 
+// GET /api/products/tags - List unique product tags
+router.get('/tags', productController.getProductTags);
+
 // GET /api/products/search - Search for products
 router.get('/search', productController.searchProducts);
 

@@ -38,5 +38,8 @@ Thumbs.db
 # Uploads
 uploads/
 
+# Generated exports
+exports/
+
 # Prisma
 prisma/migrations/
