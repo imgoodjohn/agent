@@ -1,17 +1,43 @@
 # WhatsApp AI Customer Service System
 
-A comprehensive, privacy-focused WhatsApp AI customer service system built with Ollama for local AI processing.
+基于Ollama的私有化WhatsApp智能客服系统 - A comprehensive WhatsApp AI customer service platform
 
-## Features
+[![Tests](https://img.shields.io/badge/tests-99%20passed-brightgreen)](https://github.com/imgoodjohn/agent)
+[![Coverage](https://img.shields.io/badge/coverage-82.6%25-brightgreen)](https://github.com/imgoodjohn/agent)
+[![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-- 🔐 **Secure Authentication**: JWT-based auth with bcrypt password hashing and 2FA support
-- 💬 **Conversation Management**: Real-time message handling and context tracking
-- 🤖 **AI Integration**: Ollama (local) and OpenAI (cloud) support
-- 📦 **Order Management**: Complete order lifecycle tracking
-- 🏷️ **Smart Tagging**: Automated customer and conversation tagging
-- 🌍 **Internationalization**: Support for multiple languages (EN, ZH, ES, AR)
-- 📊 **Audit Logging**: Comprehensive activity tracking
-- 🔄 **Workflow Automation**: Rule-based triggers and actions
+## 项目概述 | Overview
+
+本系统是一个功能完整的WhatsApp AI客服平台，支持多语言对话、语音转写、实时翻译、智能标签等功能。
+
+**已完成核心功能：**
+- ✅ 统一实时收件箱 (42 tests, 85% coverage)
+- ✅ AI问答与翻译 (25 tests, 87.7% coverage)  
+- ✅ 核心系统开发 (32 tests, 75% coverage)
+- **总计: 99个测试全部通过，平均覆盖率82.6%**
+
+## 核心功能 | Features
+
+### 实时收件箱 | Real-time Inbox
+- 💬 **多条件筛选**: 状态、标签、时间区间、全文搜索
+- 🔄 **会话状态管理**: AI自动接待、人工接管、未读消息
+- ⏰ **Meta 24小时窗口管控**: 自动计算窗口状态
+- 📝 **内部备注**: 永久保存，仅内部可见
+- ⚡ **快捷操作**: 人工接管、切回机器人、查看订单
+
+### AI问答与翻译 | AI Q&A & Translation
+- 🌍 **多语言支持**: 10+语言自动识别（EN/ZH/PT/ES/AR/FR/DE/JA/KO/RU）
+- 🔄 **双向翻译**: 客户消息自动中译、客服中文翻译为客户语言
+- 🎤 **语音转写**: 支持Ollama Whisper和OpenAI Whisper
+- 📊 **三重置信度评分**: 转录、翻译、回复置信度
+- 👤 **智能转人工**: 低置信度、复杂问题、投诉自动转人工
+
+### 其他功能 | Additional Features
+- 🔐 **安全认证**: JWT + bcrypt + Zod验证
+- 🏷️ **智能标签**: AI自动打标签、标签筛选
+- 📱 **WhatsApp集成**: Webhook、自动建客户、消息合并
+- 🚀 **性能优化**: 消息队列、批量翻译、并发处理
+- 🔌 **WebSocket**: 实时通信推送
 
 ## Tech Stack
 
