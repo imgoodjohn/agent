@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import axios from 'axios';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 
@@ -311,6 +312,24 @@ export class ToolExecutor {
     }
   }
 
+  // 列出客户标签
+  async listCustomerTags(params: { customerId: string }): Promise<ToolResult> {
+    try {
+      const { customerId } = params;
+      const customer = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { tags: true },
+      });
+      if (!customer) {
+        return { success: false, error: 'Customer not found' };
+      }
+      return { success: true, data: [...new Set(customer.tags || [])] };
+    } catch (error: any) {
+      logger.error('List customer tags failed', { error: error.message, params });
+      return { success: false, error: error.message };
+    }
+  }
+
   // 添加客户标签
   async addCustomerTag(params: {
     customerId: string;
@@ -362,6 +381,99 @@ export class ToolExecutor {
     }
   }
 
+  // 更新客户标签
+  async updateCustomerTag(params: {
+    customerId: string;
+    oldTag: string;
+    newTag: string;
+  }): Promise<ToolResult> {
+    try {
+      const { customerId, oldTag, newTag } = params;
+      const customer = await prisma.customer.findUnique({ where: { id: customerId } });
+      if (!customer) return { success: false, error: 'Customer not found' };
+
+      const tags = customer.tags || [];
+      const index = tags.indexOf(oldTag);
+      if (index === -1) return { success: false, error: 'Tag not found' };
+
+      tags[index] = newTag;
+      const updated = await prisma.customer.update({
+        where: { id: customerId },
+        data: { tags: { set: [...new Set(tags)] } },
+      });
+      return { success: true, data: updated };
+    } catch (error: any) {
+      logger.error('Update customer tag failed', { error: error.message, params });
+      return { success: false, error: error.message };
+    }
+  }
+
+  // 删除客户标签
+  async deleteCustomerTag(params: {
+    customerId: string;
+    tag: string;
+  }): Promise<ToolResult> {
+    try {
+      const { customerId, tag } = params;
+      const customer = await prisma.customer.findUnique({ where: { id: customerId } });
+      if (!customer) return { success: false, error: 'Customer not found' };
+
+      const tags = (customer.tags || []).filter((t) => t !== tag);
+      const updated = await prisma.customer.update({
+        where: { id: customerId },
+        data: { tags: { set: tags } },
+      });
+      return { success: true, data: updated };
+    } catch (error: any) {
+      logger.error('Delete customer tag failed', { error: error.message, params });
+      return { success: false, error: error.message };
+    }
+  }
+
+  // 列出数据库中所有产品标签并去重
+  async listProductTags(): Promise<ToolResult> {
+    try {
+      const rows = (await prisma.$queryRawUnsafe<{ tag: string }[]>(
+        `SELECT DISTINCT unnest(tags) as tag FROM products WHERE array_length(tags, 1) > 0`
+      )) || [];
+      return { success: true, data: rows.map((r) => r.tag).sort() };
+    } catch (error: any) {
+      logger.error('List product tags failed', { error: error.message });
+      return { success: false, error: error.message };
+    }
+  }
+
+  // 调用外部网络/产品搜索 API
+  async searchExternalNetwork(params: {
+    query: string;
+    limit?: number;
+  }): Promise<ToolResult> {
+    try {
+      const { query, limit = 5 } = params;
+      const config = await prisma.externalApiConfig.findFirst({
+        where: { isActive: true },
+      });
+      if (!config) {
+        return { success: false, error: 'No active external API configured' };
+      }
+
+      const url = `${config.baseUrl}?q=${encodeURIComponent(query)}&limit=${limit}`;
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        ...(config.headers as Record<string, string> || {}),
+      };
+      if (config.apiKey) {
+        headers['Authorization'] = `Bearer ${config.apiKey}`;
+      }
+
+      const response = await axios.get(url, { headers, timeout: 10000 });
+      return { success: true, data: response.data };
+    } catch (error: any) {
+      logger.error('External network search failed', { error: error.message, params });
+      return { success: false, error: error.message };
+    }
+  }
+
   // 执行工具调用
   async execute(toolName: string, params: any): Promise<ToolResult> {
     logger.info('Executing tool', { toolName, params });
@@ -371,12 +483,20 @@ export class ToolExecutor {
         return this.searchProducts(params);
       case 'check_order_status':
         return this.checkOrderStatus(params);
-      case 'search_knowledge_base':
-        return this.searchKnowledgeBase(params);
       case 'create_order':
         return this.createOrder(params);
       case 'add_customer_tag':
         return this.addCustomerTag(params);
+      case 'update_customer_tag':
+        return this.updateCustomerTag(params);
+      case 'delete_customer_tag':
+        return this.deleteCustomerTag(params);
+      case 'list_customer_tags':
+        return this.listCustomerTags(params);
+      case 'list_product_tags':
+        return this.listProductTags();
+      case 'search_external_network':
+        return this.searchExternalNetwork(params);
       default:
         return {
           success: false,

@@ -37,13 +37,13 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'search_products',
-      description: 'Search for products by name, SKU, or description',
+      description: 'Search local product database by multiple keywords (space or comma separated)',
       parameters: {
         type: 'object',
         properties: {
           query: {
             type: 'string',
-            description: 'Search query',
+            description: 'Search query with multiple keywords separated by spaces or commas',
           },
           category: {
             type: 'string',
@@ -75,31 +75,6 @@ const TOOLS = [
             description: 'Customer phone number',
           },
         },
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'search_knowledge_base',
-      description: 'Search knowledge base for articles and FAQ',
-      parameters: {
-        type: 'object',
-        properties: {
-          query: {
-            type: 'string',
-            description: 'Search query',
-          },
-          category: {
-            type: 'string',
-            description: 'Article category filter (optional)',
-          },
-          limit: {
-            type: 'number',
-            description: 'Maximum number of results (default: 5)',
-          },
-        },
-        required: ['query'],
       },
     },
   },
@@ -144,7 +119,7 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'add_customer_tag',
-      description: 'Add a tag to customer profile',
+      description: 'Add a tag to the current customer',
       parameters: {
         type: 'object',
         properties: {
@@ -158,6 +133,77 @@ const TOOLS = [
           },
         },
         required: ['customerId', 'tag'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'update_customer_tag',
+      description: 'Rename an existing tag on the current customer',
+      parameters: {
+        type: 'object',
+        properties: {
+          customerId: { type: 'string', description: 'Customer ID' },
+          oldTag: { type: 'string', description: 'Existing tag name' },
+          newTag: { type: 'string', description: 'New tag name' },
+        },
+        required: ['customerId', 'oldTag', 'newTag'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'delete_customer_tag',
+      description: 'Delete a tag from the current customer',
+      parameters: {
+        type: 'object',
+        properties: {
+          customerId: { type: 'string', description: 'Customer ID' },
+          tag: { type: 'string', description: 'Tag to delete' },
+        },
+        required: ['customerId', 'tag'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_customer_tags',
+      description: 'List all tags of the current customer',
+      parameters: {
+        type: 'object',
+        properties: {
+          customerId: { type: 'string', description: 'Customer ID' },
+        },
+        required: ['customerId'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_product_tags',
+      description: 'List all unique product tags in the database',
+      parameters: {
+        type: 'object',
+        properties: {},
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'search_external_network',
+      description: 'Search external network/product API for real-time information',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'Search query' },
+          limit: { type: 'number', description: 'Maximum number of results (default: 5)' },
+        },
+        required: ['query'],
       },
     },
   },
@@ -196,25 +242,7 @@ export class ChatService {
       },
     });
 
-    // 获取所有可用的标签（从Tag表和现有客户标签中）
-    const [systemTags, existingCustomerTags] = await Promise.all([
-      prisma.tag.findMany({ select: { name: true, description: true } }),
-      prisma.customer.findMany({ select: { tags: true } }),
-    ]);
-
-    // 合并所有标签
-    const allTags = [
-      ...new Set([
-        ...systemTags.map(t => t.name),
-        ...existingCustomerTags.flatMap(c => c.tags || []),
-      ]),
-    ];
-
-    const tagDescriptions = systemTags
-      .map(t => `  - ${t.name}: ${t.description || 'No description'}`)
-      .join('\n');
-
-    // 获取客户最近关注的产品类型（用于上下文）
+    // 获取客户最近关注的产品类型（用于上下文），不暴露客户标签
     const recentCategories = [
       ...new Set(
         customer?.orders
@@ -229,7 +257,6 @@ export class ChatService {
 - Phone: ${customer.phoneNumber}
 - Name: ${customer.name || 'Unknown'}
 - Email: ${customer.email || 'Unknown'}
-- Current Tags: ${(customer.tags || []).join(', ') || 'None'}
 - Recent Orders: ${customer.orders?.length || 0}
 - Recent Product Interests: ${recentCategories.join(', ') || 'None'}`
       : '';
@@ -237,9 +264,6 @@ export class ChatService {
     return `You are a professional customer service assistant for an e-commerce company.
 
 ${customerInfo}
-
-AVAILABLE TAGS (you can suggest these tags for customer classification):
-${tagDescriptions || allTags.join(', ')}
 
 CRITICAL INSTRUCTIONS:
 1. ALWAYS respond in the customer's language (${language}).
@@ -254,7 +278,7 @@ CRITICAL INSTRUCTIONS:
   "requires_human_reason": "low_confidence|complex_issue|complaint|other"
 }
 3. You have access to the customer's ID (${customer?.id}). When customer asks for their ID or account information, you can provide it.
-4. Use tools to search products, check orders, and access knowledge base.
+4. Use the available tools when you need information.
 5. When searching products, consider the customer's recent product interests: ${recentCategories.join(', ')}.
 6. Support multi-keyword search (e.g., "red cotton shirt" searches for all three keywords).
 7. Be helpful, professional, and concise.
@@ -265,15 +289,18 @@ CRITICAL INSTRUCTIONS:
    - Refund/return requests
    - Any situation requiring human judgment
 9. When setting "requires_human" to true, ALWAYS provide "requires_human_reason".
-10. Suggest relevant tags from the AVAILABLE TAGS list based on customer behavior and intent.
-11. You can use add_customer_tag tool to tag customers in real-time.
+10. Customer tags are NOT included in this prompt. Use list_customer_tags when you need to know the customer's tags.
 
 Available tools:
-- search_products: Find products by multiple keywords, considers recent interests
+- search_products: Find products by multiple keywords in the local database
 - check_order_status: Check order status
-- search_knowledge_base: Search FAQ and articles
-- create_order: Create new order (only when customer confirms)
-- add_customer_tag: Add tag to customer profile (use tags from AVAILABLE TAGS)
+- create_order: Create a new order for the customer
+- add_customer_tag: Add a tag to the current customer
+- update_customer_tag: Rename a tag on the current customer
+- delete_customer_tag: Delete a tag from the current customer
+- list_customer_tags: List the current customer's tags
+- list_product_tags: List all unique product tags in the database
+- search_external_network: Search external network/product API for real-time info
 
 IMPORTANT: The "message" field MUST be in ${language}, and "message_zh" MUST be the Chinese translation.`;
   }

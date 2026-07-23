@@ -219,6 +219,26 @@ export const updateProduct = async (
   }
 };
 
+// List all unique product tags
+export const getProductTags = async (
+  _req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const rows = (await prisma.$queryRawUnsafe<{ tag: string }[]>(
+      `SELECT DISTINCT unnest(tags) as tag FROM products WHERE array_length(tags, 1) > 0`
+    )) || [];
+
+    res.json({
+      status: 'success',
+      data: rows.map((r) => r.tag).sort(),
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 // Delete product
 export const deleteProduct = async (
   req: AuthRequest,
