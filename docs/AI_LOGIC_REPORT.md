@@ -7,7 +7,7 @@ The AI layer is built on the **OpenAI SDK** and uses a single OpenAI-compatible 
 Key design choices:
 - **One multimodal agent**: `ChatService` exposes a unified `processMessage` entry, plus helpers `processText`, `processVoice`, `processImageFromBuffer`, etc.
 - `processMessage` merges multiple incoming messages within a configurable window. All-text batches are merged into a single prompt; batches containing voice/image/document are processed sequentially, each tagged with `[1/total]`, `[2/total]`, etc.
-- `processMessage` preprocesses each part and then calls the same chat model.
+- `processMessage` first sends all parts to `MediaTranslationAgent` for ordered transcription/translation, then backfills the translated texts into the main Chat Agent for a single reply.
 - **Audio** is first transcribed via `openai.audio.transcriptions.create` using a configurable `audioModel` (default `whisper-1`).
 - **Images** are described by a vision model before being fed into the chat model.
 - **Tool-call loop**: the model can call local tools repeatedly until it has enough information to produce the final reply.
@@ -54,13 +54,17 @@ The `AiConfig` schema supports:
 }
 ```
 
-`processMessage` handles a list of parts:
-- `text`: appended directly.
-- `voice`: transcribed to text, confidence recorded.
-- `image`: described by vision model, confidence recorded.
-- `document`: converted to a `[document]: filename` placeholder.
+### MediaTranslationAgent
 
-All parts are merged into one `originalText`, translated to Chinese, and sent to the chat model in a single call. If any media confidence is below the configured threshold, `requiresHuman` is set.
+`src/services/ai/mediaTranslationAgent.ts` is a dedicated agent that only transcribes/describes and translates media/text to Chinese.
+
+- Processes parts in order and tags them with `[1/total]`, `[2/total]`, etc.
+- Does not call any customer-service tools.
+- Uses a separate system prompt for image description:
+  `You are a multilingual image description assistant...`
+- Returns `{ originalText, originalTextZh, confidence, audioUrl, imageUrl }` for each part.
+
+`processMessage` then merges the translated parts into one `originalText` / `originalTextZh` and sends it to the main chat model. If any media confidence is below the configured threshold, `requiresHuman` is set.
 
 ### 2.3 `ToolExecutor` (`src/services/ai/toolExecutor.ts`)
 

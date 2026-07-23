@@ -249,7 +249,8 @@ IMPORTANT:
   async describeImage(
     imageBuffer: Buffer,
     mimeType: string,
-    prompt = 'Describe this image in detail. If there is a product, identify the product and any visible brand/model.'
+    prompt = 'Describe this image in detail. If there is a product, identify the product and any visible brand/model.',
+    systemPrompt?: string
   ): Promise<{ description: string; language: string; confidence: number }> {
     const client = await this.getClient();
     const config = await this.getConfig();
@@ -263,6 +264,7 @@ IMPORTANT:
         {
           role: 'system',
           content:
+            systemPrompt ||
             'You are a product image caption assistant. Describe the image concisely and output only the description text. Do not include markdown or JSON.',
         },
         {

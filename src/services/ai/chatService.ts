@@ -1,5 +1,6 @@
 import { AIService } from './aiService';
 import { ToolExecutor } from './toolExecutor';
+import { MediaTranslationAgent, MediaPart } from './mediaTranslationAgent';
 import { logger } from '../../utils/logger';
 import prisma from '../../config/database';
 import { WhatsAppMediaService } from '../whatsapp/mediaService';
@@ -170,6 +171,7 @@ const TOOLS = [
 export class ChatService {
   private aiService: AIService;
   private translationService: AIService;
+  private mediaTranslationAgent: MediaTranslationAgent;
   private toolExecutor: ToolExecutor;
   private mediaService: WhatsAppMediaService;
   private maxIterations = 5;
@@ -177,6 +179,7 @@ export class ChatService {
   constructor() {
     this.aiService = new AIService('chat');
     this.translationService = new AIService('translation');
+    this.mediaTranslationAgent = new MediaTranslationAgent();
     this.toolExecutor = new ToolExecutor();
     this.mediaService = new WhatsAppMediaService();
   }
@@ -313,77 +316,72 @@ export class ChatService {
     }
   }
 
-  // Unified multimodal entry: text / voice / image / document can be processed in one model call
+  // Unified multimodal entry: text / voice / image / document
+  // 1. 先由 MediaTranslationAgent 按顺序批量转译原文+中文
+  // 2. 再回填到主 Chat Agent 统一生成回复
   async processMessage(
     customerId: string,
-    parts: Array<{
-      type: 'text' | 'voice' | 'image' | 'document';
-      content?: string;
-      buffer?: Buffer;
-      mimeType?: string;
-      caption?: string;
-      audioUrl?: string;
-      imageUrl?: string;
-      sequence?: number;
-      total?: number;
-    }>,
+    parts: Array<MediaPart>,
     conversationHistory: ChatMessage[] = [],
     manualLanguage?: string
   ): Promise<ChatResult> {
     try {
+      // 批量转译：语音/图片/文档/文本按顺序逐条处理，返回原文+中文
+      const translations = await this.mediaTranslationAgent.translateParts(parts);
+
       const textParts: string[] = [];
-      let minConfidence = 1;
+      let minConfidence: number | undefined;
       let hasMedia = false;
       const metadata: any = { mediaCount: parts.length };
 
-      for (let i = 0; i < parts.length; i++) {
-        const part = parts[i];
-        const seq = part.sequence ?? i + 1;
-        const total = part.total;
-        const seqLabel = total ? `[${seq}/${total}]` : `[${seq}]`;
-        if (part.type === 'text' && part.content) {
-          textParts.push(`${seqLabel} ${part.content}`);
-        } else if (part.type === 'voice' && part.buffer) {
-          hasMedia = true;
-          const { text, confidence } = await this.aiService.voiceToText(part.buffer, part.mimeType || 'audio/ogg');
-          textParts.push(`${seqLabel} voice transcription${confidence !== undefined ? ` confidence ${confidence.toFixed(2)}` : ''}: ${text}`);
-          if (confidence !== undefined) minConfidence = Math.min(minConfidence, confidence);
-          if (part.audioUrl) {
-            metadata.audioUrls = metadata.audioUrls || [];
-            metadata.audioUrls.push(part.audioUrl);
-          }
-        } else if (part.type === 'image' && part.buffer) {
-          hasMedia = true;
-          const prompt = part.caption || 'Describe this image in detail. If there is a product, identify the product and any visible brand/model.';
-          const { description, confidence } = await this.aiService.describeImage(part.buffer, part.mimeType || 'image/jpeg', prompt);
-          textParts.push(`${seqLabel} image description${confidence !== undefined ? ` confidence ${confidence.toFixed(2)}` : ''}: ${description}`);
-          if (confidence !== undefined) minConfidence = Math.min(minConfidence, confidence);
-          if (part.imageUrl) {
-            metadata.imageUrls = metadata.imageUrls || [];
-            metadata.imageUrls.push(part.imageUrl);
-          }
-        } else if (part.type === 'document') {
-          textParts.push(`${seqLabel} document: ${part.content || ''}`);
+      for (const t of translations) {
+        const seqLabel = t.total > 1 ? `[${t.sequence}/${t.total}]` : `[${t.sequence}]`;
+        const prefix =
+          t.type === 'voice'
+            ? 'voice transcription'
+            : t.type === 'image'
+            ? 'image description'
+            : t.type === 'document'
+            ? 'document'
+            : 'text';
+        const confidenceLabel = t.confidence !== undefined ? ` confidence ${t.confidence.toFixed(2)}` : '';
+        textParts.push(`${seqLabel} ${prefix}${confidenceLabel}: ${t.originalText}`);
+
+        if (t.type !== 'text') hasMedia = true;
+        if (t.confidence !== undefined) {
+          minConfidence = minConfidence === undefined ? t.confidence : Math.min(minConfidence, t.confidence);
+        }
+        if (t.audioUrl) {
+          metadata.audioUrls = metadata.audioUrls || [];
+          metadata.audioUrls.push(t.audioUrl);
+        }
+        if (t.imageUrl) {
+          metadata.imageUrls = metadata.imageUrls || [];
+          metadata.imageUrls.push(t.imageUrl);
         }
       }
 
-      const combined = textParts.join('\n');
-      const language = manualLanguage || (await this.aiService.detectLanguage(combined));
-      const originalTextZh =
-        language === 'zh' ? combined : (await this.translationService.translateText(combined, 'zh')).translatedText;
+      const originalText = textParts.join('\n');
+      const originalTextZh = translations.map((t) => {
+        const seqLabel = t.total > 1 ? `[${t.sequence}/${t.total}]` : `[${t.sequence}]`;
+        return `${seqLabel} ${t.originalTextZh}`;
+      }).join('\n');
 
-      const result = await this.chat(customerId, combined, conversationHistory, language, hasMedia ? 'mixed' : 'text');
+      const combinedForLanguageDetection = translations.map((t) => t.originalText).join('\n');
+      const language = manualLanguage || (await this.aiService.detectLanguage(combinedForLanguageDetection));
+
+      const result = await this.chat(customerId, originalText, conversationHistory, language, hasMedia ? 'mixed' : 'text');
 
       const config = await this.aiService.getConfig();
       const confidenceThreshold = config.confidenceThreshold || 0.7;
-      if (hasMedia && minConfidence < confidenceThreshold) {
+      if (hasMedia && minConfidence !== undefined && minConfidence < confidenceThreshold) {
         result.requiresHuman = true;
         result.requiresHumanReason = result.requiresHumanReason || 'low_media_confidence';
       }
 
       return {
         ...result,
-        originalText: combined,
+        originalText,
         originalTextZh,
         confidence: hasMedia ? minConfidence : undefined,
         ...metadata,

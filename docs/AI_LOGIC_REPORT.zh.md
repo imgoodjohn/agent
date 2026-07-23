@@ -7,7 +7,7 @@ AI 层基于 **OpenAI SDK**，统一走一个 OpenAI-compatible endpoint（生�
 核心设计：
 - **一个多模态 Agent**：`ChatService` 统一处理文本、语音、图片、文档，统一入口为 `processMessage`。
 - 窗口内多条消息：全纯文本时合并成一条；含语音/图片/文档时按顺序逐条处理，每条标上 `[1/total]`、`[2/total]` 序号。
-- `processMessage` 会把窗口内多条消息（文本/语音/图片/文档）预处理成一段文本，再调用同一个对话模型生成回复。
+- `processMessage` 先把消息批量交给 `MediaTranslationAgent` 逐条转译原文+中文，再回填到主 Chat Agent 统一生成回复。
 - **语音**：默认走 `audioModel`（如 `whisper-1`）转录成文字，再进对话模型；**图片**：调用 vision 模型生成描述文本，再进对话模型。
 - **Tool-call 循环**：模型可调本地工具反复获取信息，最多 5 轮。
 - **客服可用工具中移除外部网络搜索**：`search_external_network` 仍在 `ToolExecutor` 中，但不在 `ChatService.TOOLS` 列表里，客户客服无法调用。
@@ -52,6 +52,19 @@ AI 层基于 **OpenAI SDK**，统一走一个 OpenAI-compatible endpoint（生�
 }
 ```
 
+#### 媒体转译 Agent（MediaTranslationAgent）
+
+`src/services/ai/mediaTranslationAgent.ts` 是独立 Agent，只负责把语音/图片/文档/文本转成：
+- `originalText`：原文（语音转录、图片描述、文档名/内容）
+- `originalTextZh`：中文翻译
+- `confidence`：模型返回的置信度
+
+处理规则：
+- 多条消息按顺序逐条转译，并标注 `[1/total]`、`[2/total]`。
+- 不调用任何客服工具，只使用同一个 endpoint 下的多模态/翻译模型。
+- 图片使用独立 system prompt：`"You are a multilingual image description assistant..."`。
+- 转译结果批量回填给 `ChatService.processMessage`。
+
 #### 多模态处理流程
 
 | 输入类型 | 入口 | 存入上下文的内容 | 额外返回字段 |
@@ -60,12 +73,12 @@ AI 层基于 **OpenAI SDK**，统一走一个 OpenAI-compatible endpoint（生�
 | 语音（直接 buffer） | `processVoice` | 转录文本 + AI 回复 | `originalText` / `originalTextZh` / `confidence` |
 | 语音（WhatsApp） | `processVoiceFromMedia` | 转录文本 + AI 回复 | 同上 + `audioUrl` |
 | 图片（真实图片） | `processImageFromBuffer` | 图片描述 + AI 回复 | `originalText` / `originalTextZh` / `confidence` |
-| 混合消息 | `processMessage` | 合并后的转录/描述文本 + AI 回复 | `originalText` / `originalTextZh` / `confidence` / `audioUrl` / `imageUrl` |
+| 混合消息 | `processMessage` | `MediaTranslationAgent` 批量转译后回填原文/中文，再生成 AI 回复 | `originalText` / `originalTextZh` / `confidence` / `audioUrls` / `imageUrls` |
 
 `processMessage` 会：
-1. 预处理每个 part：文本直接拼接，语音转文字，图片生成描述，文档取文件名。
-2. 合并成一段 `originalText`，自动检测语言并翻译成中文。
-3. 调用同一个对话模型生成回复。
+1. 把 `parts` 交给 `MediaTranslationAgent`，按顺序逐条转译原文+中文。
+2. 把转译结果按 `[1/total]`、`[2/total]` 格式合并成 `originalText` / `originalTextZh`。
+3. 调用主对话模型生成回复。
 4. 如果任意媒体识别置信度低于后台阈值，自动标记 `requiresHuman: true`。
 
 #### Tool-call 循环
