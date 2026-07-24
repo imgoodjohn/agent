@@ -10,8 +10,6 @@ import {
   Input,
   Button,
   message,
-  Popconfirm,
-  Select,
 } from 'antd'
 import {
   PhoneOutlined,
@@ -19,8 +17,6 @@ import {
   BookOutlined,
   EditOutlined,
   SaveOutlined,
-  DeleteOutlined,
-  PlusOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../utils/api'
@@ -53,9 +49,6 @@ export default function CustomerInfo({ customerId }: { customerId: string }) {
   const [notes, setNotes] = useState('')
   const [editingNotes, setEditingNotes] = useState(false)
   const [memorySearch, setMemorySearch] = useState('')
-  const [newMemoryContent, setNewMemoryContent] = useState('')
-  const [newMemoryTags, setNewMemoryTags] = useState<string[]>([])
-  const [editingMemory, setEditingMemory] = useState<string | null>(null)
 
   const load = async () => {
     setLoading(true)
@@ -83,47 +76,6 @@ export default function CustomerInfo({ customerId }: { customerId: string }) {
       setEditingNotes(false)
     } catch {
       message.error('保存失败')
-    }
-  }
-
-  const createMemory = async () => {
-    if (!newMemoryContent.trim()) return
-    try {
-      await api.post(`/customers/${customerId}/memories`, {
-        content: newMemoryContent,
-        source: 'manual',
-        tags: newMemoryTags,
-      })
-      message.success('记忆已添加')
-      setNewMemoryContent('')
-      setNewMemoryTags([])
-      load()
-    } catch {
-      message.error('添加失败')
-    }
-  }
-
-  const updateMemory = async (memory: Memory) => {
-    try {
-      await api.put(`/customers/${customerId}/memories/${memory.id}`, {
-        content: memory.content,
-        tags: memory.tags,
-      })
-      message.success('记忆已更新')
-      setEditingMemory(null)
-      load()
-    } catch {
-      message.error('更新失败')
-    }
-  }
-
-  const deleteMemory = async (memoryId: string) => {
-    try {
-      await api.delete(`/customers/${customerId}/memories/${memoryId}`)
-      message.success('记忆已删除')
-      load()
-    } catch {
-      message.error('删除失败')
     }
   }
 
@@ -203,7 +155,7 @@ export default function CustomerInfo({ customerId }: { customerId: string }) {
         title={
           <Space>
             <BookOutlined />
-            Agent 记忆
+            Agent 记忆（只读）
           </Space>
         }
         size="small"
@@ -216,68 +168,22 @@ export default function CustomerInfo({ customerId }: { customerId: string }) {
           style={{ marginBottom: 12 }}
           allowClear
         />
-        <div style={{ marginBottom: 12 }}>
-          <Input.TextArea
-            rows={2}
-            value={newMemoryContent}
-            onChange={(e) => setNewMemoryContent(e.target.value)}
-            placeholder="新增 agent 记忆"
-            style={{ marginBottom: 8 }}
-          />
-          <Select
-            mode="tags"
-            placeholder="记忆标签"
-            value={newMemoryTags}
-            onChange={setNewMemoryTags}
-            style={{ width: '100%', marginBottom: 8 }}
-            allowClear
-          />
-          <Button type="primary" size="small" icon={<PlusOutlined />} onClick={createMemory}>
-            添加记忆
-          </Button>
-        </div>
         <List
           size="small"
           dataSource={filteredMemories}
           renderItem={(memory) => (
-            <List.Item
-              actions={[
-                <Button
-                  size="small"
-                  icon={<EditOutlined />}
-                  onClick={() => setEditingMemory(memory.id)}
-                />,
-                <Popconfirm
-                  title="确认删除？"
-                  onConfirm={() => deleteMemory(memory.id)}
-                >
-                  <Button size="small" danger icon={<DeleteOutlined />} />
-                </Popconfirm>,
-              ]}
-            >
-              {editingMemory === memory.id ? (
-                <div style={{ width: '100%' }}>
-                  <Input.TextArea
-                    rows={2}
-                    defaultValue={memory.content}
-                    onBlur={(e) =>
-                      updateMemory({ ...memory, content: e.target.value })
-                    }
-                  />
-                </div>
-              ) : (
-                <List.Item.Meta
-                  title={
-                    <Space>
-                      {memory.tags?.map((t) => <Tag key={t}>{t}</Tag>)}
-                      <span style={{ fontSize: 12, color: '#999' }}>
-                        {dayjs(memory.createdAt).format('MM-DD HH:mm')}
-                      </span>
-                    </Space>
-                  }
-                  description={memory.content}
-                />
-              )}
+            <List.Item>
+              <List.Item.Meta
+                title={
+                  <Space>
+                    {memory.tags?.map((t) => <Tag key={t}>{t}</Tag>)}
+                    <span style={{ fontSize: 12, color: '#999' }}>
+                      {dayjs(memory.createdAt).format('MM-DD HH:mm')}
+                    </span>
+                  </Space>
+                }
+                description={memory.content}
+              />
             </List.Item>
           )}
         />

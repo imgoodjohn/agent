@@ -24,7 +24,6 @@ interface Conversation {
     name?: string
   }
   messages: Message[]
-  internalNotes?: string
   is24HourWindowOpen?: boolean
   canSendFreeMessage?: boolean
   status?: string
@@ -34,18 +33,12 @@ interface Conversation {
 export default function ChatPanel({ conversation }: { conversation: Conversation }) {
   const [inputValue, setInputValue] = useState('')
   const [sending, setSending] = useState(false)
-  const [notes, setNotes] = useState(conversation.internalNotes || '')
-  const [savingNotes, setSavingNotes] = useState(false)
   const [switchingToAI, setSwitchingToAI] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [conversation.messages])
-
-  useEffect(() => {
-    setNotes(conversation.internalNotes || '')
-  }, [conversation.id, conversation.internalNotes])
 
   const canSendFreeMessage = conversation.canSendFreeMessage !== false
 
@@ -68,20 +61,6 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
       message.error('发送失败')
     } finally {
       setSending(false)
-    }
-  }
-
-  const handleSaveNotes = async () => {
-    setSavingNotes(true)
-    try {
-      await api.put(`/inbox/conversations/${conversation.id}/notes`, {
-        notes,
-      })
-      message.success('备注已保存')
-    } catch (error) {
-      message.error('保存失败')
-    } finally {
-      setSavingNotes(false)
     }
   }
 
@@ -249,33 +228,10 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
       </div>
 
       <div style={{ borderTop: '1px solid #f0f0f0', paddingTop: 16 }}>
-        {/* 内部备注区域 */}
-        <div style={{ marginBottom: 12 }}>
-          <div style={{ marginBottom: 8, fontSize: 12, color: '#666' }}>
-            内部备注（仅客服可见）
-          </div>
-          <Input.TextArea
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="添加内部备注..."
-            rows={2}
-            maxLength={5000}
-          />
-          <Button
-            size="small"
-            type="link"
-            onClick={handleSaveNotes}
-            loading={savingNotes}
-            style={{ marginTop: 4 }}
-          >
-            保存备注
-          </Button>
-        </div>
-
         {/* 24小时窗口提示 */}
         {conversation.is24HourWindowOpen === false && (
           <div style={{ marginBottom: 12, padding: 8, background: '#fff7e6', borderRadius: 4, fontSize: 12 }}>
-            ⚠️ Meta 24小时窗口已关闭，只能发送预设模板消息
+            Meta 24小时窗口已关闭，只能发送预设模板消息
           </div>
         )}
 

@@ -9,6 +9,12 @@ import CustomerTags from '../components/CustomerTags'
 
 const { Sider, Content } = Layout
 
+interface TagDef {
+  id: string
+  name: string
+  color?: string | null
+}
+
 interface Conversation {
   id: string
   status: 'unread' | 'read' | 'processing' | 'resolved' | 'closed'
@@ -40,7 +46,17 @@ export default function InboxPage() {
   const [filter, setFilter] = useState<string>('all')
   const [searchText, setSearchText] = useState('')
   const [tagFilter, setTagFilter] = useState<string[]>([])
+  const [tagDefs, setTagDefs] = useState<TagDef[]>([])
   const { socket } = useWebSocketStore()
+
+  const loadTagDefs = async () => {
+    try {
+      const res = await api.get('/tags')
+      setTagDefs(res.data.tags || [])
+    } catch {
+      message.error('加载标签失败')
+    }
+  }
 
   // 加载会话列表
   const loadConversations = async () => {
@@ -62,6 +78,7 @@ export default function InboxPage() {
   }
 
   useEffect(() => {
+    loadTagDefs()
     loadConversations()
   }, [filter, tagFilter])
 
@@ -156,12 +173,15 @@ export default function InboxPage() {
             <Button type="primary" onClick={handleSearch}>搜索</Button>
           </Space.Compact>
           <Select
-            mode="tags"
+            mode="multiple"
             placeholder="按客户标签筛选"
             value={tagFilter}
             onChange={setTagFilter}
+            options={tagDefs.map((t) => ({ label: t.name, value: t.id }))}
             style={{ width: '100%', marginBottom: 12 }}
             allowClear
+            showSearch
+            optionFilterProp="label"
           />
           <Space style={{ marginBottom: 16 }}>
             <Button

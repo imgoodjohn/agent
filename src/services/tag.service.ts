@@ -1,0 +1,78 @@
+import prisma from '../config/database';
+import { logger } from '../utils/logger';
+
+const DEFAULT_TAGS: Record<string, { name: string; color?: string }> = {
+  whatsapp: { name: 'WhatsApp', color: 'green' },
+  new_customer: { name: '新客户', color: 'blue' },
+  vip: { name: 'VIP', color: 'gold' },
+};
+
+export class TagService {
+  /**
+   * 确保传入的 tag ids/原始名称在 Tag 表中都有记录。
+   * 如果是纯英文 id 已存在则跳过；否则按规则生成 slug id 并创建记录。
+   * 返回规范后的 tag id 数组。
+   */
+  async ensureTags(values: string[]): Promise<string[]> {
+    const normalized = values.map((v) => this.toId(v));
+    const existing = await prisma.tag.findMany({
+      where: { id: { in: normalized } },
+      select: { id: true },
+    });
+    const existingIds = new Set(existing.map((t) => t.id));
+
+    const toCreate = values
+      .map((v, i) => ({ id: normalized[i], original: v }))
+      .filter((t) => !existingIds.has(t.id));
+
+    if (toCreate.length > 0) {
+      try {
+        await prisma.tag.createMany({
+          data: toCreate.map((t) => ({
+            id: t.id,
+            name: DEFAULT_TAGS[t.id]?.name || this.toName(t.original),
+            color: DEFAULT_TAGS[t.id]?.color || undefined,
+          })),
+          skipDuplicates: true,
+        });
+      } catch (error: any) {
+        logger.error('Create tags failed', { error: error.message });
+      }
+    }
+
+    return normalized;
+  }
+
+  async listTags(): Promise<{ id: string; name: string; color?: string | null }[]> {
+    return prisma.tag.findMany({ orderBy: { createdAt: 'desc' } });
+  }
+
+  /**
+   * 把输入（id 或 name）解析为 tag id。优先精确匹配 id，再按 name 查找。
+   */
+  async resolveTagId(value: string): Promise<string | null> {
+    const id = this.toId(value);
+    const tag = await prisma.tag.findFirst({
+      where: { OR: [{ id }, { name: { equals: value.trim(), mode: 'insensitive' } }] },
+      select: { id: true },
+    });
+    return tag?.id || null;
+  }
+
+  private toId(value: string): string {
+    const asciiSlug = value
+      .toLowerCase()
+      .trim()
+      .replace(/\s+/g, '_')
+      .replace(/[^a-z0-9_\-:]/g, '')
+      .slice(0, 50);
+    if (asciiSlug) return asciiSlug;
+    return value.trim().toLowerCase().replace(/\s+/g, '_').slice(0, 50);
+  }
+
+  private toName(value: string): string {
+    return value.trim() || '未命名标签';
+  }
+}
+
+export const tagService = new TagService();

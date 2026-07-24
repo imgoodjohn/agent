@@ -30,6 +30,7 @@ import whatsappRoutes from './routes/whatsapp.routes';
 import translationRoutes from './routes/translation.routes';
 import metaRoutes from './routes/meta.routes';
 import workflowRoutes from './routes/workflow.routes';
+import tagRoutes from './routes/tag.routes';
 import cronRoutes from './routes/cron.routes';
 
 dotenv.config();
@@ -98,6 +99,7 @@ app.use('/api/config', configRoutes);
 app.use('/api/whatsapp', whatsappRoutes);
 app.use('/api/meta', metaRoutes);
 app.use('/api/workflows', workflowRoutes);
+app.use('/api/tags', tagRoutes);
 app.use('/api/cron', cronRoutes);
 
 // Error handling middleware (must be last)

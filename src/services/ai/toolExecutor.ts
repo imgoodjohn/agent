@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import axios from 'axios';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
+import { tagService } from '../tag.service';
 
 interface ToolResult {
   success: boolean;
@@ -454,7 +455,7 @@ export class ToolExecutor {
     }
   }
 
-  // 列出客户标签
+  // 列出客户标签（返回 id 数组，便于工具识别）
   async listCustomerTags(params: { customerId: string }): Promise<ToolResult> {
     try {
       const { customerId } = params;
@@ -493,8 +494,10 @@ export class ToolExecutor {
         };
       }
 
+      const tagIds = await tagService.ensureTags([tag]);
+      const tagId = tagIds[0];
       const currentTags = customer.tags || [];
-      if (currentTags.includes(tag)) {
+      if (currentTags.includes(tagId)) {
         return {
           success: true,
           data: { message: 'Tag already exists' },
@@ -505,7 +508,7 @@ export class ToolExecutor {
         where: { id: customerId },
         data: {
           tags: {
-            push: tag,
+            push: tagId,
           },
         },
       });
@@ -534,11 +537,15 @@ export class ToolExecutor {
       const customer = await prisma.customer.findUnique({ where: { id: customerId } });
       if (!customer) return { success: false, error: 'Customer not found' };
 
+      const oldTagId = await tagService.resolveTagId(oldTag);
+      if (!oldTagId) return { success: false, error: 'Tag not found' };
+
       const tags = customer.tags || [];
-      const index = tags.indexOf(oldTag);
+      const index = tags.indexOf(oldTagId);
       if (index === -1) return { success: false, error: 'Tag not found' };
 
-      tags[index] = newTag;
+      const newTagIds = await tagService.ensureTags([newTag]);
+      tags[index] = newTagIds[0];
       const updated = await prisma.customer.update({
         where: { id: customerId },
         data: { tags: { set: [...new Set(tags)] } },
@@ -560,7 +567,10 @@ export class ToolExecutor {
       const customer = await prisma.customer.findUnique({ where: { id: customerId } });
       if (!customer) return { success: false, error: 'Customer not found' };
 
-      const tags = (customer.tags || []).filter((t) => t !== tag);
+      const tagId = await tagService.resolveTagId(tag);
+      if (!tagId) return { success: false, error: 'Tag not found' };
+
+      const tags = (customer.tags || []).filter((t) => t !== tagId);
       const updated = await prisma.customer.update({
         where: { id: customerId },
         data: { tags: { set: tags } },

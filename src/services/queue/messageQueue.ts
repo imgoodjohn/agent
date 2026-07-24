@@ -1,5 +1,6 @@
 import { logger } from '../../utils/logger';
 import prisma from '../../config/database';
+import { tagService } from '../tag.service';
 import { ChatService } from '../ai/chatService';
 import { WhatsAppSenderService } from '../whatsappSender.service';
 import { WhatsAppMediaService } from '../whatsapp/mediaService';
@@ -185,11 +186,12 @@ class WhatsAppQueue {
 
     if (!customer) {
       const profile = firstMessage?.profile;
+      const tagIds = await tagService.ensureTags(['whatsapp', 'new_customer']);
       customer = await prisma.customer.create({
         data: {
           phoneNumber: phone,
           name: profile?.name || undefined,
-          tags: ['whatsapp', 'new_customer'],
+          tags: tagIds,
         },
       });
       logger.info('New customer created from WhatsApp queue', { customerId: customer.id, phone });

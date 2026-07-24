@@ -3,6 +3,7 @@ import { authenticate } from '../middleware/auth';
 import prisma from '../config/database';
 import { asyncHandler } from '../middleware/errorHandler';
 import { serializeDecimals } from '../utils/serialize';
+import { tagService } from '../services/tag.service';
 
 const router = Router();
 
@@ -123,13 +124,14 @@ router.post(
       return res.status(400).json({ status: 'error', message: 'Phone number is required' });
     }
 
+    const tagIds = tags && tags.length ? await tagService.ensureTags(tags) : [];
     const customer = await prisma.customer.create({
       data: {
         phoneNumber,
         name,
         email,
         notes,
-        tags: tags || [],
+        tags: tagIds,
       },
     });
 
@@ -150,8 +152,9 @@ router.patch(
     }
 
     let tags = new Set(customer.tags);
-    if (Array.isArray(add)) {
-      add.forEach((tag: string) => tags.add(tag));
+    if (Array.isArray(add) && add.length > 0) {
+      const addIds = await tagService.ensureTags(add);
+      addIds.forEach((tag: string) => tags.add(tag));
     }
     if (Array.isArray(remove)) {
       remove.forEach((tag: string) => tags.delete(tag));
@@ -173,13 +176,14 @@ router.put(
     const { id } = req.params;
     const { name, email, notes, tags } = req.body;
 
+    const tagIds = tags && tags.length ? await tagService.ensureTags(tags) : [];
     const customer = await prisma.customer.update({
       where: { id },
       data: {
         name,
         email,
         notes,
-        tags: tags || [],
+        tags: tagIds,
       },
     });
 
