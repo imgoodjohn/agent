@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Layout, List, Input, Button, Tag, Space, Avatar, Empty, Spin, message, Select } from 'antd'
 import { SearchOutlined, UserOutlined } from '@ant-design/icons'
 import api from '../utils/api'
@@ -47,6 +48,15 @@ export default function InboxPage() {
   const [tagFilter, setTagFilter] = useState<string[]>([])
   const [tagDefs, setTagDefs] = useState<TagDef[]>([])
   const { socket } = useWebSocketStore()
+  const [searchParams] = useSearchParams()
+
+  useEffect(() => {
+    const convId = searchParams.get('conversationId')
+    if (convId && conversations.length > 0) {
+      const conv = conversations.find((c) => c.id === convId)
+      if (conv) setSelectedConversation(conv)
+    }
+  }, [searchParams, conversations])
 
   const loadTagDefs = async () => {
     try {

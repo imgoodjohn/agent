@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Table, Button, Input, Space, Modal, Form, message, Card, Select } from 'antd'
 import { SearchOutlined, PlusOutlined, EditOutlined, DeleteOutlined, EyeOutlined } from '@ant-design/icons'
 import api from '../utils/api'
@@ -33,6 +34,12 @@ export default function CustomersPage() {
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null)
   const [detailCustomerId, setDetailCustomerId] = useState<string | null>(null)
   const [form] = Form.useForm()
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  useEffect(() => {
+    const cid = searchParams.get('customerId')
+    if (cid) setDetailCustomerId(cid)
+  }, [searchParams])
 
   const loadTagDefs = async () => {
     try {
@@ -294,7 +301,14 @@ export default function CustomersPage() {
 
       <CustomerDetailModal
         customerId={detailCustomerId}
-        onClose={() => setDetailCustomerId(null)}
+        onClose={() => {
+          setDetailCustomerId(null)
+          if (searchParams.get('customerId')) {
+            const next = new URLSearchParams(searchParams)
+            next.delete('customerId')
+            setSearchParams(next, { replace: true })
+          }
+        }}
       />
     </Card>
   )
