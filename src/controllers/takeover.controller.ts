@@ -25,29 +25,28 @@ export const takeOverConversation = async (
       });
     }
 
-    // 检查会话是否已被接管
-    const existingConversation = await prisma.conversation.findUnique({
-      where: { id },
-      select: { assignedTo: true, status: true },
-    });
+    // 原子性更新：只有 assigned_to 为空或已属于自己时才能接管
+    const updated = await prisma.$queryRawUnsafe<
+      { id: string; customer_id: string; assigned_to: string; status: string; updated_at: Date }[]
+    >(
+      `UPDATE "conversations" SET "assigned_to" = $1, "status" = 'processing', "updated_at" = NOW() WHERE "id" = $2 AND ("assigned_to" IS NULL OR "assigned_to" = $1) RETURNING "id", "customer_id", "assigned_to", "status", "updated_at"`,
+      userId,
+      id
+    );
 
-    if (existingConversation?.assignedTo && existingConversation.assignedTo !== userId) {
+    if (!updated || updated.length === 0) {
       return res.status(409).json({
         status: 'error',
         message: t('errors.conversation_already_taken'),
       });
     }
 
-    // 更新会话：分配给当前客服，状态改为 processing
-    const conversation = await prisma.conversation.update({
+    const conversation = await prisma.conversation.findUnique({
       where: { id },
-      data: {
-        assignedTo: userId,
-        status: 'processing',
-      },
       include: {
         customer: {
           select: {
+            id: true,
             phoneNumber: true,
             name: true,
             tags: true,
@@ -63,10 +62,34 @@ export const takeOverConversation = async (
       },
     });
 
+    if (!conversation) {
+      return res.status(404).json({
+        status: 'error',
+        message: t('errors.conversation_not_found'),
+      });
+    }
+
+    // 记录接管日志并增加接手次数
+    await prisma.$transaction([
+      prisma.takeoverLog.create({
+        data: {
+          userId,
+          conversationId: id,
+          customerId: conversation.customerId,
+        },
+      }),
+      prisma.user.update({
+        where: { id: userId },
+        data: { takeoverCount: { increment: 1 } },
+      }),
+    ]);
+
+    const agentName = conversation.assignee?.name || conversation.assignee?.email;
+
     logger.info('Conversation taken over', {
       conversationId: id,
       userId,
-      agentName: conversation.assignee?.name || conversation.assignee?.email,
+      agentName,
     });
 
     // 广播：该会话已被接管
@@ -77,8 +100,11 @@ export const takeOverConversation = async (
         status: 'processing',
         assignedTo: userId,
         takenOver: true,
-        agentName: conversation.assignee?.name || conversation.assignee?.email,
+        agentName,
       });
+
+      // 通知接管者本人
+      wsService.notifyAssignment(userId, conversation);
     }
 
     res.json({

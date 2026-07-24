@@ -2,6 +2,7 @@ import prisma from '../config/database';
 import { logger } from '../utils/logger';
 import { WhatsAppSenderService } from './whatsappSender.service';
 import { messageVariableService } from './messageVariable.service';
+import { getWebSocketService } from './websocket.service';
 
 export function isWorkflowEnabled(): boolean {
   return process.env.WORKFLOW_ENABLED !== 'false';
@@ -234,19 +235,22 @@ export class WorkflowService {
           return { success: true, data: { tag: resolvedTag } };
         }
 
+        case 'request_takeover':
         case 'assign_to_user': {
-          const { mode, userId } = payload;
-          const targetUserId = await this.resolveAssignee(mode, userId);
-          if (!targetUserId) return { success: false, error: 'No available user to assign' };
-
+          // 不再自动分配，改为向所有在线客服广播需要人工接管
           const conversation = await this.findOrCreateConversation(context.customerId, context.conversationId);
-          await prisma.conversation.update({
-            where: { id: conversation.id },
-            data: { assignedTo: targetUserId, status: 'processing' },
-          });
-
-          const user = await prisma.user.findUnique({ where: { id: targetUserId } });
-          return { success: true, data: { assignedTo: targetUserId, userName: user?.name || user?.email } };
+          const customer = await prisma.customer.findUnique({ where: { id: context.customerId } });
+          const wsService = getWebSocketService();
+          if (wsService) {
+            wsService.broadcastToAllAgents('conversation:needsHuman', {
+              conversationId: conversation.id,
+              customerId: context.customerId,
+              customerPhone: customer?.phoneNumber,
+              customerName: customer?.name,
+              reason: payload.reason || 'workflow_request',
+            });
+          }
+          return { success: true, data: { broadcast: true, conversationId: conversation.id } };
         }
 
         case 'update_status': {
@@ -289,55 +293,6 @@ export class WorkflowService {
     return prisma.conversation.create({
       data: { customerId, messages: [], status: 'unread' },
     });
-  }
-
-  private async resolveAssignee(mode: string, specificUserId: string | undefined): Promise<string | null> {
-    if (mode === 'specific' && specificUserId) {
-      const user = await prisma.user.findUnique({ where: { id: specificUserId, isActive: true } });
-      return user ? user.id : null;
-    }
-
-    const users = await prisma.user.findMany({
-      where: { isActive: true, role: { in: ['admin', 'agent'] } },
-      orderBy: { createdAt: 'asc' },
-    });
-
-    if (users.length === 0) return null;
-
-    if (mode === 'round_robin') {
-      const lastAssigned = await prisma.conversation.findFirst({
-        where: { assignedTo: { in: users.map((u) => u.id) } },
-        orderBy: { updatedAt: 'desc' },
-        select: { assignedTo: true },
-      });
-      const lastIndex = users.findIndex((u) => u.id === lastAssigned?.assignedTo);
-      const startIndex = lastIndex >= 0 ? (lastIndex + 1) % users.length : 0;
-      return users[startIndex].id;
-    }
-
-    if (mode === 'least_assigned') {
-      const counts = await prisma.conversation.groupBy({
-        by: ['assignedTo'],
-        where: { assignedTo: { in: users.map((u) => u.id) }, status: { not: 'closed' } },
-        _count: true,
-      });
-      const countMap = new Map<string, number>();
-      for (const c of counts) {
-        if (c.assignedTo) countMap.set(c.assignedTo, c._count);
-      }
-      let minUser = users[0];
-      let minCount = countMap.get(minUser.id) ?? 0;
-      for (const user of users) {
-        const c = countMap.get(user.id) ?? 0;
-        if (c < minCount) {
-          minCount = c;
-          minUser = user;
-        }
-      }
-      return minUser.id;
-    }
-
-    return users[0]?.id || null;
   }
 
   async runScheduledMessages(): Promise<number> {

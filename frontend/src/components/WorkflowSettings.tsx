@@ -25,13 +25,6 @@ interface Customer {
   name?: string
 }
 
-interface User {
-  id: string
-  email: string
-  name?: string
-  role: string
-}
-
 interface WorkflowAction {
   type: string
   payload: Record<string, any>
@@ -69,7 +62,7 @@ const triggerOptions = [
 const actionOptions = [
   { value: 'send_message', label: '发送消息' },
   { value: 'add_tag', label: '添加标签' },
-  { value: 'assign_to_user', label: '分配给客服' },
+  { value: 'request_takeover', label: '请求人工接管' },
   { value: 'update_status', label: '更新会话状态' },
   { value: 'notify_webhook', label: 'Webhook 通知' },
 ]
@@ -88,6 +81,7 @@ const triggerColor: Record<string, string> = {
 const actionColor: Record<string, string> = {
   send_message: 'cyan',
   add_tag: 'green',
+  request_takeover: 'purple',
   assign_to_user: 'purple',
   update_status: 'orange',
   notify_webhook: 'blue',
@@ -96,7 +90,8 @@ const actionColor: Record<string, string> = {
 const actionLabelMap: Record<string, string> = {
   send_message: '发送消息',
   add_tag: '添加标签',
-  assign_to_user: '分配给客服',
+  request_takeover: '请求人工接管',
+  assign_to_user: '请求人工接管',
   update_status: '更新会话状态',
   notify_webhook: 'Webhook 通知',
 }
@@ -130,7 +125,6 @@ export default function WorkflowSettings() {
   const [workflowEnabled, setWorkflowEnabled] = useState(true)
   const [workflowLoading, setWorkflowLoading] = useState(false)
   const [customers, setCustomers] = useState<Customer[]>([])
-  const [users, setUsers] = useState<User[]>([])
   const [testRule, setTestRule] = useState<WorkflowRule | null>(null)
   const [testCustomerId, setTestCustomerId] = useState<string | undefined>(undefined)
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
@@ -139,16 +133,14 @@ export default function WorkflowSettings() {
   const load = async () => {
     setLoading(true)
     try {
-      const [rulesRes, envRes, customersRes, usersRes] = await Promise.all([
+      const [rulesRes, envRes, customersRes] = await Promise.all([
         api.get('/workflows/rules'),
         api.get('/settings/system-config'),
         api.get('/customers?limit=500'),
-        api.get('/users'),
       ])
       setRules(rulesRes.data.rules)
       setWorkflowEnabled(envRes.data.env.WORKFLOW_ENABLED !== 'false')
       setCustomers(customersRes.data.customers || [])
-      setUsers(usersRes.data.users || [])
     } catch (error) {
       message.error('加载失败')
     } finally {
@@ -428,7 +420,7 @@ export default function WorkflowSettings() {
                     <Form.Item noStyle shouldUpdate={(prev: any, cur: any) => prev?.actions?.[name]?.type !== cur?.actions?.[name]?.type}>
                       {({ getFieldValue }) => {
                         const type = getFieldValue(['actions', name, 'type'])
-                        return <ActionPayloadForm actionName={name} type={type} users={users} />
+                        return <ActionPayloadForm actionName={name} type={type} />
                       }}
                     </Form.Item>
                   </Card>
@@ -465,8 +457,7 @@ export default function WorkflowSettings() {
   )
 }
 
-function ActionPayloadForm({ actionName, type, users }: { actionName: number; type: string; users: User[] }) {
-  const userOptions = users.map((u) => ({ value: u.id, label: u.name || u.email }))
+function ActionPayloadForm({ actionName, type }: { actionName: number; type: string }) {
 
   if (type === 'send_message') {
     return (
@@ -492,26 +483,11 @@ function ActionPayloadForm({ actionName, type, users }: { actionName: number; ty
     )
   }
 
-  if (type === 'assign_to_user') {
+  if (type === 'request_takeover' || type === 'assign_to_user') {
     return (
-      <>
-        <Form.Item name={[actionName, 'payload', 'mode']} label="分配方式" rules={[{ required: true }]} initialValue="round_robin">
-          <Select options={[
-            { value: 'round_robin', label: '轮询' },
-            { value: 'least_assigned', label: '最少会话' },
-            { value: 'specific', label: '指定客服' },
-          ]} />
-        </Form.Item>
-        <Form.Item noStyle shouldUpdate={(prev: any, cur: any) => prev?.actions?.[actionName]?.payload?.mode !== cur?.actions?.[actionName]?.payload?.mode}>
-          {({ getFieldValue }) =>
-            getFieldValue(['actions', actionName, 'payload', 'mode']) === 'specific' ? (
-              <Form.Item name={[actionName, 'payload', 'userId']} label="指定客服" rules={[{ required: true }]}>
-                <Select showSearch options={userOptions} placeholder="选择客服" />
-              </Form.Item>
-            ) : null
-          }
-        </Form.Item>
-      </>
+      <Form.Item name={[actionName, 'payload', 'reason']} label="接管原因（可选）" initialValue="workflow_request">
+        <Input placeholder="例如：vip_customer, high_value_order" />
+      </Form.Item>
     )
   }
 

@@ -154,6 +154,7 @@ model User {
   name          String?   @db.VarChar(100) // 客服名称
   avatar        String?   @db.VarChar(255) // 头像URL
   isActive      Boolean   @default(true) @map("is_active")
+  takeoverCount Int       @default(0) @map("takeover_count") // 人工接管次数
   totpSecret    String?   @map("totp_secret") @db.VarChar(255)
   totpEnabled   Boolean   @default(false) @map("totp_enabled")
   createdAt     DateTime  @default(now()) @map("created_at")
@@ -162,8 +163,25 @@ model User {
   // Relations
   auditLogs     AuditLog[]
   assignedConversations Conversation[]
+  takeoverLogs  TakeoverLog[]
 
   @@map("users")
+}
+
+// TakeoverLog table for tracking conversation takeovers
+model TakeoverLog {
+  id             String   @id @default(uuid())
+  userId         String   @map("user_id")
+  conversationId String   @map("conversation_id") @db.VarChar(50)
+  customerId     String?  @map("customer_id") @db.VarChar(50)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([conversationId])
+  @@index([createdAt])
+  @@map("takeover_logs")
 }
 
 // Audit Log table for tracking critical operations

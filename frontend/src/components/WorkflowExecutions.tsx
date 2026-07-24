@@ -103,7 +103,8 @@ export default function WorkflowExecutions() {
   const actionLabelMap: Record<string, string> = {
     send_message: '发送消息',
     add_tag: '添加标签',
-    assign_to_user: '分配给客服',
+    request_takeover: '请求人工接管',
+    assign_to_user: '请求人工接管',
     update_status: '更新会话状态',
     notify_webhook: 'Webhook 通知',
   }

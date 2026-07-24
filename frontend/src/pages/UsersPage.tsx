@@ -8,6 +8,7 @@ interface User {
   name?: string
   role: 'admin' | 'agent'
   isActive: boolean
+  takeoverCount: number
   createdAt: string
 }
 
@@ -87,6 +88,11 @@ export default function UsersPage() {
       title: '状态',
       dataIndex: 'isActive',
       render: (v: boolean) => (v ? <Tag color="green">启用</Tag> : <Tag>禁用</Tag>),
+    },
+    {
+      title: '接管次数',
+      dataIndex: 'takeoverCount',
+      sorter: (a: User, b: User) => (a.takeoverCount || 0) - (b.takeoverCount || 0),
     },
     {
       title: '创建时间',

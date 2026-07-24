@@ -31,7 +31,7 @@ export const listUsers = async (
   try {
     const users = await prisma.user.findMany({
       orderBy: { createdAt: 'desc' },
-      select: { id: true, email: true, name: true, role: true, isActive: true, createdAt: true, updatedAt: true },
+      select: { id: true, email: true, name: true, role: true, isActive: true, takeoverCount: true, createdAt: true, updatedAt: true },
     });
     res.json({ status: 'success', data: { users: serializeDecimals(users) } });
   } catch (error) {
@@ -62,7 +62,7 @@ export const createUser = async (
         isActive: data.isActive,
         passwordHash,
       },
-      select: { id: true, email: true, name: true, role: true, isActive: true, createdAt: true, updatedAt: true },
+      select: { id: true, email: true, name: true, role: true, isActive: true, takeoverCount: true, createdAt: true, updatedAt: true },
     });
 
     logger.info('User created by admin', { userId: user.id, by: req.userId });
@@ -90,7 +90,7 @@ export const updateUser = async (
     const user = await prisma.user.update({
       where: { id },
       data: updateData,
-      select: { id: true, email: true, name: true, role: true, isActive: true, createdAt: true, updatedAt: true },
+      select: { id: true, email: true, name: true, role: true, isActive: true, takeoverCount: true, createdAt: true, updatedAt: true },
     });
 
     logger.info('User updated', { userId: id, by: req.userId });
