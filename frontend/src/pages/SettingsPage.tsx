@@ -6,6 +6,7 @@ import MetaAdsSettings from '../components/MetaAdsSettings'
 import CronLogs from '../components/CronLogs'
 import SystemConfigSettings from '../components/SystemConfigSettings'
 import BackupSettings from '../components/BackupSettings'
+import CronSettings from '../components/CronSettings'
 
 export default function SettingsPage() {
   const [aiForm] = Form.useForm()
@@ -152,6 +153,11 @@ export default function SettingsPage() {
             key: 'system',
             label: '系统环境变量',
             children: <SystemConfigSettings />,
+          },
+          {
+            key: 'cron',
+            label: '定时任务',
+            children: <CronSettings />,
           },
           {
             key: 'backup',

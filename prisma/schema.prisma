@@ -564,3 +564,17 @@ model Backup {
   @@index([createdAt])
   @@map("backups")
 }
+
+// Configurable scheduled task rules
+model CronConfig {
+  id          String   @id @default(uuid())
+  name        String   @unique @db.VarChar(50)
+  schedule    String   @db.VarChar(100)
+  enabled     Boolean  @default(true)
+  threshold   Json?    // e.g. { minSpend: 0, minLeads: 0, minConversions: 0 }
+  description String?  @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("cron_configs")
+}

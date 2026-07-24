@@ -139,13 +139,36 @@ export class MetaAdService {
     return result;
   }
 
-  async syncAllAccounts(): Promise<SyncResult[]> {
+  async syncAllAccounts(threshold?: { minSpend?: number; minLeads?: number; minConversions?: number }): Promise<SyncResult[]> {
     const accounts = await prisma.metaAdAccount.findMany({ where: { isActive: true } });
     const results: SyncResult[] = [];
     for (const account of accounts) {
+      if (threshold && await this.isBelowThreshold(account.id, threshold)) {
+        logger.info('Meta sync skipped for account due to threshold', { accountId: account.id, threshold });
+        continue;
+      }
       results.push(await this.syncAccount(account.id));
     }
     return results;
+  }
+
+  private async isBelowThreshold(accountId: string, threshold: { minSpend?: number; minLeads?: number; minConversions?: number }): Promise<boolean> {
+    const latest = await prisma.metaAdReport.findFirst({
+      where: { accountId },
+      orderBy: { reportDate: 'desc' },
+    });
+    if (!latest) return false;
+    const minSpend = threshold.minSpend ?? 0;
+    const minLeads = threshold.minLeads ?? 0;
+    const minConversions = threshold.minConversions ?? 0;
+    if (
+      (latest.spend.toNumber() || 0) >= minSpend &&
+      (latest.leads || 0) >= minLeads &&
+      (latest.conversions || 0) >= minConversions
+    ) {
+      return false;
+    }
+    return true;
   }
 
   async aggregateDailyReport(accountId: string): Promise<void> {

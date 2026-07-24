@@ -1,13 +1,15 @@
 import { Router } from 'express';
 import { basename } from 'path';
 import { authenticate } from '../middleware/auth';
-import { CronService } from '../services/cron.service';
+import { getCronService } from '../services/cron.service';
+import { CronConfigService } from '../services/cronConfig.service';
 import { BackupService } from '../services/backup.service';
 import prisma from '../config/database';
 
 const router = Router();
-const cronService = new CronService();
+const cronService = getCronService();
 const backupService = new BackupService();
+const cronConfigService = new CronConfigService();
 
 router.use(authenticate);
 
@@ -29,9 +31,10 @@ router.post('/run-scheduled-messages', async (_req, res, next) => {
   }
 });
 
-router.post('/run-meta-sync', async (_req, res, next) => {
+router.post('/run-meta-sync', async (req, res, next) => {
   try {
-    const result = await cronService.runMetaSync();
+    const threshold = req.body.threshold;
+    const result = await cronService.runMetaSync(threshold);
     res.json({ status: 'success', data: { results: result } });
   } catch (error) {
     return next(error);
@@ -42,6 +45,35 @@ router.post('/run-budget-rules', async (_req, res, next) => {
   try {
     const result = await cronService.runBudgetRules();
     res.json({ status: 'success', data: { results: result } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// Cron config management
+router.get('/configs', async (_req, res, next) => {
+  try {
+    const configs = await cronConfigService.list();
+    res.json({ status: 'success', data: { configs } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.put('/configs/:id', async (req, res, next) => {
+  try {
+    const { schedule, enabled, threshold, description } = req.body;
+    const config = await cronConfigService.update(req.params.id, { schedule, enabled, threshold, description });
+    res.json({ status: 'success', data: { config } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/reload', async (_req, res, next) => {
+  try {
+    await cronService.reload();
+    res.json({ status: 'success', message: 'Cron schedules reloaded' });
   } catch (error) {
     return next(error);
   }
@@ -115,33 +147,6 @@ router.get('/meta-reports/:id/download', async (req, res, next) => {
   }
 });
 
-// Admin log views
-router.get('/follow-up-logs', async (_req, res, next) => {
-  try {
-    const logs = await prisma.followUpLog.findMany({
-      include: { customer: { select: { phoneNumber: true } } },
-      orderBy: { sentAt: 'desc' },
-      take: 200,
-    });
-    res.json({ status: 'success', data: { logs } });
-  } catch (error) {
-    return next(error);
-  }
-});
-
-router.get('/scheduled-messages', async (_req, res, next) => {
-  try {
-    const messages = await prisma.scheduledMessage.findMany({
-      include: { customer: { select: { phoneNumber: true } } },
-      orderBy: { createdAt: 'desc' },
-      take: 200,
-    });
-    res.json({ status: 'success', data: { messages } });
-  } catch (error) {
-    return next(error);
-  }
-});
-
 // Backups
 router.post('/backup', async (_req, res, next) => {
   try {
@@ -166,6 +171,33 @@ router.get('/backups/:id/download', async (req, res, next) => {
     const record = await prisma.backup.findUnique({ where: { id: req.params.id } });
     if (!record || record.status !== 'success' || !record.filePath) return res.status(404).json({ status: 'error', message: 'Not found' });
     return res.download(record.filePath, basename(record.filePath));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+// Admin log views
+router.get('/follow-up-logs', async (_req, res, next) => {
+  try {
+    const logs = await prisma.followUpLog.findMany({
+      include: { customer: { select: { phoneNumber: true } } },
+      orderBy: { sentAt: 'desc' },
+      take: 200,
+    });
+    res.json({ status: 'success', data: { logs } });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.get('/scheduled-messages', async (_req, res, next) => {
+  try {
+    const messages = await prisma.scheduledMessage.findMany({
+      include: { customer: { select: { phoneNumber: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 200,
+    });
+    res.json({ status: 'success', data: { messages } });
   } catch (error) {
     return next(error);
   }
