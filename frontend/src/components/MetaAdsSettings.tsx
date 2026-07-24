@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Card, Table, Button, Form, Input, Space, message, InputNumber, Select, Switch, Modal, Tag, Tabs } from 'antd'
+import { Card, Table, Button, Form, Input, Space, message, InputNumber, Select, Switch, Modal, Tag, Tabs, DatePicker, Statistic, Row, Col } from 'antd'
 import dayjs from 'dayjs'
 import api from '../utils/api'
 
@@ -92,6 +92,9 @@ export default function MetaAdsSettings() {
   const [reports, setReports] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
   const [activeTab, setActiveTab] = useState('accounts')
+  const [comparisonDateRange, setComparisonDateRange] = useState<[dayjs.Dayjs | null, dayjs.Dayjs | null] | null>(null)
+  const [comparison, setComparison] = useState<any>(null)
+  const [comparisonLoading, setComparisonLoading] = useState(false)
 
   const [accountModalOpen, setAccountModalOpen] = useState(false)
   const [accountForm] = Form.useForm()
@@ -120,8 +123,26 @@ export default function MetaAdsSettings() {
     }
   }
 
+  const loadComparison = async (dates?: [dayjs.Dayjs | null, dayjs.Dayjs | null] | null) => {
+    setComparisonLoading(true)
+    try {
+      const params: any = {}
+      if (dates?.[0] && dates?.[1]) {
+        params.startDate = dates[0].toISOString()
+        params.endDate = dates[1].toISOString()
+      }
+      const res = await api.get('/meta/comparison', { params })
+      setComparison(res.data.data)
+    } catch {
+      message.error('加载对比报表失败')
+    } finally {
+      setComparisonLoading(false)
+    }
+  }
+
   useEffect(() => {
     load()
+    loadComparison()
   }, [])
 
   const handleAddAccount = async (values: any) => {
@@ -337,9 +358,58 @@ export default function MetaAdsSettings() {
     { title: '日期', dataIndex: 'reportDate', render: (v: string) => dayjs(v).format('YYYY-MM-DD') },
     { title: '花费', dataIndex: 'spend' },
     { title: '展示', dataIndex: 'impressions' },
+    { title: '点击', dataIndex: 'clicks' },
+    { title: '线索', dataIndex: 'leads' },
+    { title: '转化', dataIndex: 'conversions' },
+    { title: 'CPL', dataIndex: 'cpl', render: (v?: number) => (v ? v.toFixed(2) : '-') },
+    { title: 'CTR', dataIndex: 'ctr', render: (v?: number) => (v ? `${v.toFixed(2)}%` : '-') },
+    { title: 'CPC', dataIndex: 'cpc', render: (v?: number) => (v ? v.toFixed(2) : '-') },
+    { title: 'ROAS', dataIndex: 'roas', render: (v?: number) => (v ? v.toFixed(2) : '-') },
+    {
+      title: 'CSV',
+      render: (_: any, record: any) => (
+        <Button size="small" onClick={() => downloadReport(record.id)}>下载</Button>
+      ),
+    },
+  ]
+
+  const comparisonColumns = [
+    { title: '账户', dataIndex: 'accountName' },
+    { title: 'ID', dataIndex: 'externalAccountId' },
+    { title: '花费', dataIndex: 'spend' },
+    { title: '展示', dataIndex: 'impressions' },
+    { title: '点击', dataIndex: 'clicks' },
+    { title: '线索', dataIndex: 'leads' },
+    { title: '转化', dataIndex: 'conversions' },
+    { title: 'CPL', dataIndex: 'cpl', render: (v?: number) => (v ? v.toFixed(2) : '-') },
+    { title: 'CTR', dataIndex: 'ctr', render: (v?: number) => (v ? `${v.toFixed(2)}%` : '-') },
+    { title: 'CPC', dataIndex: 'cpc', render: (v?: number) => (v ? v.toFixed(2) : '-') },
+    { title: 'ROAS', dataIndex: 'roas', render: (v?: number) => (v ? v.toFixed(2) : '-') },
+  ]
+
+  const trendColumns = [
+    { title: '账户', render: (_: any, record: any) => record.account?.name || record.accountId },
+    { title: '日期', dataIndex: 'reportDate', render: (v: string) => dayjs(v).format('YYYY-MM-DD') },
+    { title: '花费', dataIndex: 'spend' },
     { title: '线索', dataIndex: 'leads' },
     { title: 'CPL', dataIndex: 'cpl', render: (v?: number) => (v ? v.toFixed(2) : '-') },
+    { title: 'ROAS', dataIndex: 'roas', render: (v?: number) => (v ? v.toFixed(2) : '-') },
   ]
+
+  const downloadReport = async (id: string) => {
+    try {
+      const res = await api.get(`/cron/meta-reports/${id}/download`, { responseType: 'blob' })
+      const blob = new Blob([res.data], { type: 'text/csv' })
+      const url = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `meta-report-${id}.csv`
+      a.click()
+      window.URL.revokeObjectURL(url)
+    } catch {
+      message.error('下载失败')
+    }
+  }
 
   return (
     <Card loading={loading}>
@@ -384,7 +454,46 @@ export default function MetaAdsSettings() {
             key: 'reports',
             label: '日报',
             children: (
-              <Table dataSource={reports} rowKey="id" columns={reportColumns} pagination={{ pageSize: 10 }} />
+              <>
+                <Space style={{ marginBottom: 16 }}>
+                  <Button onClick={async () => { try { await api.post('/cron/meta-report'); message.success('已生成今日日报'); load() } catch { message.error('生成失败') } }}>生成今日日报</Button>
+                </Space>
+                <Table dataSource={reports} rowKey="id" columns={reportColumns} pagination={{ pageSize: 10 }} />
+              </>
+            ),
+          },
+          {
+            key: 'comparison',
+            label: '多账户对比',
+            children: (
+              <>
+                <Space style={{ marginBottom: 16 }}>
+                  <DatePicker.RangePicker
+                    value={comparisonDateRange}
+                    onChange={(dates) => {
+                      setComparisonDateRange(dates as [dayjs.Dayjs | null, dayjs.Dayjs | null])
+                      loadComparison(dates as [dayjs.Dayjs | null, dayjs.Dayjs | null])
+                    }}
+                    allowClear
+                  />
+                  <Button onClick={() => loadComparison(comparisonDateRange)}>刷新</Button>
+                </Space>
+                {comparison && (
+                  <>
+                    <Row gutter={16} style={{ marginBottom: 16 }}>
+                      <Col span={4}><Statistic title="总花费" value={Number(comparison.summary?.spend || 0).toFixed(2)} /></Col>
+                      <Col span={4}><Statistic title="总展示" value={comparison.summary?.impressions || 0} /></Col>
+                      <Col span={4}><Statistic title="总点击" value={comparison.summary?.clicks || 0} /></Col>
+                      <Col span={4}><Statistic title="总线索" value={comparison.summary?.leads || 0} /></Col>
+                      <Col span={4}><Statistic title="总转化" value={comparison.summary?.conversions || 0} /></Col>
+                      <Col span={4}><Statistic title="ROAS" value={comparison.summary?.roas ? Number(comparison.summary.roas).toFixed(2) : '-'} /></Col>
+                    </Row>
+                    <Table dataSource={comparison.comparisons || []} rowKey="accountId" columns={comparisonColumns} loading={comparisonLoading} pagination={{ pageSize: 10 }} style={{ marginBottom: 16 }} />
+                    <h4>每日趋势</h4>
+                    <Table dataSource={comparison.trends || []} rowKey={(r: any) => `${r.accountId}-${r.reportDate}`} columns={trendColumns} loading={comparisonLoading} pagination={{ pageSize: 10 }} />
+                  </>
+                )}
+              </>
             ),
           },
         ]}

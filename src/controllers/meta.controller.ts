@@ -220,3 +220,111 @@ export const getDailyReport = async (
     return next(error);
   }
 };
+
+export const getComparison = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    let start: Date;
+    let end: Date;
+    if (req.query.startDate && req.query.endDate) {
+      start = new Date(req.query.startDate as string);
+      end = new Date(req.query.endDate as string);
+    } else {
+      end = new Date();
+      end.setHours(23, 59, 59, 999);
+      start = new Date();
+      start.setDate(start.getDate() - 7);
+      start.setHours(0, 0, 0, 0);
+    }
+
+    const where = { reportDate: { gte: start, lte: end } };
+
+    const grouped = await prisma.metaAdReport.groupBy({
+      by: ['accountId'],
+      where,
+      _sum: {
+        spend: true,
+        impressions: true,
+        clicks: true,
+        leads: true,
+        conversions: true,
+        conversionValue: true,
+      },
+    });
+
+    const accounts = await prisma.metaAdAccount.findMany({
+      select: { id: true, name: true, accountId: true },
+    });
+    const accountMap = new Map(accounts.map((a) => [a.id, a]));
+
+    const comparisons = grouped.map((g) => {
+      const spend = (g._sum.spend ?? 0) as number;
+      const impressions = (g._sum.impressions ?? 0) as number;
+      const clicks = (g._sum.clicks ?? 0) as number;
+      const leads = (g._sum.leads ?? 0) as number;
+      const conversions = (g._sum.conversions ?? 0) as number;
+      const conversionValue = ((g._sum.conversionValue as any) ?? 0) as number;
+      const cpl = leads > 0 ? spend / leads : null;
+      const ctr = impressions > 0 ? (clicks / impressions) * 100 : null;
+      const cpc = clicks > 0 ? spend / clicks : null;
+      const roas = spend > 0 ? conversionValue / spend : null;
+      const account = accountMap.get(g.accountId);
+      return {
+        accountId: g.accountId,
+        accountName: account?.name || g.accountId,
+        externalAccountId: account?.accountId || '',
+        spend,
+        impressions,
+        clicks,
+        leads,
+        conversions,
+        conversionValue,
+        cpl,
+        ctr,
+        cpc,
+        roas,
+      };
+    });
+
+    const trends = await prisma.metaAdReport.findMany({
+      where,
+      orderBy: { reportDate: 'asc' },
+      include: { account: { select: { name: true, accountId: true } } },
+    });
+
+    const summary = comparisons.reduce(
+      (acc, c) => {
+        acc.spend += c.spend;
+        acc.impressions += c.impressions;
+        acc.clicks += c.clicks;
+        acc.leads += c.leads;
+        acc.conversions += c.conversions;
+        acc.conversionValue += c.conversionValue;
+        return acc;
+      },
+      { spend: 0, impressions: 0, clicks: 0, leads: 0, conversions: 0, conversionValue: 0 }
+    );
+
+    res.json({
+      status: 'success',
+      data: {
+        comparisons: serializeDecimals(comparisons),
+        trends: serializeDecimals(trends),
+        summary: serializeDecimals({
+          ...summary,
+          cpl: summary.leads > 0 ? summary.spend / summary.leads : null,
+          ctr: summary.impressions > 0 ? (summary.clicks / summary.impressions) * 100 : null,
+          cpc: summary.clicks > 0 ? summary.spend / summary.clicks : null,
+          roas: summary.spend > 0 ? summary.conversionValue / summary.spend : null,
+        }),
+        startDate: start.toISOString(),
+        endDate: end.toISOString(),
+      },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};

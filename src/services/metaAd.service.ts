@@ -155,8 +155,14 @@ export class MetaAdService {
     const campaigns = await prisma.metaAdCampaign.findMany({ where: { accountId } });
     const totalSpend = campaigns.reduce((sum, c) => sum + (c.spend?.toNumber() || 0), 0);
     const totalImpressions = campaigns.reduce((sum, c) => sum + c.impressions, 0);
+    const totalClicks = campaigns.reduce((sum, c) => sum + c.clicks, 0);
     const totalLeads = campaigns.reduce((sum, c) => sum + c.leads, 0);
+    const totalConversions = campaigns.reduce((sum, c) => sum + c.conversions, 0);
+    const totalConversionValue = campaigns.reduce((sum, c) => sum + (c.conversionValue?.toNumber() || 0), 0);
     const cpl = totalLeads > 0 ? totalSpend / totalLeads : null;
+    const ctr = totalImpressions > 0 ? (totalClicks / totalImpressions) * 100 : null;
+    const cpc = totalClicks > 0 ? totalSpend / totalClicks : null;
+    const roas = totalSpend > 0 ? totalConversionValue / totalSpend : null;
 
     await prisma.metaAdReport.upsert({
       where: {
@@ -170,14 +176,26 @@ export class MetaAdService {
         reportDate: today,
         spend: totalSpend,
         impressions: totalImpressions,
+        clicks: totalClicks,
         leads: totalLeads,
+        conversions: totalConversions,
+        conversionValue: totalConversionValue || null,
         cpl,
+        ctr,
+        cpc,
+        roas,
       },
       update: {
         spend: totalSpend,
         impressions: totalImpressions,
+        clicks: totalClicks,
         leads: totalLeads,
+        conversions: totalConversions,
+        conversionValue: totalConversionValue || null,
         cpl,
+        ctr,
+        cpc,
+        roas,
       },
     });
   }

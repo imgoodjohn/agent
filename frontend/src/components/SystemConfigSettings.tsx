@@ -43,6 +43,7 @@ const envMeta: Record<string, EnvMeta> = {
   WHATSAPP_QUEUE_CONCURRENCY: { label: 'WhatsApp 队列并发', tooltip: '同时处理的消息任务数。保存后即时生效。', hotReload: true },
   WHATSAPP_MESSAGE_MERGE_WINDOW_MS: { label: '消息合并窗口(ms)', tooltip: '合并连续客户消息的时间窗口。保存后即时生效。', hotReload: true },
   ADMIN_EMAIL: { label: '管理员邮箱', tooltip: '日报/导出收件人。保存后即时生效。', hotReload: true },
+  BACKUP_RETENTION_DAYS: { label: '备份保留天数', tooltip: '自动数据库备份文件保留天数。保存后即时生效。', hotReload: true },
   RATE_LIMIT_WINDOW_MS: { label: '限流窗口(ms)', tooltip: '请求限流时间窗口。修改后需要重启。', hotReload: false },
   RATE_LIMIT_MAX_REQUESTS: { label: '限流最大请求数', tooltip: '每个窗口内最大请求数。修改后需要重启。', hotReload: false },
   DEBUG_MODE: { label: '调试模式', tooltip: 'true / false。影响日志详细程度。保存后即时生效。', hotReload: true },

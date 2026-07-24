@@ -29,4 +29,7 @@ router.get('/campaigns', metaController.listCampaigns);
 // Reports
 router.get('/reports/daily', metaController.getDailyReport);
 
+// Multi-account comparison
+router.get('/comparison', metaController.getComparison);
+
 export default router;

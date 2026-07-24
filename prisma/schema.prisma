@@ -380,15 +380,22 @@ model MetaAdCampaign {
 
 // Daily aggregated ad report per account
 model MetaAdReport {
-  id          String   @id @default(uuid())
-  accountId   String   @map("account_id")
-  reportDate  DateTime @map("report_date") @db.Date
-  spend       Decimal  @db.Decimal(12, 2)
-  impressions Int      @default(0)
-  leads       Int      @default(0)
-  cpl         Decimal? @db.Decimal(10, 4)
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id              String    @id @default(uuid())
+  accountId       String    @map("account_id")
+  reportDate      DateTime  @map("report_date") @db.Date
+  spend           Decimal   @db.Decimal(12, 2)
+  impressions     Int       @default(0)
+  clicks          Int       @default(0)
+  leads           Int       @default(0)
+  conversions     Int       @default(0)
+  conversionValue Decimal?  @db.Decimal(12, 2)
+  cpl             Decimal?  @db.Decimal(10, 4)
+  ctr             Decimal?  @db.Decimal(10, 4)
+  cpc             Decimal?  @db.Decimal(10, 4)
+  roas            Decimal?  @db.Decimal(10, 4)
+  filePath        String?   @map("file_path") @db.VarChar(500)
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
 
   account MetaAdAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
 
@@ -541,4 +548,19 @@ model IntegrationConfig {
 
   @@index([isActive])
   @@map("integration_configs")
+}
+
+// Daily database backup records
+model Backup {
+  id          String   @id @default(uuid())
+  filePath    String   @map("file_path") @db.VarChar(500)
+  sizeBytes   Int?     @map("size_bytes")
+  status      String   @db.VarChar(20) // success, failed
+  error       String?  @db.Text
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@index([createdAt])
+  @@map("backups")
 }

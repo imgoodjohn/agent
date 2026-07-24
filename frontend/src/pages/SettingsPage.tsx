@@ -5,6 +5,7 @@ import api from '../utils/api'
 import MetaAdsSettings from '../components/MetaAdsSettings'
 import CronLogs from '../components/CronLogs'
 import SystemConfigSettings from '../components/SystemConfigSettings'
+import BackupSettings from '../components/BackupSettings'
 
 export default function SettingsPage() {
   const [aiForm] = Form.useForm()
@@ -151,6 +152,11 @@ export default function SettingsPage() {
             key: 'system',
             label: '系统环境变量',
             children: <SystemConfigSettings />,
+          },
+          {
+            key: 'backup',
+            label: '备份与导出',
+            children: <BackupSettings />,
           },
           {
             key: 'integration',

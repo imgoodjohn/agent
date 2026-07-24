@@ -40,6 +40,7 @@ uploads/
 
 # Generated exports
 exports/
+backups/
 
 # Prisma
 prisma/migrations/
