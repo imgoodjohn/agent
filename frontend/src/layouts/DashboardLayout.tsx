@@ -1,5 +1,5 @@
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
-import { Layout, Menu, Avatar, Dropdown, Badge, message } from 'antd'
+import { Layout, Menu, Avatar, Dropdown, Badge, message, Popover, List, Button, Empty, Tag } from 'antd'
 import {
   MessageOutlined,
   UserOutlined,
@@ -15,15 +15,43 @@ import {
 import { useAuthStore } from '../store/authStore'
 import { useWebSocketStore } from '../store/websocketStore'
 import { useEffect, useState } from 'react'
+import dayjs from 'dayjs'
 
 const { Header, Sider, Content } = Layout
+
+interface NotificationItem {
+  id: string
+  type: 'needsHuman' | 'newMessage'
+  title: string
+  description?: string
+  link?: string
+  createdAt: number
+  read: boolean
+}
 
 export default function DashboardLayout() {
   const navigate = useNavigate()
   const location = useLocation()
   const { user, logout, token } = useAuthStore()
   const { socket, connected, connect } = useWebSocketStore()
-  const [pendingCount, setPendingCount] = useState(0)
+  const [notifications, setNotifications] = useState<NotificationItem[]>([])
+  const [notifOpen, setNotifOpen] = useState(false)
+
+  const addNotification = (item: Omit<NotificationItem, 'id' | 'createdAt' | 'read'>) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
+    setNotifications((prev) => [
+      { id, ...item, createdAt: Date.now(), read: false },
+      ...prev.slice(0, 49),
+    ])
+  }
+
+  const markAsRead = (id: string) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)))
+  }
+
+  const clearAll = () => setNotifications([])
+
+  const unreadCount = notifications.filter((n) => !n.read).length
 
   useEffect(() => {
     if (token && !socket && !connected) {
@@ -34,20 +62,40 @@ export default function DashboardLayout() {
   useEffect(() => {
     if (!socket) return
 
-    socket.on('conversation:needsHuman', () => {
-      setPendingCount((prev) => prev + 1)
+    socket.on('conversation:needsHuman', (data: any) => {
+      const conversationId = data?.conversation?.id
+      addNotification({
+        type: 'needsHuman',
+        title: '会话需要人工接管',
+        description: data?.conversation?.customer?.name || '',
+        link: conversationId ? `/inbox?c=${conversationId}` : '/inbox',
+      })
       message.warning('有会话需要人工接管')
     })
 
     socket.on('message:new', (data: any) => {
       if (data?.message?.from === 'customer') {
-        message.info(`收到新消息：${data.message.content?.slice(0, 30) || ''}`)
+        const conversationId = data?.conversationId
+        const content = data.message.content?.slice(0, 30) || ''
+        addNotification({
+          type: 'newMessage',
+          title: '收到新消息',
+          description: content,
+          link: conversationId ? `/inbox?c=${conversationId}` : '/inbox',
+        })
+        message.info(`收到新消息：${content}`)
       }
     })
 
     socket.on('conversation:updated', (data: any) => {
-      if (data.update.takenOver) {
-        setPendingCount((prev) => Math.max(0, prev - 1))
+      if (data.update?.takenOver) {
+        setNotifications((prev) =>
+          prev.map((n) =>
+            n.link?.includes(data?.conversationId) && n.type === 'needsHuman'
+              ? { ...n, read: true }
+              : n
+          )
+        )
       }
     })
 
@@ -120,9 +168,57 @@ export default function DashboardLayout() {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-            <Badge count={pendingCount} offset={[10, 0]}>
-              <BellOutlined style={{ fontSize: 20, cursor: 'pointer' }} />
-            </Badge>
+            <Popover
+              placement="bottomRight"
+              trigger="click"
+              open={notifOpen}
+              onOpenChange={setNotifOpen}
+              content={
+                <div style={{ width: 320 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                    <span style={{ fontWeight: 'bold' }}>通知</span>
+                    <Button size="small" type="link" onClick={clearAll}>清空</Button>
+                  </div>
+                  {notifications.length > 0 ? (
+                    <List
+                      size="small"
+                      dataSource={notifications}
+                      renderItem={(n) => (
+                        <List.Item
+                          style={{ cursor: 'pointer', opacity: n.read ? 0.6 : 1 }}
+                          onClick={() => {
+                            markAsRead(n.id)
+                            if (n.link) navigate(n.link)
+                            setNotifOpen(false)
+                          }}
+                        >
+                          <List.Item.Meta
+                            title={
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <span>{n.title}</span>
+                                {!n.read && <Tag color="red">新</Tag>}
+                              </div>
+                            }
+                            description={
+                              <div>
+                                {n.description && <div>{n.description}</div>}
+                                <div style={{ fontSize: 11, color: '#999' }}>{dayjs(n.createdAt).format('HH:mm:ss')}</div>
+                              </div>
+                            }
+                          />
+                        </List.Item>
+                      )}
+                    />
+                  ) : (
+                    <Empty description="暂无通知" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+                  )}
+                </div>
+              }
+            >
+              <Badge count={unreadCount} offset={[10, 0]}>
+                <BellOutlined style={{ fontSize: 20, cursor: 'pointer' }} />
+              </Badge>
+            </Popover>
             <Dropdown menu={{ items: userMenuItems }} placement="bottomRight">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
                 <Avatar icon={<UserOutlined />} src={user?.avatar} />
