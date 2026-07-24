@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
-import { Card, Input, Button, Space, Tag, Avatar, message, Modal } from 'antd'
-import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined } from '@ant-design/icons'
+import { Card, Input, Button, Space, Tag, Avatar, message, Modal, Popover } from 'antd'
+import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined, GlobalOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import dayjs from 'dayjs'
 
@@ -163,13 +163,17 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
               <div>{msg.content}</div>
 
               {msg.contentZh && msg.contentZh !== msg.content && (
-                <div style={{ marginTop: 8, padding: 8, background: '#fff', borderRadius: 4 }}>
-                  <Tag color="blue">中文</Tag>
-                  {msg.contentZh}
-                </div>
+                <Popover
+                  content={<div style={{ maxWidth: 300, whiteSpace: 'pre-wrap' }}>{msg.contentZh}</div>}
+                  title="中文翻译"
+                >
+                  <Tag icon={<GlobalOutlined />} color="blue" style={{ marginTop: 8, cursor: 'pointer' }}>
+                    {msg.language ? msg.language.toUpperCase() : '翻译'}
+                  </Tag>
+                </Popover>
               )}
 
-              {msg.language && (
+              {msg.language && (!msg.contentZh || msg.contentZh === msg.content) && (
                 <Tag style={{ marginTop: 8 }} color="geekblue">
                   {msg.language.toUpperCase()}
                 </Tag>

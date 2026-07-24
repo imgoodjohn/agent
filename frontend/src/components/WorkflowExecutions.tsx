@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { Card, Table, Button, Space, Tag, message, Tabs, Drawer, Descriptions } from 'antd'
 import dayjs from 'dayjs'
 import api from '../utils/api'
+import CustomerPopover from './CustomerPopover'
+import ConversationPopover from './ConversationPopover'
 
 const triggerLabel: Record<string, string> = {
   order_created: '订单创建',
@@ -211,6 +212,7 @@ export default function WorkflowExecutions() {
       title: '客户 ID',
       dataIndex: 'customerId',
       ellipsis: true,
+      render: (v: string) => <CustomerPopover customerId={v} />,
     },
     {
       title: '状态',
@@ -356,7 +358,6 @@ function renderActionSummary(action: any): string {
 }
 
 function ExecutionDrawer({ execution, onClose }: { execution: WorkflowExecution | null; onClose: () => void }) {
-  const navigate = useNavigate()
   const statusInfo = execution ? statusLabelMap[execution.status] : undefined
   return (
     <Drawer title="执行详情" width={640} open={!!execution} onClose={onClose}>
@@ -369,11 +370,11 @@ function ExecutionDrawer({ execution, onClose }: { execution: WorkflowExecution 
               <Tag color={statusInfo?.color || 'default'}>{statusInfo?.label || execution.status}</Tag>
             </Descriptions.Item>
             <Descriptions.Item label="客户 ID">
-              <Button type="link" style={{ padding: 0, height: 'auto' }} onClick={() => navigate(`/customers?customerId=${execution.customerId}`)}>{execution.customerId}</Button>
+              <CustomerPopover customerId={execution.customerId} />
             </Descriptions.Item>
             {execution.context?.conversationId && (
               <Descriptions.Item label="会话 ID">
-                <Button type="link" style={{ padding: 0, height: 'auto' }} onClick={() => navigate(`/inbox?conversationId=${execution.context.conversationId}`)}>{execution.context.conversationId}</Button>
+                <ConversationPopover conversationId={execution.context.conversationId} />
               </Descriptions.Item>
             )}
             <Descriptions.Item label="开始时间">{dayjs(execution.startedAt).format('YYYY-MM-DD HH:mm:ss')}</Descriptions.Item>

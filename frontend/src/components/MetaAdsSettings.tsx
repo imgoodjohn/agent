@@ -224,6 +224,9 @@ export default function MetaAdsSettings() {
     }
   }
 
+  const actionWatch = Form.useWatch('action', ruleForm)
+  const scopeWatch = Form.useWatch('scope', ruleForm)
+
   const openCreateRule = () => {
     setEditingRule(null)
     ruleForm.resetFields()
@@ -423,24 +426,30 @@ export default function MetaAdsSettings() {
               <InputNumber style={{ width: '100%' }} />
             </Form.Item>
           </Space>
-          <Space style={{ width: '100%' }}>
+          <Space style={{ width: '100%' }} align="start">
             <Form.Item name="action" label="动作" rules={[{ required: true }]} style={{ width: 160 }}>
               <Select options={actionOptions} />
             </Form.Item>
-            <Form.Item name="amount" label="调整金额" style={{ width: 140 }}>
-              <InputNumber style={{ width: '100%' }} />
-            </Form.Item>
-            <Form.Item name="adjustmentType" label="调整方式" rules={[{ required: true }]} style={{ width: 140 }}>
-              <Select options={adjustmentTypeOptions} />
-            </Form.Item>
+            {(actionWatch === 'increase' || actionWatch === 'decrease') && (
+              <>
+                <Form.Item name="amount" label="调整金额" rules={[{ required: true }]} style={{ width: 140 }}>
+                  <InputNumber style={{ width: '100%' }} min={0} />
+                </Form.Item>
+                <Form.Item name="adjustmentType" label="调整方式" rules={[{ required: true }]} style={{ width: 140 }}>
+                  <Select options={adjustmentTypeOptions} />
+                </Form.Item>
+              </>
+            )}
           </Space>
-          <Space style={{ width: '100%' }}>
+          <Space style={{ width: '100%' }} align="start">
             <Form.Item name="scope" label="作用范围" rules={[{ required: true }]} style={{ width: 160 }}>
               <Select options={scopeOptions} />
             </Form.Item>
-            <Form.Item name="targetId" label="目标 ID / 名称" style={{ width: 260 }}>
-              <Input placeholder="留空表示全部" />
-            </Form.Item>
+            {scopeWatch !== 'account' && (
+              <Form.Item name="targetId" label="目标 ID / 名称" rules={[{ required: true }]} style={{ width: 260 }}>
+                <Input placeholder={`例如 ${scopeWatch === 'campaign' ? 'campaign ID' : 'adset ID'}`} />
+              </Form.Item>
+            )}
           </Space>
           <Form.Item name="isActive" label="启用" valuePropName="checked" initialValue={true}>
             <Switch />
