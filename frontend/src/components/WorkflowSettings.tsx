@@ -20,6 +20,7 @@ import {
 } from 'antd'
 import { DeleteOutlined, PlusOutlined, DragOutlined, InfoCircleOutlined } from '@ant-design/icons'
 import api from '../utils/api'
+import { BranchEditor } from './WorkflowActionFields'
 
 interface Customer {
   id: string
@@ -201,9 +202,6 @@ export default function WorkflowSettings() {
     const next: any = { ...payload }
     if (Array.isArray(next.templateParams) || (typeof next.templateParams === 'object' && next.templateParams !== null)) {
       next.templateParams = JSON.stringify(next.templateParams)
-    }
-    if (Array.isArray(next.branches) || (typeof next.branches === 'object' && next.branches !== null)) {
-      next.branches = JSON.stringify(next.branches)
     }
     return next
   }
@@ -595,8 +593,8 @@ function ActionPayloadForm({ actionName, type, users }: { actionName: number; ty
 
   if (type === 'parallel') {
     return (
-      <Form.Item name={[actionName, 'payload', 'branches']} label="分支动作 JSON" rules={[{ required: true }]}>
-        <Input.TextArea rows={4} placeholder={`[[{"type":"send_message","payload":{"message":"分支1"}}],[{"type":"send_message","payload":{"message":"分支2"}}]]`} />
+      <Form.Item name={[actionName, 'payload', 'branches']} label="并行分支" rules={[{ required: true }]}>
+        <BranchEditor users={users} />
       </Form.Item>
     )
   }

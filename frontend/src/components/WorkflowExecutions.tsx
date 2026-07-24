@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Card, Table, Button, Space, Tag, message, Tabs, Drawer } from 'antd'
+import { Card, Table, Button, Space, Tag, message, Tabs, Drawer, Descriptions } from 'antd'
 import dayjs from 'dayjs'
 import api from '../utils/api'
 
@@ -27,6 +27,13 @@ const actionLabelMap: Record<string, string> = {
   notify_webhook: 'Webhook 通知',
   wait: '等待',
   parallel: '并行分支',
+}
+
+const statusLabelMap: Record<string, { label: string; color: string }> = {
+  success: { label: '成功', color: 'green' },
+  failed: { label: '失败', color: 'red' },
+  waiting: { label: '等待中', color: 'blue' },
+  pending: { label: '执行中', color: 'orange' },
 }
 
 interface ScheduledMessage {
@@ -341,30 +348,34 @@ function renderActionSummary(action: any): string {
     case 'wait':
       return `${label}: ${action.payload?.minutes || 0} 分钟`
     case 'parallel':
-      return `${label} (${action.result?.branches?.length || 0} 分支)`
+      return `${label} (${(action.payload?.branches || action.result?.branches || []).length} 分支)`
     default:
       return label
   }
 }
 
 function ExecutionDrawer({ execution, onClose }: { execution: WorkflowExecution | null; onClose: () => void }) {
+  const statusInfo = execution ? statusLabelMap[execution.status] : undefined
   return (
-    <Drawer title="执行详情" width={560} open={!!execution} onClose={onClose}>
+    <Drawer title="执行详情" width={640} open={!!execution} onClose={onClose}>
       {execution && (
-        <>
-          <h4>基本信息</h4>
-          <p><b>规则：</b>{execution.ruleName || '-'}</p>
-          <p><b>触发器：</b>{triggerLabel[execution.trigger] || execution.trigger}</p>
-          <p><b>状态：</b><Tag color={execution.status === 'success' ? 'green' : execution.status === 'failed' ? 'red' : 'orange'}>{execution.status}</Tag></p>
-          <p><b>客户 ID：</b>{execution.customerId}</p>
-          <p><b>开始时间：</b>{dayjs(execution.startedAt).format('YYYY-MM-DD HH:mm:ss')}</p>
-          <p><b>完成时间：</b>{execution.completedAt ? dayjs(execution.completedAt).format('YYYY-MM-DD HH:mm:ss') : '-'}</p>
+        <Space direction="vertical" style={{ width: '100%' }}>
+          <Descriptions title="基本信息" bordered column={1} size="small">
+            <Descriptions.Item label="规则">{execution.ruleName || '-'}</Descriptions.Item>
+            <Descriptions.Item label="触发器">{triggerLabel[execution.trigger] || execution.trigger}</Descriptions.Item>
+            <Descriptions.Item label="状态">
+              <Tag color={statusInfo?.color || 'default'}>{statusInfo?.label || execution.status}</Tag>
+            </Descriptions.Item>
+            <Descriptions.Item label="客户 ID">{execution.customerId}</Descriptions.Item>
+            <Descriptions.Item label="开始时间">{dayjs(execution.startedAt).format('YYYY-MM-DD HH:mm:ss')}</Descriptions.Item>
+            <Descriptions.Item label="完成时间">{execution.completedAt ? dayjs(execution.completedAt).format('YYYY-MM-DD HH:mm:ss') : '-'}</Descriptions.Item>
+          </Descriptions>
+
           {execution.error && (
-            <div style={{ background: '#fff2f0', color: '#cf1322', padding: 12, borderRadius: 4, marginBottom: 16 }}>{execution.error}</div>
+            <div style={{ background: '#fff2f0', color: '#cf1322', padding: 12, borderRadius: 4 }}>{execution.error}</div>
           )}
 
-          <h4>上下文</h4>
-          <div style={{ background: '#f5f5f5', padding: 12, borderRadius: 4, marginBottom: 16 }}>
+          <Card size="small" title="上下文">
             {execution.context && Object.keys(execution.context).length > 0 ? (
               Object.entries(execution.context).map(([key, value]) => (
                 <div key={key} style={{ marginBottom: 4 }}><b>{key}：</b>{formatContextValue(value)}</div>
@@ -372,21 +383,31 @@ function ExecutionDrawer({ execution, onClose }: { execution: WorkflowExecution 
             ) : (
               <div style={{ color: '#888' }}>无</div>
             )}
-          </div>
+          </Card>
 
-          <h4>动作结果</h4>
-          <Space direction="vertical" style={{ width: '100%' }}>
-            {(execution.actions || []).map((action: any, i: number) => (
-              <Card key={i} size="small" title={<Tag color={action.success ? 'green' : 'red'}>{actionLabelMap[action.type] || action.type}</Tag>}>
-                <div>{renderActionSummary(action)}</div>
-                {action.error && <div style={{ color: 'red', marginTop: 4 }}>错误：{action.error}</div>}
-              </Card>
-            ))}
-            {(!execution.actions || execution.actions.length === 0) && (
-              <div style={{ color: '#888' }}>无动作记录</div>
-            )}
-          </Space>
-        </>
+          <Card size="small" title="动作结果">
+            <Space direction="vertical" style={{ width: '100%' }}>
+              {(execution.actions || []).map((action: any, i: number) => (
+                <Card
+                  key={i}
+                  size="small"
+                  title={
+                    <Space>
+                      <Tag color={action.success ? 'green' : action.success === false ? 'red' : 'default'}>{actionLabelMap[action.type] || action.type}</Tag>
+                      {action.success === false && <Tag color="red">失败</Tag>}
+                    </Space>
+                  }
+                >
+                  <div style={{ wordBreak: 'break-all' }}>{renderActionSummary(action)}</div>
+                  {action.error && <div style={{ color: 'red', marginTop: 4 }}>错误：{action.error}</div>}
+                </Card>
+              ))}
+              {(!execution.actions || execution.actions.length === 0) && (
+                <div style={{ color: '#888' }}>无动作记录</div>
+              )}
+            </Space>
+          </Card>
+        </Space>
       )}
     </Drawer>
   )
