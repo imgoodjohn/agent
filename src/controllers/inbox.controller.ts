@@ -8,6 +8,7 @@ import { logger } from '../utils/logger';
 import { serializeDecimals } from '../utils/serialize';
 import { getWebSocketService } from '../services/websocket.service';
 import { WorkflowService } from '../services/workflow.service';
+import { cached, cacheKey } from '../services/cache.service';
 
 const workflowService = new WorkflowService();
 
@@ -20,6 +21,10 @@ const listConversationsSchema = z.object({
   priority: z.string().optional(),
   search: z.string().optional(), // 全文搜索：客户手机号、姓名、消息内容
   tags: z.string().optional(), // 逗号分隔的标签
+  phone: z.string().optional(), // 客户手机号
+  sku: z.string().optional(), // 客户标签中的 SKU
+  intent: z.string().optional(), // 客户标签中的意向等级
+  time: z.string().optional(), // 客户标签中的时间区间
   startDate: z.string().optional(), // 时间区间开始
   endDate: z.string().optional(), // 时间区间结束
   sortBy: z.enum(['lastMessageAt', 'createdAt', 'priority']).optional().default('lastMessageAt'),
@@ -38,6 +43,70 @@ const updatePrioritySchema = z.object({
   priority: z.number().min(0).max(5),
 });
 
+const searchConversationsSchema = z.object({
+  q: z.string().optional(),
+  phone: z.string().optional(),
+  sku: z.string().optional(),
+  intent: z.string().optional(),
+  time: z.string().optional(),
+  tags: z.string().optional(),
+  startDate: z.string().optional(),
+  endDate: z.string().optional(),
+  status: z.enum(['unread', 'read', 'processing', 'resolved', 'all']).optional(),
+  page: z.string().optional().default('1'),
+  limit: z.string().optional().default('20'),
+});
+
+// Resolve tag ids from a prefix filter (e.g. sku:DEMO, intent:hot_lead)
+async function resolvePrefixTagIds(prefix: string, value: string): Promise<string[]> {
+  const normalized = value.trim().toLowerCase();
+  if (!normalized) return [];
+
+  const tags = await prisma.tag.findMany({
+    where: {
+      AND: [
+        { id: { startsWith: `${prefix}:`, mode: 'insensitive' } },
+        { id: { contains: normalized, mode: 'insensitive' } },
+      ],
+    },
+    select: { id: true },
+  });
+
+  return tags.map((t) => t.id);
+}
+
+// Build customer tag filter conditions
+async function buildTagFilterConditions(
+  tags?: string,
+  sku?: string,
+  intent?: string,
+  time?: string
+): Promise<any[]> {
+  const conditions: any[] = [];
+
+  if (tags) {
+    const tagList = tags.split(',').map((t) => t.trim()).filter(Boolean);
+    if (tagList.length) conditions.push({ tags: { hasSome: tagList } });
+  }
+
+  for (const [prefix, value] of [
+    ['sku', sku],
+    ['intent', intent],
+    ['time', time],
+  ] as const) {
+    if (!value) continue;
+    const ids = await resolvePrefixTagIds(prefix, value);
+    if (ids.length === 0) {
+      // no matching tags -> force empty result
+      conditions.push({ id: '00000000-0000-0000-0000-000000000000' });
+    } else {
+      conditions.push({ tags: { hasSome: ids } });
+    }
+  }
+
+  return conditions;
+}
+
 // List conversations with filters
 export const listConversations = async (
   req: AuthRequest,
@@ -53,6 +122,10 @@ export const listConversations = async (
       priority,
       search,
       tags,
+      phone,
+      sku,
+      intent,
+      time,
       startDate,
       endDate,
       sortBy,
@@ -61,121 +134,130 @@ export const listConversations = async (
 
     const pageNum = parseInt(page);
     const limitNum = parseInt(limit);
-    const skip = (pageNum - 1) * limitNum;
+    const cacheParams = { status, assignedTo, priority, search, tags, phone, sku, intent, time, startDate, endDate, sortBy, sortOrder, page, limit };
+    const key = cacheKey('conversations:list', cacheParams);
 
-    // Build where clause
-    const where: any = {};
+    const result = await cached(key, 3, async () => {
+      const skip = (pageNum - 1) * limitNum;
 
-    if (status && status !== 'all') {
-      where.status = status;
-    }
+      const baseWhere: any = {};
 
-    if (assignedTo) {
-      where.assignedTo = assignedTo;
-    }
-
-    if (priority) {
-      where.priority = parseInt(priority);
-    }
-
-    // 全文搜索：客户信息或消息内容
-    if (search) {
-      where.OR = [
-        {
-          customer: {
-            OR: [
-              { phoneNumber: { contains: search } },
-              { name: { contains: search } },
-              { email: { contains: search } },
-            ],
-          },
-        },
-      ];
-    }
-
-    // 标签筛选
-    if (tags) {
-      const tagList = tags.split(',').map(t => t.trim());
-      where.customer = {
-        ...where.customer,
-        tags: { hasSome: tagList },
-      };
-    }
-
-    // 时间区间筛选
-    if (startDate || endDate) {
-      where.lastMessageAt = {};
-      if (startDate) {
-        where.lastMessageAt.gte = new Date(startDate);
+      if (status && status !== 'all') {
+        baseWhere.status = status;
       }
-      if (endDate) {
-        where.lastMessageAt.lte = new Date(endDate);
+
+      if (assignedTo) {
+        baseWhere.assignedTo = assignedTo;
       }
-    }
 
-    // Build order by
-    const orderBy: any = {};
-    orderBy[sortBy] = sortOrder;
+      if (priority) {
+        baseWhere.priority = parseInt(priority);
+      }
 
-    let [conversations, total] = await Promise.all([
-      prisma.conversation.findMany({
-        where,
-        skip,
-        take: limitNum,
-        orderBy,
-        include: {
-          customer: {
-            select: {
-              id: true,
-              phoneNumber: true,
-              name: true,
-              tags: true,
-            },
-          },
-          assignee: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-              avatar: true,
-            },
-          },
-        },
-      }),
-      prisma.conversation.count({ where }),
-    ]);
+      // 时间区间筛选
+      if (startDate || endDate) {
+        baseWhere.lastMessageAt = {};
+        if (startDate) baseWhere.lastMessageAt.gte = new Date(startDate);
+        if (endDate) baseWhere.lastMessageAt.lte = new Date(endDate);
+      }
 
-    // 在应用层过滤消息内容（Prisma不支持JSON字段全文搜索）
-    if (search) {
-      conversations = conversations.filter((conv) => {
-        const messages = conv.messages as any[];
-        return messages.some((msg) =>
-          msg.content?.toLowerCase().includes(search.toLowerCase()) ||
-          msg.contentZh?.toLowerCase().includes(search.toLowerCase())
+      const topAnd: any[] = [baseWhere];
+
+      // 客户手机号 / 客户信息 / 消息内容搜索
+      const customerOr: any[] = [];
+      if (search) {
+        customerOr.push(
+          { phoneNumber: { contains: search, mode: 'insensitive' } },
+          { name: { contains: search, mode: 'insensitive' } },
+          { email: { contains: search, mode: 'insensitive' } }
         );
-      });
-      // 重新计算总数
-      total = conversations.length;
-    }
+      }
+      if (phone) {
+        customerOr.push({ phoneNumber: { contains: phone, mode: 'insensitive' } });
+      }
 
-    // 统计各状态数量
-    const stats = await prisma.conversation.groupBy({
-      by: ['status'],
-      _count: true,
+      const tagConditions = await buildTagFilterConditions(tags, sku, intent, time);
+
+      if (tagConditions.length) {
+        topAnd.push({ customer: { AND: tagConditions } });
+      }
+
+      // 消息内容搜索使用 raw SQL 预过滤 conversation ids，再与客户信息做 OR
+      let messageConversationIds: string[] | undefined;
+      if (search) {
+        const searchLower = search.toLowerCase();
+        const rows = await prisma.$queryRaw<{ id: string }[]>`
+          SELECT DISTINCT id
+          FROM "conversations"
+          WHERE messages::text ILIKE ${`%${searchLower}%`}
+        `;
+        messageConversationIds = rows.map((r: any) => r.id);
+      }
+
+      if (customerOr.length || messageConversationIds?.length) {
+        const orConditions: any[] = [];
+        if (customerOr.length) orConditions.push({ customer: { OR: customerOr } });
+        if (messageConversationIds?.length) orConditions.push({ id: { in: messageConversationIds } });
+        topAnd.push({ OR: orConditions });
+      } else if (search && !messageConversationIds?.length) {
+        // search text provided but neither customer nor messages matched
+        topAnd.push({ id: '00000000-0000-0000-0000-000000000000' });
+      }
+
+      const where = topAnd.length > 1 ? { AND: topAnd } : baseWhere;
+
+      const orderBy: any = {};
+      orderBy[sortBy] = sortOrder;
+
+      const [conversations, total, stats] = await Promise.all([
+        prisma.conversation.findMany({
+          where,
+          skip,
+          take: limitNum,
+          orderBy,
+          include: {
+            customer: {
+              select: {
+                id: true,
+                phoneNumber: true,
+                name: true,
+                tags: true,
+              },
+            },
+            assignee: {
+              select: {
+                id: true,
+                name: true,
+                email: true,
+                avatar: true,
+              },
+            },
+          },
+        }),
+        prisma.conversation.count({ where }),
+        prisma.conversation.groupBy({
+          by: ['status'],
+          _count: true,
+        }),
+      ]);
+
+      return { conversations, total, stats };
     });
+
+    const { conversations, total, stats } = result;
 
     // 计算24小时窗口状态
     const now = new Date();
-    const conversationsWithWindow = conversations.map(conv => {
+    const conversationsWithWindow = conversations.map((conv) => {
       const lastCustomerMsg = conv.lastCustomerMessageAt;
       const is24HourWindowOpen = lastCustomerMsg
-        ? (now.getTime() - new Date(lastCustomerMsg).getTime()) < 24 * 60 * 60 * 1000
+        ? now.getTime() - new Date(lastCustomerMsg).getTime() < 24 * 60 * 60 * 1000
         : false;
 
       return {
         ...conv,
-        is24HourWindowOpen, // Meta 24小时窗口是否开放
-        canSendFreeMessage: is24HourWindowOpen, // 是否可以发送自由消息（非模板）
+        is24HourWindowOpen,
+        canSendFreeMessage: is24HourWindowOpen,
       };
     });
 
@@ -475,6 +557,132 @@ export const switchToAI = async (
       status: 'success',
       data: { conversation },
       message: t('common:switched_to_ai'),
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+// Global search across conversations and messages
+export const searchConversations = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const {
+      q,
+      phone,
+      sku,
+      intent,
+      time,
+      tags,
+      startDate,
+      endDate,
+      status,
+      page,
+      limit,
+    } = searchConversationsSchema.parse(req.query);
+
+    const pageNum = parseInt(page);
+    const limitNum = parseInt(limit);
+    const cacheParams = { q, phone, sku, intent, time, tags, startDate, endDate, status, page, limit };
+    const key = cacheKey('conversations:search', cacheParams);
+
+    const result = await cached(key, 3, async () => {
+      const skip = (pageNum - 1) * limitNum;
+
+      const baseWhere: any = {};
+      if (status && status !== 'all') baseWhere.status = status;
+
+      if (startDate || endDate) {
+        baseWhere.lastMessageAt = {};
+        if (startDate) baseWhere.lastMessageAt.gte = new Date(startDate);
+        if (endDate) baseWhere.lastMessageAt.lte = new Date(endDate);
+      }
+
+      const topAnd: any[] = [baseWhere];
+
+      const customerOr: any[] = [];
+      if (q) {
+        customerOr.push(
+          { phoneNumber: { contains: q, mode: 'insensitive' } },
+          { name: { contains: q, mode: 'insensitive' } },
+          { email: { contains: q, mode: 'insensitive' } }
+        );
+      }
+      if (phone) {
+        customerOr.push({ phoneNumber: { contains: phone, mode: 'insensitive' } });
+      }
+
+      const tagConditions = await buildTagFilterConditions(tags, sku, intent, time);
+      if (tagConditions.length) {
+        topAnd.push({ customer: { AND: tagConditions } });
+      }
+
+      let messageIds: string[] | undefined;
+      if (q) {
+        const searchLower = q.toLowerCase();
+        const rows = await prisma.$queryRaw<{ id: string }[]>`
+          SELECT DISTINCT id
+          FROM "conversations"
+          WHERE messages::text ILIKE ${`%${searchLower}%`}
+        `;
+        messageIds = rows.map((r: any) => r.id);
+      }
+
+      if (customerOr.length || messageIds?.length) {
+        const orConditions: any[] = [];
+        if (customerOr.length) orConditions.push({ customer: { OR: customerOr } });
+        if (messageIds?.length) orConditions.push({ id: { in: messageIds } });
+        topAnd.push({ OR: orConditions });
+      } else if (q && !messageIds?.length) {
+        topAnd.push({ id: '00000000-0000-0000-0000-000000000000' });
+      }
+
+      const where = topAnd.length > 1 ? { AND: topAnd } : baseWhere;
+
+      const [conversations, total] = await Promise.all([
+        prisma.conversation.findMany({
+          where,
+          skip,
+          take: limitNum,
+          orderBy: { lastMessageAt: 'desc' },
+          include: {
+            customer: {
+              select: { id: true, phoneNumber: true, name: true, tags: true },
+            },
+            assignee: {
+              select: { id: true, name: true, email: true, avatar: true },
+            },
+          },
+        }),
+        prisma.conversation.count({ where }),
+      ]);
+
+      return { conversations, total };
+    });
+
+    const now = new Date();
+    const conversationsWithWindow = result.conversations.map((conv: any) => {
+      const lastCustomerMsg = conv.lastCustomerMessageAt;
+      const is24HourWindowOpen = lastCustomerMsg
+        ? now.getTime() - new Date(lastCustomerMsg).getTime() < 24 * 60 * 60 * 1000
+        : false;
+      return { ...conv, is24HourWindowOpen, canSendFreeMessage: is24HourWindowOpen };
+    });
+
+    res.json({
+      status: 'success',
+      data: {
+        conversations: conversationsWithWindow,
+        pagination: {
+          page: parseInt(page),
+          limit: parseInt(limit),
+          total: result.total,
+          totalPages: Math.ceil(result.total / parseInt(limit)),
+        },
+      },
     });
   } catch (error) {
     return next(error);

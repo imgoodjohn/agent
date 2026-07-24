@@ -162,3 +162,39 @@ export const listConversations = async (
     return next(error);
   }
 };
+
+// Search messages within a specific conversation
+export const searchMessages = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { id } = req.params;
+    const { q } = z.object({ q: z.string().min(1) }).parse(req.query);
+
+    const conversation = await prisma.conversation.findUnique({
+      where: { id },
+      select: { messages: true },
+    });
+
+    if (!conversation) {
+      throw new AppError(404, t('errors.conversation_not_found'));
+    }
+
+    const lowerQ = q.toLowerCase();
+    const messages = (conversation.messages as any[] || []).filter(
+      (msg) =>
+        msg.content?.toLowerCase().includes(lowerQ) ||
+        msg.contentZh?.toLowerCase().includes(lowerQ) ||
+        msg.from?.toLowerCase().includes(lowerQ)
+    );
+
+    res.json({
+      status: 'success',
+      data: { messages, total: messages.length },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};

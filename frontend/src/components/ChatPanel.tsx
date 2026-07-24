@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { Card, Input, Button, Space, Tag, Avatar, message, Modal, Popover } from 'antd'
-import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined, GlobalOutlined } from '@ant-design/icons'
+import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined, GlobalOutlined, SearchOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import dayjs from 'dayjs'
 
@@ -34,6 +34,7 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
   const [inputValue, setInputValue] = useState('')
   const [sending, setSending] = useState(false)
   const [switchingToAI, setSwitchingToAI] = useState(false)
+  const [messageSearch, setMessageSearch] = useState('')
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -41,6 +42,15 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
   }, [conversation.messages])
 
   const canSendFreeMessage = conversation.canSendFreeMessage !== false
+
+  const filteredMessages = messageSearch.trim()
+    ? conversation.messages.filter(
+        (msg) =>
+          msg.content?.toLowerCase().includes(messageSearch.toLowerCase()) ||
+          msg.contentZh?.toLowerCase().includes(messageSearch.toLowerCase()) ||
+          msg.from?.toLowerCase().includes(messageSearch.toLowerCase())
+      )
+    : conversation.messages
 
   const handleSend = async () => {
     if (!canSendFreeMessage) {
@@ -222,7 +232,15 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
       }
     >
       <div style={{ flex: 1, overflowY: 'auto', padding: 16 }}>
-        {conversation.messages.map(renderMessage)}
+        <Input
+          placeholder="搜索当前会话聊天记录"
+          prefix={<SearchOutlined />}
+          value={messageSearch}
+          onChange={(e) => setMessageSearch(e.target.value)}
+          style={{ marginBottom: 12 }}
+          allowClear
+        />
+        {filteredMessages.map(renderMessage)}
         <div ref={messagesEndRef} />
       </div>
 

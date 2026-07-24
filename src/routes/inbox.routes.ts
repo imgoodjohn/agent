@@ -11,6 +11,9 @@ router.use(authenticate);
 // GET /api/inbox/conversations - List conversations with filters
 router.get('/conversations', inboxController.listConversations);
 
+// GET /api/inbox/search - Global search across conversations and messages
+router.get('/search', inboxController.searchConversations);
+
 // GET /api/inbox/stats - Get conversation statistics
 router.get('/stats', inboxController.getConversationStats);
 
