@@ -28,9 +28,15 @@ class WhatsAppQueue {
   private queue: WhatsAppJob[] = [];
   private processing = false;
   private maxRetries = 3;
-  private concurrency = parseInt(process.env.WHATSAPP_QUEUE_CONCURRENCY || '10', 10);
-  private mergeWindowMs = parseInt(process.env.WHATSAPP_MESSAGE_MERGE_WINDOW_MS || '5000', 10);
   private currentProcessing = 0;
+
+  private get concurrency(): number {
+    return parseInt(process.env.WHATSAPP_QUEUE_CONCURRENCY || '10', 10);
+  }
+
+  private get mergeWindowMs(): number {
+    return parseInt(process.env.WHATSAPP_MESSAGE_MERGE_WINDOW_MS || '5000', 10);
+  }
   private sender = new WhatsAppSenderService();
   private chat = new ChatService();
   private media = new WhatsAppMediaService();

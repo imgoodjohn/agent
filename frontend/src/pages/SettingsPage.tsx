@@ -5,6 +5,7 @@ import api from '../utils/api'
 import MetaAdsSettings from '../components/MetaAdsSettings'
 import WorkflowSettings from '../components/WorkflowSettings'
 import CronLogs from '../components/CronLogs'
+import SystemConfigSettings from '../components/SystemConfigSettings'
 
 export default function SettingsPage() {
   const [aiForm] = Form.useForm()
@@ -151,6 +152,11 @@ export default function SettingsPage() {
             key: 'logs',
             label: '任务日志',
             children: <CronLogs />,
+          },
+          {
+            key: 'system',
+            label: '系统环境变量',
+            children: <SystemConfigSettings />,
           },
           {
             key: 'integration',

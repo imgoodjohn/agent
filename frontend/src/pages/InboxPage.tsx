@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Layout, List, Input, Button, Tag, Space, Avatar, Empty, Spin, message } from 'antd'
+import { Layout, List, Input, Button, Tag, Space, Avatar, Empty, Spin, message, Select } from 'antd'
 import { SearchOutlined, UserOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import { useWebSocketStore } from '../store/websocketStore'
@@ -13,8 +13,9 @@ interface Conversation {
   id: string
   status: 'unread' | 'read' | 'processing' | 'resolved' | 'closed'
   priority: number
-  lastMessageAt: string
+  lastMessageAt: string | null
   lastCustomerMessageAt?: string
+  createdAt?: string
   internalNotes?: string
   messages: any[]
   customer: {
@@ -37,6 +38,8 @@ export default function InboxPage() {
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null)
   const [loading, setLoading] = useState(false)
   const [filter, setFilter] = useState<string>('all')
+  const [searchText, setSearchText] = useState('')
+  const [tagFilter, setTagFilter] = useState<string[]>([])
   const { socket } = useWebSocketStore()
 
   // 加载会话列表
@@ -44,7 +47,11 @@ export default function InboxPage() {
     setLoading(true)
     try {
       const response = await api.get('/inbox/conversations', {
-        params: { status: filter === 'all' ? undefined : filter },
+        params: {
+          status: filter === 'all' ? undefined : filter,
+          search: searchText || undefined,
+          tags: tagFilter.length ? tagFilter.join(',') : undefined,
+        },
       })
       setConversations(response.data.conversations)
     } catch (error) {
@@ -56,7 +63,11 @@ export default function InboxPage() {
 
   useEffect(() => {
     loadConversations()
-  }, [filter])
+  }, [filter, tagFilter])
+
+  const handleSearch = () => {
+    loadConversations()
+  }
 
   // WebSocket 监听
   useEffect(() => {
@@ -132,12 +143,25 @@ export default function InboxPage() {
   return (
     <Layout style={{ height: '100%', background: '#fff' }}>
       {/* 左侧：会话列表 */}
-      <Sider width={320} theme="light" style={{ borderRight: '1px solid #f0f0f0' }}>
+      <Sider width={360} theme="light" style={{ borderRight: '1px solid #f0f0f0' }}>
         <div style={{ padding: 16 }}>
-          <Input
-            placeholder="搜索会话"
-            prefix={<SearchOutlined />}
-            style={{ marginBottom: 16 }}
+          <Space.Compact style={{ marginBottom: 12, width: '100%' }}>
+            <Input
+              placeholder="搜索会话（客户/消息）"
+              prefix={<SearchOutlined />}
+              value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              onPressEnter={handleSearch}
+            />
+            <Button type="primary" onClick={handleSearch}>搜索</Button>
+          </Space.Compact>
+          <Select
+            mode="tags"
+            placeholder="按客户标签筛选"
+            value={tagFilter}
+            onChange={setTagFilter}
+            style={{ width: '100%', marginBottom: 12 }}
+            allowClear
           />
           <Space style={{ marginBottom: 16 }}>
             <Button
@@ -200,13 +224,13 @@ export default function InboxPage() {
                   }
                   description={
                     <div>
-                      <div>{conv.messages[conv.messages.length - 1]?.content.substring(0, 30)}...</div>
+                      <div>{conv.messages[conv.messages.length - 1]?.content?.slice(0, 30) || '暂无消息'}</div>
                       {conv.customer.tags && conv.customer.tags.length > 0 && (
                         <div style={{ marginTop: 4 }}>
                           <CustomerTags tags={conv.customer.tags} size="small" />
                         </div>
                       )}
-                      <small>{new Date(conv.lastMessageAt).toLocaleString()}</small>
+                      <small>{new Date(conv.lastMessageAt ?? conv.createdAt ?? Date.now()).toLocaleString()}</small>
                     </div>
                   }
                 />
@@ -227,8 +251,8 @@ export default function InboxPage() {
 
       {/* 右侧：客户信息 */}
       {selectedConversation && (
-        <Sider width={300} theme="light" style={{ borderLeft: '1px solid #f0f0f0' }}>
-          <CustomerInfo conversation={selectedConversation} />
+        <Sider width={340} theme="light" style={{ borderLeft: '1px solid #f0f0f0' }}>
+          <CustomerInfo customerId={selectedConversation.customer.id} />
         </Sider>
       )}
     </Layout>

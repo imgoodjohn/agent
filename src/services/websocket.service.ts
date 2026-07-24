@@ -2,6 +2,7 @@ import { Server as SocketIOServer } from 'socket.io';
 import { Server as HTTPServer } from 'http';
 import jwt from 'jsonwebtoken';
 import { logger } from '../utils/logger';
+import { getEnv } from '../config/system';
 
 export class WebSocketService {
   private io: SocketIOServer;
@@ -10,7 +11,7 @@ export class WebSocketService {
   constructor(server: HTTPServer) {
     this.io = new SocketIOServer(server, {
       cors: {
-        origin: process.env.FRONTEND_URL || 'http://localhost:3001',
+        origin: getEnv('FRONTEND_URL') || 'http://localhost:3001',
         credentials: true,
       },
     });
@@ -184,9 +185,6 @@ export const initializeWebSocket = (server: HTTPServer): WebSocketService => {
   return webSocketService;
 };
 
-export const getWebSocketService = (): WebSocketService => {
-  if (!webSocketService) {
-    throw new Error('WebSocket service not initialized');
-  }
-  return webSocketService;
+export const getWebSocketService = (): WebSocketService | null => {
+  return webSocketService || null;
 };

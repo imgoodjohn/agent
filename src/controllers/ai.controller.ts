@@ -89,6 +89,7 @@ class AIController {
               push: [newMessage, replyMessage],
             },
             lastMessageAt: new Date(),
+            lastCustomerMessageAt: new Date(),
           },
         });
       } else {
@@ -99,6 +100,7 @@ class AIController {
             messages: [newMessage, replyMessage],
             status: result.requiresHuman ? 'processing' : 'read',
             lastMessageAt: new Date(),
+            lastCustomerMessageAt: new Date(),
           },
         });
       }
@@ -251,6 +253,7 @@ class AIController {
               push: [voiceMessage, replyMessage],
             },
             lastMessageAt: new Date(),
+            lastCustomerMessageAt: new Date(),
           },
         });
       } else {
@@ -260,6 +263,7 @@ class AIController {
             messages: [voiceMessage, replyMessage],
             status: result.requiresHuman ? 'processing' : 'read',
             lastMessageAt: new Date(),
+            lastCustomerMessageAt: new Date(),
           },
         });
       }
@@ -355,6 +359,7 @@ class AIController {
               push: [voiceMessage, replyMessage],
             },
             lastMessageAt: new Date(),
+            lastCustomerMessageAt: new Date(),
           },
         });
       } else {
@@ -364,6 +369,7 @@ class AIController {
             messages: [voiceMessage, replyMessage],
             status: result.requiresHuman ? 'processing' : 'read',
             lastMessageAt: new Date(),
+            lastCustomerMessageAt: new Date(),
           },
         });
       }

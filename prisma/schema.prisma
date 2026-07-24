@@ -16,6 +16,7 @@ model Customer {
   phoneNumber  String         @unique @map("phone_number") @db.VarChar(50)
   name         String?        @db.VarChar(100)
   email        String?        @db.VarChar(255)
+  notes        String?        @db.Text // 人工客服备注
   tags         String[]       @default([])
   createdAt    DateTime       @default(now()) @map("created_at")
   updatedAt    DateTime       @updatedAt @map("updated_at")
@@ -25,9 +26,27 @@ model Customer {
   orders           Order[]
   scheduledMessages ScheduledMessage[]
   followUpLogs     FollowUpLog[]
+  memories         CustomerMemory[]
 
   @@index([tags])
   @@map("customers")
+}
+
+// Customer memory used by agent (AI memory, separate from human notes)
+model CustomerMemory {
+  id        String   @id @default(uuid())
+  customerId String  @map("customer_id")
+  content   String   @db.Text
+  source    String?  @db.VarChar(50) // agent, manual
+  tags      String[] @default([])
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+  @@index([tags])
+  @@map("customer_memories")
 }
 
 // Conversation table

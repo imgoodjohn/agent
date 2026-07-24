@@ -26,6 +26,7 @@ interface Conversation {
   messages: Message[]
   internalNotes?: string
   is24HourWindowOpen?: boolean
+  canSendFreeMessage?: boolean
   status?: string
   assignedTo?: string
 }
@@ -46,7 +47,13 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
     setNotes(conversation.internalNotes || '')
   }, [conversation.id, conversation.internalNotes])
 
+  const canSendFreeMessage = conversation.canSendFreeMessage !== false
+
   const handleSend = async () => {
+    if (!canSendFreeMessage) {
+      message.warning('24小时窗口已关闭，无法发送自由消息')
+      return
+    }
     if (!inputValue.trim()) return
 
     setSending(true)
@@ -215,7 +222,7 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
     <Card
       title={`与 ${conversation.customer.name || conversation.customer.phoneNumber} 的对话`}
       style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
-      bodyStyle={{ flex: 1, overflowY: 'auto', padding: 16 }}
+      styles={{ body: { flex: 1, overflowY: 'auto', padding: 16 } }}
       extra={
         <Space>
           {conversation.assignedTo && (
@@ -277,10 +284,10 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             onPressEnter={handleSend}
-            placeholder="输入消息..."
-            disabled={sending}
+            placeholder={canSendFreeMessage ? '输入消息...' : '24小时窗口已关闭，无法发送'}
+            disabled={sending || !canSendFreeMessage}
           />
-          <Button type="primary" icon={<SendOutlined />} onClick={handleSend} loading={sending}>
+          <Button type="primary" icon={<SendOutlined />} onClick={handleSend} loading={sending} disabled={!canSendFreeMessage}>
             发送
           </Button>
         </Space.Compact>

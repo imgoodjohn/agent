@@ -1,8 +1,11 @@
 import axios from 'axios';
 import prisma from '../config/database';
 import { logger } from '../utils/logger';
+import { getEnv } from '../config/system';
 
-const GRAPH_API = process.env.META_GRAPH_API_URL || 'https://graph.facebook.com/v18.0';
+function getGraphApiUrl(): string {
+  return getEnv('META_GRAPH_API_URL') || 'https://graph.facebook.com/v18.0';
+}
 
 export class WhatsAppSenderService {
   async sendTemplate(phone: string, templateName: string, languageCode = 'zh_CN', templateParams?: any[]) {
@@ -48,7 +51,7 @@ export class WhatsAppSenderService {
     }
 
     const response = await axios.post(
-      `${GRAPH_API}/${config.whatsappPhoneNumberId}/messages`,
+      `${getGraphApiUrl()}/${config.whatsappPhoneNumberId}/messages`,
       {
         messaging_product: 'whatsapp',
         recipient_type: 'individual',

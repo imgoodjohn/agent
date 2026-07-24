@@ -3,10 +3,19 @@ import { logger } from '../utils/logger';
 import { WhatsAppSenderService } from './whatsappSender.service';
 import { messageVariableService } from './messageVariable.service';
 
+export function isWorkflowEnabled(): boolean {
+  return process.env.WORKFLOW_ENABLED !== 'false';
+}
+
 export class WorkflowService {
   private sender = new WhatsAppSenderService();
 
   async trigger(triggerName: string, context: { customerId: string; orderId?: string; status?: string }) {
+    if (!isWorkflowEnabled()) {
+      logger.debug('Workflow triggers are disabled');
+      return;
+    }
+
     const rules = await prisma.workflowRule.findMany({
       where: { trigger: triggerName, isActive: true },
     });
@@ -50,6 +59,11 @@ export class WorkflowService {
   }
 
   async runScheduledMessages(): Promise<number> {
+    if (!isWorkflowEnabled()) {
+      logger.debug('Workflow scheduled messages are disabled');
+      return 0;
+    }
+
     const pending = await prisma.scheduledMessage.findMany({
       where: { sent: false, scheduledAt: { lte: new Date() } },
       include: { customer: { select: { phoneNumber: true } } },

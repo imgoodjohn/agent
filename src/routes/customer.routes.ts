@@ -89,6 +89,17 @@ router.get(
         orders: {
           orderBy: { createdAt: 'desc' },
           take: 10,
+          include: {
+            items: {
+              include: {
+                product: { select: { name: true } },
+              },
+            },
+          },
+        },
+        memories: {
+          orderBy: { createdAt: 'desc' },
+          take: 20,
         },
       },
     });
@@ -105,7 +116,7 @@ router.get(
 router.post(
   '/',
   asyncHandler(async (req, res) => {
-    const { phoneNumber, name, email, tags } = req.body;
+    const { phoneNumber, name, email, tags, notes } = req.body;
 
     if (!phoneNumber) {
       return res.status(400).json({ status: 'error', message: 'Phone number is required' });
@@ -116,6 +127,7 @@ router.post(
         phoneNumber,
         name,
         email,
+        notes,
         tags: tags || [],
       },
     });
@@ -158,18 +170,114 @@ router.put(
   '/:id',
   asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const { name, email, tags } = req.body;
+    const { name, email, notes, tags } = req.body;
 
     const customer = await prisma.customer.update({
       where: { id },
       data: {
         name,
         email,
+        notes,
         tags: tags || [],
       },
     });
 
     return res.json({ status: 'success', data: { customer } });
+  })
+);
+
+// 更新客户备注
+router.patch(
+  '/:id/notes',
+  asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const { notes } = req.body;
+
+    const customer = await prisma.customer.update({
+      where: { id },
+      data: { notes },
+    });
+
+    return res.json({ status: 'success', data: { customer } });
+  })
+);
+
+// 获取客户记忆
+router.get(
+  '/:id/memories',
+  asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const { search } = req.query;
+
+    const where: any = { customerId: id };
+    if (search) {
+      where.content = { contains: search as string };
+    }
+
+    const memories = await prisma.customerMemory.findMany({
+      where,
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return res.json({ status: 'success', data: { memories } });
+  })
+);
+
+// 创建客户记忆
+router.post(
+  '/:id/memories',
+  asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const { content, source = 'manual', tags = [] } = req.body;
+
+    if (!content) {
+      return res.status(400).json({ status: 'error', message: 'Content is required' });
+    }
+
+    const memory = await prisma.customerMemory.create({
+      data: {
+        customerId: id,
+        content,
+        source,
+        tags,
+      },
+    });
+
+    return res.status(201).json({ status: 'success', data: { memory } });
+  })
+);
+
+// 更新客户记忆
+router.put(
+  '/:id/memories/:memoryId',
+  asyncHandler(async (req, res) => {
+    const { memoryId } = req.params;
+    const { content, source, tags } = req.body;
+
+    const memory = await prisma.customerMemory.update({
+      where: { id: memoryId },
+      data: {
+        content,
+        source,
+        tags: tags ?? undefined,
+      },
+    });
+
+    return res.json({ status: 'success', data: { memory } });
+  })
+);
+
+// 删除客户记忆
+router.delete(
+  '/:id/memories/:memoryId',
+  asyncHandler(async (req, res) => {
+    const { memoryId } = req.params;
+
+    await prisma.customerMemory.delete({
+      where: { id: memoryId },
+    });
+
+    return res.json({ status: 'success', message: 'Memory deleted successfully' });
   })
 );
 

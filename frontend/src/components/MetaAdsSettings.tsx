@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Card, Table, Button, Form, Input, Switch, Space, message, Modal, InputNumber, Select } from 'antd'
+import { Card, Table, Button, Form, Input, Space, message, InputNumber, Select } from 'antd'
 import api from '../utils/api'
 
 interface AdAccount {

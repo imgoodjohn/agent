@@ -1,5 +1,5 @@
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
-import { Layout, Menu, Avatar, Dropdown, Badge } from 'antd'
+import { Layout, Menu, Avatar, Dropdown, Badge, message } from 'antd'
 import {
   MessageOutlined,
   UserOutlined,
@@ -19,9 +19,15 @@ const { Header, Sider, Content } = Layout
 export default function DashboardLayout() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { user, logout } = useAuthStore()
-  const { socket, connected } = useWebSocketStore()
+  const { user, logout, token } = useAuthStore()
+  const { socket, connected, connect } = useWebSocketStore()
   const [pendingCount, setPendingCount] = useState(0)
+
+  useEffect(() => {
+    if (token && !socket && !connected) {
+      connect(token)
+    }
+  }, [token, socket, connected, connect])
 
   useEffect(() => {
     if (!socket) return
@@ -29,6 +35,14 @@ export default function DashboardLayout() {
     // 监听待接管通知
     socket.on('conversation:needsHuman', () => {
       setPendingCount((prev) => prev + 1)
+      message.warning('有会话需要人工接管')
+    })
+
+    // 监听新消息
+    socket.on('message:new', (data: any) => {
+      if (data?.message?.from === 'customer') {
+        message.info(`收到新消息：${data.message.content?.slice(0, 30) || ''}`)
+      }
     })
 
     // 监听会话被接管
@@ -40,6 +54,7 @@ export default function DashboardLayout() {
 
     return () => {
       socket.off('conversation:needsHuman')
+      socket.off('message:new')
       socket.off('conversation:updated')
     }
   }, [socket])
