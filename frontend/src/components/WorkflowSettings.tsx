@@ -67,6 +67,9 @@ const actionOptions = [
   { value: 'remove_tag', label: '移除标签' },
   { value: 'set_customer_field', label: '设置客户字段' },
   { value: 'request_takeover', label: '请求人工接管' },
+  { value: 'assign_to_user', label: '指定分配客服' },
+  { value: 'set_priority', label: '设置优先级' },
+  { value: 'close_conversation', label: '结束会话' },
   { value: 'update_status', label: '更新会话状态' },
   { value: 'notify_webhook', label: 'Webhook 通知' },
   { value: 'wait', label: '等待' },
@@ -90,8 +93,10 @@ const actionColor: Record<string, string> = {
   remove_tag: 'red',
   set_customer_field: 'magenta',
   request_takeover: 'purple',
-  assign_to_user: 'purple',
-  update_status: 'orange',
+  assign_to_user: 'geekblue',
+  set_priority: 'orange',
+  close_conversation: 'volcano',
+  update_status: 'gold',
   notify_webhook: 'blue',
   wait: 'gold',
   parallel: 'geekblue',
@@ -103,7 +108,9 @@ const actionLabelMap: Record<string, string> = {
   remove_tag: '移除标签',
   set_customer_field: '设置客户字段',
   request_takeover: '请求人工接管',
-  assign_to_user: '请求人工接管',
+  assign_to_user: '指定分配客服',
+  set_priority: '设置优先级',
+  close_conversation: '结束会话',
   update_status: '更新会话状态',
   notify_webhook: 'Webhook 通知',
   wait: '等待',
@@ -159,6 +166,7 @@ export default function WorkflowSettings() {
   const [workflowEnabled, setWorkflowEnabled] = useState(true)
   const [workflowLoading, setWorkflowLoading] = useState(false)
   const [customers, setCustomers] = useState<Customer[]>([])
+  const [users, setUsers] = useState<{ id: string; email: string; name?: string }[]>([])
   const [testRule, setTestRule] = useState<WorkflowRule | null>(null)
   const [testCustomerId, setTestCustomerId] = useState<string | undefined>(undefined)
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
@@ -167,14 +175,16 @@ export default function WorkflowSettings() {
   const load = async () => {
     setLoading(true)
     try {
-      const [rulesRes, envRes, customersRes] = await Promise.all([
+      const [rulesRes, envRes, customersRes, usersRes] = await Promise.all([
         api.get('/workflows/rules'),
         api.get('/settings/system-config'),
         api.get('/customers?limit=500'),
+        api.get('/users'),
       ])
       setRules(rulesRes.data.rules)
       setWorkflowEnabled(envRes.data.env.WORKFLOW_ENABLED !== 'false')
       setCustomers(customersRes.data.customers || [])
+      setUsers(usersRes.data.users || [])
     } catch (error) {
       message.error('加载失败')
     } finally {
@@ -488,7 +498,7 @@ export default function WorkflowSettings() {
                     <Form.Item noStyle shouldUpdate={(prev: any, cur: any) => prev?.actions?.[name]?.type !== cur?.actions?.[name]?.type}>
                       {({ getFieldValue }) => {
                         const type = getFieldValue(['actions', name, 'type'])
-                        return <ActionPayloadForm actionName={name} type={type} />
+                        return <ActionPayloadForm actionName={name} type={type} users={users} />
                       }}
                     </Form.Item>
                   </Card>
@@ -525,7 +535,7 @@ export default function WorkflowSettings() {
   )
 }
 
-function ActionPayloadForm({ actionName, type }: { actionName: number; type: string }) {
+function ActionPayloadForm({ actionName, type, users }: { actionName: number; type: string; users: { id: string; email: string; name?: string }[] }) {
 
   if (type === 'send_message') {
     return (
@@ -591,12 +601,37 @@ function ActionPayloadForm({ actionName, type }: { actionName: number; type: str
     )
   }
 
-  if (type === 'request_takeover' || type === 'assign_to_user') {
+  if (type === 'request_takeover') {
     return (
       <Form.Item name={[actionName, 'payload', 'reason']} label="接管原因（可选）" initialValue="workflow_request">
         <Input placeholder="例如：vip_customer, high_value_order" />
       </Form.Item>
     )
+  }
+
+  if (type === 'assign_to_user') {
+    return (
+      <>
+        <Form.Item name={[actionName, 'payload', 'userId']} label="目标客服" rules={[{ required: true }]}>
+          <Select options={users.map((u) => ({ value: u.id, label: u.name || u.email }))} placeholder="选择客服" />
+        </Form.Item>
+        <Form.Item name={[actionName, 'payload', 'reason']} label="分配原因（可选）" initialValue="workflow_assign">
+          <Input placeholder="例如：vip_customer" />
+        </Form.Item>
+      </>
+    )
+  }
+
+  if (type === 'set_priority') {
+    return (
+      <Form.Item name={[actionName, 'payload', 'priority']} label="优先级" rules={[{ required: true }]} initialValue={1}>
+        <InputNumber min={0} max={5} style={{ width: '100%' }} />
+      </Form.Item>
+    )
+  }
+
+  if (type === 'close_conversation') {
+    return null
   }
 
   if (type === 'update_status') {

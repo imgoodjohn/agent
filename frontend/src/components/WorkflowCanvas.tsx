@@ -46,6 +46,9 @@ const actionOptions = [
   { value: 'remove_tag', label: '移除标签' },
   { value: 'set_customer_field', label: '设置客户字段' },
   { value: 'request_takeover', label: '请求人工接管' },
+  { value: 'assign_to_user', label: '指定分配客服' },
+  { value: 'set_priority', label: '设置优先级' },
+  { value: 'close_conversation', label: '结束会话' },
   { value: 'update_status', label: '更新会话状态' },
   { value: 'notify_webhook', label: 'Webhook 通知' },
   { value: 'wait', label: '等待' },
@@ -69,7 +72,9 @@ const actionLabelMap: Record<string, string> = {
   remove_tag: '移除标签',
   set_customer_field: '设置客户字段',
   request_takeover: '请求人工接管',
-  assign_to_user: '请求人工接管',
+  assign_to_user: '指定分配客服',
+  set_priority: '设置优先级',
+  close_conversation: '结束会话',
   update_status: '更新会话状态',
   notify_webhook: 'Webhook 通知',
   wait: '等待',
@@ -105,8 +110,11 @@ function summarizeAction(action: WorkflowAction): string {
   if (action.type === 'wait') return `${label}: ${action.payload?.minutes || 0} 分钟`
   if (action.type === 'parallel') return `${label} (${(action.payload?.branches || []).length} 分支)`
   if (action.type === 'update_status') return `${label}: ${action.payload?.status || ''}`
+  if (action.type === 'close_conversation') return label
+  if (action.type === 'set_priority') return `${label}: ${action.payload?.priority ?? ''}`
+  if (action.type === 'assign_to_user') return action.payload?.userId ? `${label}: ${action.payload.userId}` : label
   if (action.type === 'notify_webhook') return `${label}: ${action.payload?.url || ''}`
-  if (['request_takeover', 'assign_to_user'].includes(action.type)) return action.payload?.reason ? `原因：${action.payload.reason}` : ''
+  if (['request_takeover'].includes(action.type)) return action.payload?.reason ? `原因：${action.payload.reason}` : ''
   return label
 }
 
@@ -178,9 +186,11 @@ function defaultPayload(type: string): Record<string, any> {
     case 'wait': return { minutes: 5 }
     case 'parallel': return { branches: [] }
     case 'update_status': return { status: 'processing' }
+    case 'close_conversation': return {}
+    case 'set_priority': return { priority: 1 }
+    case 'assign_to_user': return { userId: '', reason: 'workflow_assign' }
     case 'notify_webhook': return { url: '' }
-    case 'request_takeover':
-    case 'assign_to_user': return { reason: 'workflow_request' }
+    case 'request_takeover': return { reason: 'workflow_request' }
     default: return {}
   }
 }
@@ -374,6 +384,10 @@ function ActionDrawer({ open, action, onClose, onChange, onDelete }: {
             {type === 'wait' && '字段：minutes'}
             {type === 'parallel' && '字段：branches (二维动作数组)'}
             {type === 'update_status' && '字段：status'}
+            {type === 'close_conversation' && '无需字段'}
+            {type === 'set_priority' && '字段：priority (0-5)'}
+            {type === 'assign_to_user' && '字段：userId, reason'}
+            {type === 'request_takeover' && '字段：reason'}
             {type === 'notify_webhook' && '字段：url, body'}
           </div>
           <Space>

@@ -22,7 +22,7 @@ const ruleSchema = z.object({
   delayMinutes: z.number().int().min(0).default(0),
   condition: z.record(z.any()).optional(),
   actions: z.array(z.record(z.any())).min(1).optional(),
-  action: z.enum(['send_message', 'add_tag', 'remove_tag', 'assign_to_user', 'request_takeover', 'update_status', 'notify_webhook', 'wait', 'parallel', 'set_customer_field']).optional(),
+  action: z.enum(['send_message', 'add_tag', 'remove_tag', 'assign_to_user', 'request_takeover', 'update_status', 'close_conversation', 'set_priority', 'notify_webhook', 'wait', 'parallel', 'set_customer_field']).optional(),
   payload: z.record(z.any()).optional(),
   layout: z.record(z.any()).optional(),
   isActive: z.boolean().optional().default(true),

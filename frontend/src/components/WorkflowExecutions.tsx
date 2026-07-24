@@ -3,6 +3,32 @@ import { Card, Table, Button, Space, Tag, message, Tabs, Drawer } from 'antd'
 import dayjs from 'dayjs'
 import api from '../utils/api'
 
+const triggerLabel: Record<string, string> = {
+  order_created: '订单创建',
+  order_status_changed: '订单状态变更',
+  conversation_closed: '会话关闭',
+  message_received: '收到客户消息',
+  customer_created: '客户创建',
+  no_interaction_12h: '12小时未互动',
+  window_expiring_24h: '24小时窗口即将关闭',
+  abandoned: '会话流失',
+}
+
+const actionLabelMap: Record<string, string> = {
+  send_message: '发送消息',
+  add_tag: '添加标签',
+  remove_tag: '移除标签',
+  set_customer_field: '设置客户字段',
+  request_takeover: '请求人工接管',
+  assign_to_user: '指定分配客服',
+  set_priority: '设置优先级',
+  close_conversation: '结束会话',
+  update_status: '更新会话状态',
+  notify_webhook: 'Webhook 通知',
+  wait: '等待',
+  parallel: '并行分支',
+}
+
 interface ScheduledMessage {
   id: string
   content: string
@@ -89,30 +115,6 @@ export default function WorkflowExecutions() {
     } catch {
       message.error('执行失败')
     }
-  }
-
-  const triggerLabel: Record<string, string> = {
-    order_created: '订单创建',
-    order_status_changed: '订单状态变更',
-    conversation_closed: '会话关闭',
-    message_received: '收到客户消息',
-    customer_created: '客户创建',
-    no_interaction_12h: '12小时未互动',
-    window_expiring_24h: '24小时窗口即将关闭',
-    abandoned: '会话流失',
-  }
-
-  const actionLabelMap: Record<string, string> = {
-    send_message: '发送消息',
-    add_tag: '添加标签',
-    remove_tag: '移除标签',
-    set_customer_field: '设置客户字段',
-    request_takeover: '请求人工接管',
-    assign_to_user: '请求人工接管',
-    update_status: '更新会话状态',
-    notify_webhook: 'Webhook 通知',
-    wait: '等待',
-    parallel: '并行分支',
   }
 
   const getRuleName = (record: ScheduledMessage | FollowUpLog) => {
@@ -300,30 +302,92 @@ export default function WorkflowExecutions() {
           },
         ]}
       />
-      <Drawer
-        title="执行详情"
-        width={560}
-        open={!!selectedExecution}
+      <ExecutionDrawer
+        execution={selectedExecution}
         onClose={() => setSelectedExecution(null)}
-      >
-        {selectedExecution && (
-          <>
-            <p><b>规则：</b>{selectedExecution.ruleName || '-'}</p>
-            <p><b>触发器：</b>{triggerLabel[selectedExecution.trigger] || selectedExecution.trigger}</p>
-            <p><b>状态：</b>{selectedExecution.status}</p>
-            <p><b>客户 ID：</b>{selectedExecution.customerId}</p>
-            <p><b>开始时间：</b>{dayjs(selectedExecution.startedAt).format('YYYY-MM-DD HH:mm:ss')}</p>
-            <p><b>完成时间：</b>{selectedExecution.completedAt ? dayjs(selectedExecution.completedAt).format('YYYY-MM-DD HH:mm:ss') : '-'}</p>
-            {selectedExecution.error && (
-              <pre style={{ color: 'red', whiteSpace: 'pre-wrap' }}>{selectedExecution.error}</pre>
-            )}
-            <h4>上下文</h4>
-            <pre style={{ whiteSpace: 'pre-wrap', background: '#f5f5f5', padding: 12 }}>{JSON.stringify(selectedExecution.context, null, 2)}</pre>
-            <h4>动作结果</h4>
-            <pre style={{ whiteSpace: 'pre-wrap', background: '#f5f5f5', padding: 12 }}>{JSON.stringify(selectedExecution.actions, null, 2)}</pre>
-          </>
-        )}
-      </Drawer>
+      />
     </Card>
+  )
+}
+
+function formatContextValue(value: any): string {
+  if (value === null || value === undefined) return '-'
+  if (typeof value === 'object') return JSON.stringify(value)
+  return String(value)
+}
+
+function renderActionSummary(action: any): string {
+  const label = actionLabelMap[action.type] || action.type
+  switch (action.type) {
+    case 'send_message':
+      return action.result?.message || action.payload?.message || action.payload?.templateName || label
+    case 'add_tag':
+      return `${label}: ${action.result?.tag || action.payload?.tag || ''}`
+    case 'remove_tag':
+      return `${label}: ${action.result?.removed || action.payload?.tag || ''}`
+    case 'set_customer_field':
+      return `${label}: ${action.payload?.field || ''} = ${action.result?.value || action.payload?.value || ''}`
+    case 'request_takeover':
+      return `${label}${action.payload?.reason ? ' · ' + action.payload.reason : ''}`
+    case 'assign_to_user':
+      return `${label}: ${action.result?.assignedTo || action.payload?.userId || '广播'}`
+    case 'update_status':
+    case 'close_conversation':
+      return `${label}: ${action.result?.status || action.payload?.status || ''}`
+    case 'set_priority':
+      return `${label}: ${action.result?.priority ?? action.payload?.priority ?? ''}`
+    case 'notify_webhook':
+      return `${label}: ${action.payload?.url || ''} (HTTP ${action.result?.status || ''})`
+    case 'wait':
+      return `${label}: ${action.payload?.minutes || 0} 分钟`
+    case 'parallel':
+      return `${label} (${action.result?.branches?.length || 0} 分支)`
+    default:
+      return label
+  }
+}
+
+function ExecutionDrawer({ execution, onClose }: { execution: WorkflowExecution | null; onClose: () => void }) {
+  return (
+    <Drawer title="执行详情" width={560} open={!!execution} onClose={onClose}>
+      {execution && (
+        <>
+          <h4>基本信息</h4>
+          <p><b>规则：</b>{execution.ruleName || '-'}</p>
+          <p><b>触发器：</b>{triggerLabel[execution.trigger] || execution.trigger}</p>
+          <p><b>状态：</b><Tag color={execution.status === 'success' ? 'green' : execution.status === 'failed' ? 'red' : 'orange'}>{execution.status}</Tag></p>
+          <p><b>客户 ID：</b>{execution.customerId}</p>
+          <p><b>开始时间：</b>{dayjs(execution.startedAt).format('YYYY-MM-DD HH:mm:ss')}</p>
+          <p><b>完成时间：</b>{execution.completedAt ? dayjs(execution.completedAt).format('YYYY-MM-DD HH:mm:ss') : '-'}</p>
+          {execution.error && (
+            <div style={{ background: '#fff2f0', color: '#cf1322', padding: 12, borderRadius: 4, marginBottom: 16 }}>{execution.error}</div>
+          )}
+
+          <h4>上下文</h4>
+          <div style={{ background: '#f5f5f5', padding: 12, borderRadius: 4, marginBottom: 16 }}>
+            {execution.context && Object.keys(execution.context).length > 0 ? (
+              Object.entries(execution.context).map(([key, value]) => (
+                <div key={key} style={{ marginBottom: 4 }}><b>{key}：</b>{formatContextValue(value)}</div>
+              ))
+            ) : (
+              <div style={{ color: '#888' }}>无</div>
+            )}
+          </div>
+
+          <h4>动作结果</h4>
+          <Space direction="vertical" style={{ width: '100%' }}>
+            {(execution.actions || []).map((action: any, i: number) => (
+              <Card key={i} size="small" title={<Tag color={action.success ? 'green' : 'red'}>{actionLabelMap[action.type] || action.type}</Tag>}>
+                <div>{renderActionSummary(action)}</div>
+                {action.error && <div style={{ color: 'red', marginTop: 4 }}>错误：{action.error}</div>}
+              </Card>
+            ))}
+            {(!execution.actions || execution.actions.length === 0) && (
+              <div style={{ color: '#888' }}>无动作记录</div>
+            )}
+          </Space>
+        </>
+      )}
+    </Drawer>
   )
 }
