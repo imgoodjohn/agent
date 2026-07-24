@@ -139,7 +139,7 @@ export class MetaAdService {
     return result;
   }
 
-  async syncAllAccounts(threshold?: { minSpend?: number; minLeads?: number; minConversions?: number }): Promise<SyncResult[]> {
+  async syncAllAccounts(threshold?: { mode?: 'all' | 'any' | 'spend'; minSpend?: number; minLeads?: number; minConversions?: number }): Promise<SyncResult[]> {
     const accounts = await prisma.metaAdAccount.findMany({ where: { isActive: true } });
     const results: SyncResult[] = [];
     for (const account of accounts) {
@@ -152,7 +152,7 @@ export class MetaAdService {
     return results;
   }
 
-  private async isBelowThreshold(accountId: string, threshold: { minSpend?: number; minLeads?: number; minConversions?: number }): Promise<boolean> {
+  private async isBelowThreshold(accountId: string, threshold: { mode?: 'all' | 'any' | 'spend'; minSpend?: number; minLeads?: number; minConversions?: number }): Promise<boolean> {
     const latest = await prisma.metaAdReport.findFirst({
       where: { accountId },
       orderBy: { reportDate: 'desc' },
@@ -161,14 +161,19 @@ export class MetaAdService {
     const minSpend = threshold.minSpend ?? 0;
     const minLeads = threshold.minLeads ?? 0;
     const minConversions = threshold.minConversions ?? 0;
-    if (
-      (latest.spend.toNumber() || 0) >= minSpend &&
-      (latest.leads || 0) >= minLeads &&
-      (latest.conversions || 0) >= minConversions
-    ) {
-      return false;
+    const spendOk = (latest.spend.toNumber() || 0) >= minSpend;
+    const leadsOk = (latest.leads || 0) >= minLeads;
+    const conversionsOk = (latest.conversions || 0) >= minConversions;
+
+    switch (threshold.mode || 'any') {
+      case 'spend':
+        return !spendOk;
+      case 'all':
+        return !(spendOk && leadsOk && conversionsOk);
+      case 'any':
+      default:
+        return !(spendOk || leadsOk || conversionsOk);
     }
-    return true;
   }
 
   async aggregateDailyReport(accountId: string): Promise<void> {

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Card, Table, Switch, Input, Button, Space, InputNumber, message } from 'antd'
+import { Card, Table, Switch, Input, Button, Space, InputNumber, message, Radio, Alert } from 'antd'
 import api from '../utils/api'
 
 interface CronConfig {
@@ -7,7 +7,7 @@ interface CronConfig {
   name: string
   schedule: string
   enabled: boolean
-  threshold?: { minSpend?: number; minLeads?: number; minConversions?: number }
+  threshold?: { mode?: 'all' | 'any' | 'spend'; minSpend?: number; minLeads?: number; minConversions?: number }
   description?: string
 }
 
@@ -37,7 +37,7 @@ export default function CronSettings() {
     setEdits((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }))
   }
 
-  const updateThreshold = (id: string, key: keyof NonNullable<CronConfig['threshold']>, value?: number) => {
+  const updateThreshold = (id: string, key: keyof NonNullable<CronConfig['threshold']>, value?: number | string) => {
     setEdits((prev) => {
       const current = prev[id]?.threshold || configs.find((c) => c.id === id)?.threshold || {}
       return { ...prev, [id]: { ...prev[id], threshold: { ...current, [key]: value } } }
@@ -78,7 +78,7 @@ export default function CronSettings() {
     }
   }
 
-  const columns = [
+  const thresholdColumns = [
     { title: '任务', dataIndex: 'name' },
     { title: '说明', dataIndex: 'description' },
     {
@@ -103,9 +103,27 @@ export default function CronSettings() {
       ),
     },
     {
+      title: '同步阈值判断方式',
+      dataIndex: 'id',
+      render: (_: any, record: CronConfig) => record.name === 'meta-sync' ? (
+        <Radio.Group
+          value={(edits[record.id]?.threshold ?? record.threshold)?.mode || 'any'}
+          onChange={(e) => updateThreshold(record.id, 'mode', e.target.value)}
+          optionType="button"
+          buttonStyle="solid"
+          size="small"
+          options={[
+            { label: '任一指标低于阈值', value: 'any' },
+            { label: '全部指标低于阈值', value: 'all' },
+            { label: '仅看花费', value: 'spend' },
+          ]}
+        />
+      ) : '-',
+    },
+    {
       title: '阈值（minSpend / minLeads / minConversions）',
       dataIndex: 'id',
-      render: (_: any, record: CronConfig) => (
+      render: (_: any, record: CronConfig) => record.name === 'meta-sync' ? (
         <Space>
           <InputNumber
             placeholder="花费"
@@ -126,7 +144,7 @@ export default function CronSettings() {
             style={{ width: 90 }}
           />
         </Space>
-      ),
+      ) : '-',
     },
     {
       title: '操作',
@@ -142,7 +160,22 @@ export default function CronSettings() {
         <Button onClick={load} loading={loading}>刷新</Button>
         <Button type="primary" onClick={handleReload} loading={reloading}>重载定时任务</Button>
       </Space>
-      <Table dataSource={configs} rowKey="id" columns={columns} loading={loading} pagination={false} />
+      <Alert
+        type="info"
+        showIcon
+        message="Meta 同步阈值说明"
+        description={
+          <>
+            系统每小时会读取 Meta 广告账户的最近一次日报数据，并按你选的判断方式决定是否调 Meta API 同步：<br />
+            <b>任一指标低于阈值</b>：花费、线索、转化三个指标里，任意一个没达到阈值，就跳过同步（推荐，避免对零活跃账户浪费 API 调用）。<br />
+            <b>全部指标低于阈值</b>：三个指标全部没达到阈值，才跳过同步（更宽松）。<br />
+            <b>仅看花费</b>：只看 spend 是否达标，其他两个指标忽略。<br />
+            从来没有同步过的新账户不会跳过。修改后点击「重载定时任务」即可生效。
+          </>
+        }
+        style={{ marginBottom: 16 }}
+      />
+      <Table dataSource={configs} rowKey="id" columns={thresholdColumns} loading={loading} pagination={false} />
     </Card>
   )
 }

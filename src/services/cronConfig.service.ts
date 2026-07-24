@@ -1,7 +1,7 @@
 import prisma from '../config/database';
 
 const DEFAULT_CONFIGS = [
-  { name: 'meta-sync', schedule: '0 * * * *', enabled: true, threshold: { minSpend: 0, minLeads: 0, minConversions: 0 }, description: 'Meta 广告账户数据同步' },
+  { name: 'meta-sync', schedule: '0 * * * *', enabled: true, threshold: { mode: 'any', minSpend: 0, minLeads: 0, minConversions: 0 }, description: 'Meta 广告账户数据同步' },
   { name: 'budget-rules', schedule: '*/30 * * * *', enabled: true, threshold: {}, description: '预算调控规则应用' },
   { name: 'meta-report', schedule: '0 1 * * *', enabled: true, threshold: {}, description: 'Meta 日报生成与邮件' },
   { name: 'lead-export', schedule: '0 2 * * *', enabled: true, threshold: {}, description: '线索日报生成与邮件' },
