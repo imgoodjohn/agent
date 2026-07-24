@@ -1,6 +1,21 @@
 import { useState, useEffect } from 'react'
-import { Card, Table, Switch, Input, Button, Space, InputNumber, message, Radio, Alert } from 'antd'
+import { Card, Table, Switch, Input, Button, Space, InputNumber, message, Radio, Alert, Select } from 'antd'
 import api from '../utils/api'
+
+const scheduleOptions = [
+  { label: '每5分钟', value: '*/5 * * * *' },
+  { label: '每15分钟', value: '*/15 * * * *' },
+  { label: '每30分钟', value: '*/30 * * * *' },
+  { label: '每1小时', value: '0 * * * *' },
+  { label: '每3小时', value: '0 */3 * * *' },
+  { label: '每6小时', value: '0 */6 * * *' },
+  { label: '每天0点', value: '0 0 * * *' },
+  { label: '每天1点', value: '0 1 * * *' },
+  { label: '每天2点', value: '0 2 * * *' },
+  { label: '每天3点', value: '0 3 * * *' },
+  { label: '每天4点', value: '0 4 * * *' },
+  { label: '自定义 Cron', value: 'custom' },
+]
 
 interface CronConfig {
   id: string
@@ -82,15 +97,30 @@ export default function CronSettings() {
     { title: '任务', dataIndex: 'name' },
     { title: '说明', dataIndex: 'description' },
     {
-      title: 'Cron 表达式',
+      title: '执行频率',
       dataIndex: 'id',
-      render: (_: any, record: CronConfig) => (
-        <Input
-          value={edits[record.id]?.schedule ?? record.schedule}
-          onChange={(e) => updateEdit(record.id, { schedule: e.target.value })}
-          style={{ width: 160 }}
-        />
-      ),
+      render: (_: any, record: CronConfig) => {
+        const current = edits[record.id]?.schedule ?? record.schedule
+        const selected = scheduleOptions.some((o) => o.value === current) ? current : 'custom'
+        return (
+          <Space direction="vertical" size="small" style={{ minWidth: 180 }}>
+            <Select
+              value={selected}
+              onChange={(v) => updateEdit(record.id, { schedule: v === 'custom' ? current : v })}
+              options={scheduleOptions}
+              style={{ width: 160 }}
+            />
+            {selected === 'custom' && (
+              <Input
+                value={current}
+                onChange={(e) => updateEdit(record.id, { schedule: e.target.value })}
+                placeholder="* * * * *"
+                style={{ width: 160 }}
+              />
+            )}
+          </Space>
+        )
+      },
     },
     {
       title: '启用',
