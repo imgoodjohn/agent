@@ -304,7 +304,7 @@ export class MetaAdService {
     }
   }
 
-  async syncAllAccounts(threshold?: { mode?: 'all' | 'any' | 'spend' | 'disabled'; minSpend?: number; minLeads?: number; minConversions?: number }): Promise<SyncResult[]> {
+  async syncAllAccounts(threshold?: { mode?: 'all' | 'any' | 'disabled'; minSpend?: number; minLeads?: number; minConversions?: number }): Promise<SyncResult[]> {
     const accounts = await prisma.metaAdAccount.findMany({ where: { isActive: true } });
     const results: SyncResult[] = [];
     for (const account of accounts) {
@@ -317,7 +317,7 @@ export class MetaAdService {
     return results;
   }
 
-  private async isBelowThreshold(accountId: string, threshold: { mode?: 'all' | 'any' | 'spend' | 'disabled'; minSpend?: number; minLeads?: number; minConversions?: number }): Promise<boolean> {
+  private async isBelowThreshold(accountId: string, threshold: { mode?: 'all' | 'any' | 'disabled'; minSpend?: number; minLeads?: number; minConversions?: number }): Promise<boolean> {
     if (threshold.mode === 'disabled') return false;
     const latest = await prisma.metaAdReport.findFirst({
       where: { accountId },
@@ -332,8 +332,6 @@ export class MetaAdService {
     const conversionsOk = (latest.conversions || 0) >= minConversions;
 
     switch (threshold.mode || 'any') {
-      case 'spend':
-        return !spendOk;
       case 'all':
         return !(spendOk && leadsOk && conversionsOk);
       case 'any':
