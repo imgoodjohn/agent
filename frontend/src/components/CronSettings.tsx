@@ -22,7 +22,7 @@ interface CronConfig {
   name: string
   schedule: string
   enabled: boolean
-  threshold?: { mode?: 'all' | 'any' | 'spend'; minSpend?: number; minLeads?: number; minConversions?: number }
+  threshold?: { mode?: 'all' | 'any' | 'spend' | 'disabled'; minSpend?: number; minLeads?: number; minConversions?: number }
   description?: string
 }
 
@@ -146,6 +146,7 @@ export default function CronSettings() {
             { label: '任一指标低于阈值', value: 'any' },
             { label: '全部指标低于阈值', value: 'all' },
             { label: '仅看花费', value: 'spend' },
+            { label: '关闭阈值过滤', value: 'disabled' },
           ]}
         />
       ) : '-',

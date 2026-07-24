@@ -152,7 +152,8 @@ export class MetaAdService {
     return results;
   }
 
-  private async isBelowThreshold(accountId: string, threshold: { mode?: 'all' | 'any' | 'spend'; minSpend?: number; minLeads?: number; minConversions?: number }): Promise<boolean> {
+  private async isBelowThreshold(accountId: string, threshold: { mode?: 'all' | 'any' | 'spend' | 'disabled'; minSpend?: number; minLeads?: number; minConversions?: number }): Promise<boolean> {
+    if (threshold.mode === 'disabled') return false;
     const latest = await prisma.metaAdReport.findFirst({
       where: { accountId },
       orderBy: { reportDate: 'desc' },
