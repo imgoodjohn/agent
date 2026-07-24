@@ -16,7 +16,7 @@ import {
   Col,
   Divider,
 } from 'antd'
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons'
+import { DeleteOutlined, PlusOutlined, DragOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 
 interface Customer {
@@ -93,6 +93,14 @@ const actionColor: Record<string, string> = {
   notify_webhook: 'blue',
 }
 
+const actionLabelMap: Record<string, string> = {
+  send_message: '发送消息',
+  add_tag: '添加标签',
+  assign_to_user: '分配给客服',
+  update_status: '更新会话状态',
+  notify_webhook: 'Webhook 通知',
+}
+
 const conditionFields = [
   { value: 'customer.tags', label: '客户标签' },
   { value: 'customer.name', label: '客户姓名' },
@@ -125,6 +133,7 @@ export default function WorkflowSettings() {
   const [users, setUsers] = useState<User[]>([])
   const [testRule, setTestRule] = useState<WorkflowRule | null>(null)
   const [testCustomerId, setTestCustomerId] = useState<string | undefined>(undefined)
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
   const [form] = Form.useForm()
 
   const load = async () => {
@@ -258,7 +267,7 @@ export default function WorkflowSettings() {
     return (
       <Space wrap>
         {actions.map((a, i) => (
-          <Tag key={i} color={actionColor[a.type] || 'default'}>{a.type}</Tag>
+          <Tag key={i} color={actionColor[a.type] || 'default'}>{actionLabelMap[a.type] || a.type}</Tag>
         ))}
       </Space>
     )
@@ -369,14 +378,45 @@ export default function WorkflowSettings() {
             )}
           </Form.List>
 
-          <Divider orientation="left">执行动作</Divider>
+          <Divider orientation="left">执行动作（可拖拽排序）</Divider>
           <Form.List name="actions" initialValue={[{ type: 'send_message', payload: {} }]}>
-            {(fields, { add, remove }) => (
+            {(fields, { add, remove, move }) => (
               <>
                 {fields.map(({ key, name, ...restField }) => (
-                  <Card key={key} size="small" style={{ marginBottom: 12 }}>
+                  <Card
+                    key={key}
+                    size="small"
+                    style={{ marginBottom: 12, borderColor: dragOverIndex === name ? '#1890ff' : undefined }}
+                  >
                     <Row gutter={8} align="middle">
-                      <Col span={20}>
+                      <Col span={2}>
+                        <div
+                          draggable
+                          onDragStart={(e) => {
+                            e.dataTransfer.setData('text/plain', String(name))
+                            e.dataTransfer.effectAllowed = 'move'
+                          }}
+                          onDragOver={(e) => {
+                            e.preventDefault()
+                            setDragOverIndex(name as number)
+                          }}
+                          onDragLeave={() => setDragOverIndex(null)}
+                          onDrop={(e) => {
+                            e.preventDefault()
+                            const from = parseInt(e.dataTransfer.getData('text/plain'), 10)
+                            const to = name as number
+                            if (!Number.isNaN(from) && from !== to) {
+                              move(from, to)
+                            }
+                            setDragOverIndex(null)
+                          }}
+                          style={{ cursor: 'move', color: '#999', padding: '4px 0' }}
+                          title="拖拽排序"
+                        >
+                          <DragOutlined />
+                        </div>
+                      </Col>
+                      <Col span={18}>
                         <Form.Item {...restField} name={[name, 'type']} label="动作类型" rules={[{ required: true }]} initialValue="send_message">
                           <Select options={actionOptions} onChange={() => form.setFieldValue(['actions', name, 'payload'], {})} />
                         </Form.Item>

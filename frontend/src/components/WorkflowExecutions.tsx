@@ -90,9 +90,22 @@ export default function WorkflowExecutions() {
   }
 
   const triggerLabel: Record<string, string> = {
+    order_created: '订单创建',
+    order_status_changed: '订单状态变更',
+    conversation_closed: '会话关闭',
+    message_received: '收到客户消息',
+    customer_created: '客户创建',
     no_interaction_12h: '12小时未互动',
     window_expiring_24h: '24小时窗口即将关闭',
     abandoned: '会话流失',
+  }
+
+  const actionLabelMap: Record<string, string> = {
+    send_message: '发送消息',
+    add_tag: '添加标签',
+    assign_to_user: '分配给客服',
+    update_status: '更新会话状态',
+    notify_webhook: 'Webhook 通知',
   }
 
   const getRuleName = (record: ScheduledMessage | FollowUpLog) => {
@@ -206,9 +219,13 @@ export default function WorkflowExecutions() {
       render: (_: any, record: WorkflowExecution) => {
         if (record.status === 'failed') return <span style={{ color: 'red' }}>{record.error || '失败'}</span>
         if (record.actions && record.actions.length > 0) {
-          return record.actions.map((a: any, i: number) => (
-            <Tag key={i} color={a.success ? 'green' : 'red'}>{a.type || 'action'}</Tag>
-          ))
+          return (
+            <Space wrap>
+              {record.actions.map((a: any, i: number) => (
+                <Tag key={i} color={a.success ? 'green' : 'red'}>{actionLabelMap[a.type] || a.type || '跳过'}</Tag>
+              ))}
+            </Space>
+          )
         }
         return '-'
       },
