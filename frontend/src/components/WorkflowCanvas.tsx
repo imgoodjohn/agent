@@ -112,9 +112,11 @@ function summarizeAction(action: WorkflowAction): string {
   if (action.type === 'update_status') return `${label}: ${action.payload?.status || ''}`
   if (action.type === 'close_conversation') return label
   if (action.type === 'set_priority') return `${label}: ${action.payload?.priority ?? ''}`
-  if (action.type === 'assign_to_user') return action.payload?.userId ? `${label}: ${action.payload.userId}` : label
   if (action.type === 'notify_webhook') return `${label}: ${action.payload?.url || ''}`
-  if (['request_takeover'].includes(action.type)) return action.payload?.reason ? `原因：${action.payload.reason}` : ''
+  if (['request_takeover', 'assign_to_user'].includes(action.type)) {
+    if (action.type === 'assign_to_user' && action.payload?.userId) return `${label}: ${action.payload.userId}`
+    return action.payload?.reason ? `原因：${action.payload.reason}` : ''
+  }
   return label
 }
 
