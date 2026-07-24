@@ -307,12 +307,14 @@ export class MetaAdService {
           newBudget = Math.max(0, currentBudget - delta);
         }
 
-        if (newStatus !== campaign.status || Math.abs(newBudget - currentBudget) > 0.001) {
+        const statusChanged = newStatus !== campaign.status;
+        const budgetChanged = Math.abs(newBudget - currentBudget) > 0.001;
+        if (statusChanged || budgetChanged) {
           try {
-            await this.apiPost(`/${campaign.externalId}`, campaign.account.accessToken, {
-              status: newStatus === campaign.status ? undefined : newStatus,
-              daily_budget: Math.round(newBudget * 100),
-            });
+            const postPayload: any = {};
+            if (statusChanged) postPayload.status = newStatus;
+            if (budgetChanged) postPayload.daily_budget = Math.round(newBudget * 100);
+            await this.apiPost(`/${campaign.externalId}`, campaign.account.accessToken, postPayload);
 
             await prisma.metaAdCampaign.update({
               where: { id: campaign.id },

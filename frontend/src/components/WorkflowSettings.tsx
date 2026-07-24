@@ -433,7 +433,7 @@ export default function WorkflowSettings() {
                     </Col>
                     <Col span={7}>
                       <Form.Item {...restField} name={[name, 'value']} noStyle>
-                        <Input placeholder="值" />
+                        <Input placeholder="值（in/not_in 用英文逗号分隔）" />
                       </Form.Item>
                     </Col>
                     <Col span={2}>

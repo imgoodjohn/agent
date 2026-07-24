@@ -441,28 +441,62 @@ export class WorkflowService {
   }
 
   private compare(actual: any, operator: string, expected: any): boolean {
+    const actualStr = this.valueToString(actual);
+    const expectedStr = this.valueToString(expected);
+
     switch (operator) {
       case 'eq':
-        return actual == expected;
+        return actualStr === expectedStr;
       case 'ne':
-        return actual != expected;
+        return actualStr !== expectedStr;
       case 'gt':
-        return Number(actual) > Number(expected);
+        return this.toNumber(actual) > this.toNumber(expected);
       case 'lt':
-        return Number(actual) < Number(expected);
+        return this.toNumber(actual) < this.toNumber(expected);
       case 'contains':
-        return typeof actual === 'string' && actual.includes(String(expected));
-      case 'in':
-        return Array.isArray(actual) ? actual.includes(expected) : actual == expected;
-      case 'not_in':
-        return Array.isArray(actual) ? !actual.includes(expected) : actual != expected;
+        if (typeof actual === 'string') return actual.includes(expectedStr);
+        if (Array.isArray(actual)) return actual.some((v) => this.valueToString(v).includes(expectedStr));
+        return actualStr.includes(expectedStr);
+      case 'in': {
+        const list = this.parseList(expected);
+        if (Array.isArray(actual)) return actual.some((v) => list.includes(this.valueToString(v)));
+        return list.includes(actualStr);
+      }
+      case 'not_in': {
+        const list = this.parseList(expected);
+        if (Array.isArray(actual)) return !actual.some((v) => list.includes(this.valueToString(v)));
+        return !list.includes(actualStr);
+      }
       case 'has_tag':
-        return Array.isArray(actual) && actual.includes(expected);
+        return Array.isArray(actual) && actual.some((v) => this.valueToString(v) === expectedStr);
       case 'not_has_tag':
-        return Array.isArray(actual) && !actual.includes(expected);
+        return Array.isArray(actual) && !actual.some((v) => this.valueToString(v) === expectedStr);
       default:
         return false;
     }
+  }
+
+  private valueToString(value: any): string {
+    if (value === undefined || value === null) return '';
+    if (typeof value === 'string') return value;
+    if (typeof value === 'number' || typeof value === 'bigint') return String(value);
+    if (typeof value.toString === 'function') return value.toString();
+    return String(value);
+  }
+
+  private toNumber(value: any): number {
+    if (value === undefined || value === null) return NaN;
+    if (typeof value === 'number') return value;
+    if (typeof value.toNumber === 'function') return value.toNumber();
+    const parsed = Number(this.valueToString(value));
+    return Number.isNaN(parsed) ? NaN : parsed;
+  }
+
+  private parseList(value: any): string[] {
+    if (Array.isArray(value)) return value.map((v) => this.valueToString(v));
+    const str = this.valueToString(value);
+    if (!str) return [];
+    return str.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
   }
 
   private async findOrCreateConversation(customerId: string, conversationId?: string) {
