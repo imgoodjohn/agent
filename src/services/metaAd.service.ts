@@ -61,16 +61,23 @@ export class MetaAdService {
       for (const campaign of campaigns) {
         try {
           const insights = await this.apiGet(`/${campaign.id}/insights`, account.accessToken, {
-            fields: 'spend,impressions,actions',
+            fields: 'spend,impressions,clicks,actions,action_values',
             date_preset: 'lifetime',
           });
 
           const insight = insights.data?.[0] || {};
           const spend = parseFloat(insight.spend || 0);
           const impressions = parseInt(insight.impressions || 0, 10);
+          const clicks = parseInt(insight.clicks || 0, 10);
           const leadAction = (insight.actions || []).find((a: any) => a.action_type === 'lead');
           const leads = leadAction ? parseInt(leadAction.value, 10) : 0;
+          const conversionAction = (insight.actions || []).find((a: any) => a.action_type === 'offsite_conversion');
+          const conversions = conversionAction ? parseInt(conversionAction.value, 10) : 0;
+          const conversionValue = parseFloat((insight.action_values || []).find((a: any) => a.action_type === 'offsite_conversion')?.value || 0);
           const cpl = leads > 0 ? spend / leads : null;
+          const ctr = impressions > 0 ? (clicks / impressions) * 100 : null;
+          const cpc = clicks > 0 ? spend / clicks : null;
+          const roas = spend > 0 ? conversionValue / spend : null;
 
           await prisma.metaAdCampaign.upsert({
             where: { externalId: campaign.id },
@@ -82,8 +89,14 @@ export class MetaAdService {
               budget: campaign.daily_budget ? parseFloat(campaign.daily_budget) / 100 : null,
               spend,
               impressions,
+              clicks,
               leads,
+              conversions,
+              conversionValue,
               cpl,
+              ctr,
+              cpc,
+              roas,
               lastSyncedAt: new Date(),
             },
             update: {
@@ -92,8 +105,14 @@ export class MetaAdService {
               budget: campaign.daily_budget ? parseFloat(campaign.daily_budget) / 100 : undefined,
               spend,
               impressions,
+              clicks,
               leads,
+              conversions,
+              conversionValue,
               cpl,
+              ctr,
+              cpc,
+              roas,
               lastSyncedAt: new Date(),
             },
           });
@@ -163,42 +182,88 @@ export class MetaAdService {
     });
   }
 
+  private getMetricValue(campaign: any, metric: string): number {
+    switch (metric) {
+      case 'cpl':
+        return campaign.cpl?.toNumber() || 0;
+      case 'spend':
+        return campaign.spend?.toNumber() || 0;
+      case 'roas':
+        return campaign.roas?.toNumber() || 0;
+      case 'ctr':
+        return campaign.ctr?.toNumber() || 0;
+      case 'cpc':
+        return campaign.cpc?.toNumber() || 0;
+      case 'conversions':
+        return campaign.conversions || 0;
+      default:
+        return 0;
+    }
+  }
+
+  private compare(value: number, threshold: number, operator: string): boolean {
+    if (operator === 'gt') return value > threshold;
+    if (operator === 'gte') return value >= threshold;
+    if (operator === 'lt') return value < threshold;
+    if (operator === 'lte') return value <= threshold;
+    if (operator === 'eq') return Math.abs(value - threshold) < 0.001;
+    return false;
+  }
+
   async applyBudgetRules(): Promise<any[]> {
     const rules = await prisma.budgetRule.findMany({ where: { isActive: true } });
-    const campaigns = await prisma.metaAdCampaign.findMany({
-      where: { status: { not: 'PAUSED' } },
-      include: { account: true },
-    });
-
     const results: any[] = [];
 
-    for (const campaign of campaigns) {
-      for (const rule of rules) {
-        const value = rule.metric === 'cpl' ? campaign.cpl?.toNumber() || 0 : campaign.spend?.toNumber() || 0;
+    for (const rule of rules) {
+      const where: any = {};
+      if (rule.action === 'pause') {
+        where.status = { not: 'PAUSED' };
+      } else if (rule.action === 'activate') {
+        where.status = 'PAUSED';
+      } else {
+        where.status = { not: 'PAUSED' };
+      }
+
+      if (rule.scope !== 'account' && rule.targetId) {
+        where.OR = [
+          { externalId: { contains: rule.targetId } },
+          { name: { contains: rule.targetId } },
+        ];
+      }
+
+      const campaigns = await prisma.metaAdCampaign.findMany({
+        where,
+        include: { account: true },
+      });
+
+      for (const campaign of campaigns) {
+        const value = this.getMetricValue(campaign, rule.metric);
         const threshold = rule.threshold.toNumber();
-        let matches = false;
 
-        if (rule.operator === 'gt' && value > threshold) matches = true;
-        if (rule.operator === 'lt' && value < threshold) matches = true;
-        if (rule.operator === 'eq' && Math.abs(value - threshold) < 0.001) matches = true;
-
-        if (!matches) continue;
+        if (!this.compare(value, threshold, rule.operator)) continue;
 
         let newStatus = campaign.status;
         let newBudget = campaign.budget?.toNumber() || 0;
+        const currentBudget = newBudget;
 
         if (rule.action === 'pause') {
           newStatus = 'PAUSED';
+        } else if (rule.action === 'activate') {
+          newStatus = 'ACTIVE';
         } else if (rule.action === 'increase' && rule.amount) {
-          newBudget += rule.amount.toNumber();
+          const amount = rule.amount.toNumber();
+          const delta = rule.adjustmentType === 'percent' ? currentBudget * (amount / 100) : amount;
+          newBudget += delta;
         } else if (rule.action === 'decrease' && rule.amount) {
-          newBudget = Math.max(0, newBudget - rule.amount.toNumber());
+          const amount = rule.amount.toNumber();
+          const delta = rule.adjustmentType === 'percent' ? currentBudget * (amount / 100) : amount;
+          newBudget = Math.max(0, currentBudget - delta);
         }
 
-        if (newStatus !== campaign.status || Math.abs(newBudget - (campaign.budget?.toNumber() || 0)) > 0.001) {
+        if (newStatus !== campaign.status || Math.abs(newBudget - currentBudget) > 0.001) {
           try {
             await this.apiPost(`/${campaign.externalId}`, campaign.account.accessToken, {
-              status: newStatus,
+              status: newStatus === campaign.status ? undefined : newStatus,
               daily_budget: Math.round(newBudget * 100),
             });
 

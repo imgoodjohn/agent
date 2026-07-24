@@ -22,11 +22,14 @@ const updateAccountSchema = z.object({
 
 const budgetRuleSchema = z.object({
   name: z.string().min(1).max(100),
-  metric: z.enum(['cpl', 'spend', 'roas']),
-  operator: z.enum(['gt', 'lt', 'eq']),
+  metric: z.enum(['cpl', 'spend', 'roas', 'ctr', 'cpc', 'conversions']),
+  operator: z.enum(['gt', 'lt', 'eq', 'gte', 'lte']),
   threshold: z.number().min(0),
-  action: z.enum(['increase', 'decrease', 'pause']),
+  action: z.enum(['increase', 'decrease', 'pause', 'activate']),
   amount: z.number().min(0).optional(),
+  adjustmentType: z.enum(['absolute', 'percent']).optional().default('absolute'),
+  scope: z.enum(['account', 'campaign', 'adset']).optional().default('account'),
+  targetId: z.string().max(50).optional(),
   isActive: z.boolean().optional().default(true),
 });
 
@@ -182,6 +185,22 @@ export const applyBudgetRules = async (
   try {
     const results = await service.applyBudgetRules();
     res.json({ status: 'success', data: { results } });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const listCampaigns = async (
+  _req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const campaigns = await prisma.metaAdCampaign.findMany({
+      orderBy: { updatedAt: 'desc' },
+      include: { account: { select: { name: true, accountId: true } } },
+    });
+    res.json({ status: 'success', data: { campaigns: serializeDecimals(campaigns) } });
   } catch (error) {
     return next(error);
   }

@@ -1,12 +1,15 @@
 import { useState, useEffect } from 'react'
-import { Card, Table, Button, Form, Input, Space, message, InputNumber, Select } from 'antd'
+import { Card, Table, Button, Form, Input, Space, message, InputNumber, Select, Switch, Modal, Tag, Tabs } from 'antd'
+import dayjs from 'dayjs'
 import api from '../utils/api'
 
 interface AdAccount {
   id: string
   name: string
   accountId: string
+  accessToken?: string
   isActive: boolean
+  lastSyncedAt?: string
 }
 
 interface BudgetRule {
@@ -17,26 +20,100 @@ interface BudgetRule {
   threshold: number
   action: string
   amount?: number
+  adjustmentType: string
+  scope: string
+  targetId?: string
   isActive: boolean
+}
+
+const metricOptions = [
+  { value: 'cpl', label: 'CPL（单线索成本）' },
+  { value: 'spend', label: '花费' },
+  { value: 'roas', label: 'ROAS' },
+  { value: 'ctr', label: 'CTR' },
+  { value: 'cpc', label: 'CPC' },
+  { value: 'conversions', label: '转化数' },
+]
+
+const operatorOptions = [
+  { value: 'gt', label: '大于' },
+  { value: 'gte', label: '大于等于' },
+  { value: 'lt', label: '小于' },
+  { value: 'lte', label: '小于等于' },
+  { value: 'eq', label: '等于' },
+]
+
+const actionOptions = [
+  { value: 'increase', label: '增加预算' },
+  { value: 'decrease', label: '减少预算' },
+  { value: 'pause', label: '暂停' },
+  { value: 'activate', label: '启用' },
+]
+
+const adjustmentTypeOptions = [
+  { value: 'absolute', label: '固定金额' },
+  { value: 'percent', label: '百分比' },
+]
+
+const scopeOptions = [
+  { value: 'account', label: '账户' },
+  { value: 'campaign', label: '指定 campaign' },
+  { value: 'adset', label: '指定 adset' },
+]
+
+const metricLabelMap: Record<string, string> = {
+  cpl: 'CPL',
+  spend: '花费',
+  roas: 'ROAS',
+  ctr: 'CTR',
+  cpc: 'CPC',
+  conversions: '转化数',
+}
+
+const operatorLabelMap: Record<string, string> = {
+  gt: '>',
+  gte: '≥',
+  lt: '<',
+  lte: '≤',
+  eq: '=',
+}
+
+const actionLabelMap: Record<string, string> = {
+  increase: '增加预算',
+  decrease: '减少预算',
+  pause: '暂停',
+  activate: '启用',
 }
 
 export default function MetaAdsSettings() {
   const [accounts, setAccounts] = useState<AdAccount[]>([])
   const [rules, setRules] = useState<BudgetRule[]>([])
+  const [campaigns, setCampaigns] = useState<any[]>([])
+  const [reports, setReports] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
+  const [activeTab, setActiveTab] = useState('accounts')
+
+  const [accountModalOpen, setAccountModalOpen] = useState(false)
   const [accountForm] = Form.useForm()
+
+  const [ruleModalOpen, setRuleModalOpen] = useState(false)
+  const [editingRule, setEditingRule] = useState<BudgetRule | null>(null)
   const [ruleForm] = Form.useForm()
 
   const load = async () => {
     setLoading(true)
     try {
-      const [aRes, rRes] = await Promise.all([
+      const [aRes, rRes, cRes, repRes] = await Promise.all([
         api.get('/meta/accounts'),
         api.get('/meta/budget-rules'),
+        api.get('/meta/campaigns').catch(() => ({ data: { campaigns: [] } })),
+        api.get('/meta/reports/daily').catch(() => ({ data: { data: { reports: [] } } })),
       ])
-      setAccounts(aRes.data.accounts)
-      setRules(rRes.data.rules)
-    } catch (error) {
+      setAccounts(aRes.data.accounts || [])
+      setRules(rRes.data.rules || [])
+      setCampaigns(cRes.data.campaigns || [])
+      setReports(repRes.data.data?.reports || [])
+    } catch {
       message.error('加载失败')
     } finally {
       setLoading(false)
@@ -52,9 +129,20 @@ export default function MetaAdsSettings() {
       await api.post('/meta/accounts', values)
       message.success('账户已添加')
       accountForm.resetFields()
+      setAccountModalOpen(false)
       load()
-    } catch (error) {
+    } catch {
       message.error('添加失败')
+    }
+  }
+
+  const handleToggleAccount = async (record: AdAccount, checked: boolean) => {
+    try {
+      await api.put(`/meta/accounts/${record.id}`, { isActive: checked })
+      message.success(checked ? '账户已启用' : '账户已禁用')
+      load()
+    } catch {
+      message.error('更新失败')
     }
   }
 
@@ -63,28 +151,7 @@ export default function MetaAdsSettings() {
       await api.delete(`/meta/accounts/${id}`)
       message.success('已删除')
       load()
-    } catch (error) {
-      message.error('删除失败')
-    }
-  }
-
-  const handleAddRule = async (values: any) => {
-    try {
-      await api.post('/meta/budget-rules', values)
-      message.success('规则已添加')
-      ruleForm.resetFields()
-      load()
-    } catch (error) {
-      message.error('添加失败')
-    }
-  }
-
-  const handleDeleteRule = async (id: string) => {
-    try {
-      await api.delete(`/meta/budget-rules/${id}`)
-      message.success('已删除')
-      load()
-    } catch (error) {
+    } catch {
       message.error('删除失败')
     }
   }
@@ -94,8 +161,56 @@ export default function MetaAdsSettings() {
       await api.post(`/meta/sync/${id}`)
       message.success('同步已触发')
       load()
-    } catch (error) {
+    } catch {
       message.error('同步失败')
+    }
+  }
+
+  const handleSyncAll = async () => {
+    try {
+      await api.post('/meta/sync-all')
+      message.success('全部同步已触发')
+      load()
+    } catch {
+      message.error('同步失败')
+    }
+  }
+
+  const handleRuleSubmit = async (values: any) => {
+    try {
+      if (editingRule) {
+        await api.put(`/meta/budget-rules/${editingRule.id}`, values)
+        message.success('规则已更新')
+      } else {
+        await api.post('/meta/budget-rules', values)
+        message.success('规则已添加')
+      }
+      ruleForm.resetFields()
+      setRuleModalOpen(false)
+      setEditingRule(null)
+      load()
+    } catch {
+      message.error('保存失败')
+    }
+  }
+
+  const handleToggleRule = async (record: BudgetRule, checked: boolean) => {
+    try {
+      await api.put(`/meta/budget-rules/${record.id}`, { isActive: checked })
+      message.success(checked ? '规则已启用' : '规则已禁用')
+      load()
+    } catch {
+      message.error('更新失败')
+    }
+  }
+
+  const handleDeleteRule = async (id: string) => {
+    try {
+      await api.delete(`/meta/budget-rules/${id}`)
+      message.success('已删除')
+      load()
+    } catch {
+      message.error('删除失败')
     }
   }
 
@@ -104,99 +219,234 @@ export default function MetaAdsSettings() {
       await api.post('/meta/apply-budget-rules')
       message.success('预算规则已应用')
       load()
-    } catch (error) {
+    } catch {
       message.error('应用失败')
     }
   }
 
+  const openCreateRule = () => {
+    setEditingRule(null)
+    ruleForm.resetFields()
+    ruleForm.setFieldsValue({
+      metric: 'cpl',
+      operator: 'gt',
+      action: 'pause',
+      adjustmentType: 'absolute',
+      scope: 'account',
+      isActive: true,
+    })
+    setRuleModalOpen(true)
+  }
+
+  const openEditRule = (record: BudgetRule) => {
+    setEditingRule(record)
+    ruleForm.setFieldsValue({
+      name: record.name,
+      metric: record.metric,
+      operator: record.operator,
+      threshold: record.threshold,
+      action: record.action,
+      amount: record.amount,
+      adjustmentType: record.adjustmentType,
+      scope: record.scope,
+      targetId: record.targetId,
+      isActive: record.isActive,
+    })
+    setRuleModalOpen(true)
+  }
+
+  const accountColumns = [
+    { title: '名称', dataIndex: 'name' },
+    { title: '账户 ID', dataIndex: 'accountId' },
+    {
+      title: '状态',
+      dataIndex: 'isActive',
+      render: (v: boolean, record: AdAccount) => (
+        <Switch checked={v} onChange={(checked) => handleToggleAccount(record, checked)} />
+      ),
+    },
+    {
+      title: '上次同步',
+      dataIndex: 'lastSyncedAt',
+      render: (v?: string) => (v ? dayjs(v).format('MM-DD HH:mm') : '-'),
+    },
+    {
+      title: '操作',
+      render: (_: any, record: AdAccount) => (
+        <Space>
+          <Button size="small" onClick={() => handleSync(record.id)}>同步</Button>
+          <Button size="small" danger onClick={() => handleDeleteAccount(record.id)}>删除</Button>
+        </Space>
+      ),
+    },
+  ]
+
+  const ruleColumns = [
+    { title: '名称', dataIndex: 'name' },
+    { title: '范围', dataIndex: 'scope', render: (v: string) => scopeOptions.find((o) => o.value === v)?.label || v },
+    { title: '目标', dataIndex: 'targetId', render: (v?: string) => v || '-' },
+    {
+      title: '条件',
+      render: (_: any, record: BudgetRule) => (
+        <span>{metricLabelMap[record.metric] || record.metric} {operatorLabelMap[record.operator] || record.operator} {record.threshold}</span>
+      ),
+    },
+    {
+      title: '动作',
+      render: (_: any, record: BudgetRule) => (
+        <Space>
+          <Tag color={record.action === 'pause' ? 'red' : record.action === 'activate' ? 'green' : 'blue'}>{actionLabelMap[record.action] || record.action}</Tag>
+          {record.amount ? <span>{record.amount}{record.adjustmentType === 'percent' ? '%' : ''}</span> : null}
+        </Space>
+      ),
+    },
+    {
+      title: '启用',
+      dataIndex: 'isActive',
+      render: (v: boolean, record: BudgetRule) => (
+        <Switch checked={v} onChange={(checked) => handleToggleRule(record, checked)} />
+      ),
+    },
+    {
+      title: '操作',
+      render: (_: any, record: BudgetRule) => (
+        <Space>
+          <Button size="small" onClick={() => openEditRule(record)}>编辑</Button>
+          <Button size="small" danger onClick={() => handleDeleteRule(record.id)}>删除</Button>
+        </Space>
+      ),
+    },
+  ]
+
+  const campaignColumns = [
+    { title: '名称', dataIndex: 'name' },
+    { title: '状态', dataIndex: 'status', render: (v: string) => <Tag color={v === 'ACTIVE' ? 'green' : 'default'}>{v}</Tag> },
+    { title: '花费', dataIndex: 'spend' },
+    { title: '展示', dataIndex: 'impressions' },
+    { title: '点击', dataIndex: 'clicks' },
+    { title: '线索', dataIndex: 'leads' },
+    { title: 'CPL', dataIndex: 'cpl', render: (v?: number) => (v ? v.toFixed(2) : '-') },
+    { title: 'ROAS', dataIndex: 'roas', render: (v?: number) => (v ? v.toFixed(2) : '-') },
+  ]
+
+  const reportColumns = [
+    { title: '账户', render: (_: any, record: any) => record.account?.name || record.accountId },
+    { title: '日期', dataIndex: 'reportDate', render: (v: string) => dayjs(v).format('YYYY-MM-DD') },
+    { title: '花费', dataIndex: 'spend' },
+    { title: '展示', dataIndex: 'impressions' },
+    { title: '线索', dataIndex: 'leads' },
+    { title: 'CPL', dataIndex: 'cpl', render: (v?: number) => (v ? v.toFixed(2) : '-') },
+  ]
+
   return (
-    <Space direction="vertical" style={{ width: '100%' }}>
-      <Card title="Meta 广告账户" loading={loading}>
-        <Form form={accountForm} layout="inline" onFinish={handleAddAccount}>
-          <Form.Item name="name" rules={[{ required: true }]}>
-            <Input placeholder="账户名称" />
+    <Card loading={loading}>
+      <Tabs
+        activeKey={activeTab}
+        onChange={setActiveTab}
+        items={[
+          {
+            key: 'accounts',
+            label: '广告账户',
+            children: (
+              <>
+                <Space style={{ marginBottom: 16 }}>
+                  <Button type="primary" onClick={() => setAccountModalOpen(true)}>添加账户</Button>
+                  <Button onClick={handleSyncAll}>全部同步</Button>
+                </Space>
+                <Table dataSource={accounts} rowKey="id" columns={accountColumns} pagination={{ pageSize: 10 }} />
+              </>
+            ),
+          },
+          {
+            key: 'rules',
+            label: '预算调控规则',
+            children: (
+              <>
+                <Space style={{ marginBottom: 16 }}>
+                  <Button type="primary" onClick={openCreateRule}>新增规则</Button>
+                  <Button onClick={handleApplyRules}>立即应用规则</Button>
+                </Space>
+                <Table dataSource={rules} rowKey="id" columns={ruleColumns} pagination={{ pageSize: 10 }} />
+              </>
+            ),
+          },
+          {
+            key: 'campaigns',
+            label: 'Campaign 数据',
+            children: (
+              <Table dataSource={campaigns} rowKey="id" columns={campaignColumns} pagination={{ pageSize: 10 }} />
+            ),
+          },
+          {
+            key: 'reports',
+            label: '日报',
+            children: (
+              <Table dataSource={reports} rowKey="id" columns={reportColumns} pagination={{ pageSize: 10 }} />
+            ),
+          },
+        ]}
+      />
+
+      <Modal title="添加 Meta 广告账户" open={accountModalOpen} onCancel={() => setAccountModalOpen(false)} onOk={() => accountForm.submit()}>
+        <Form form={accountForm} layout="vertical" onFinish={handleAddAccount}>
+          <Form.Item name="name" label="账户名称" rules={[{ required: true }]}>
+            <Input placeholder="例如：主账户" />
           </Form.Item>
-          <Form.Item name="accountId" rules={[{ required: true }]}>
+          <Form.Item name="accountId" label="账户 ID" rules={[{ required: true }]}>
             <Input placeholder="act_xxx 或 数字 ID" />
           </Form.Item>
-          <Form.Item name="accessToken" rules={[{ required: true }]}>
+          <Form.Item name="accessToken" label="Access Token" rules={[{ required: true }]}>
             <Input.Password placeholder="Access Token" />
           </Form.Item>
-          <Form.Item>
-            <Button type="primary" htmlType="submit">添加</Button>
-          </Form.Item>
         </Form>
+      </Modal>
 
-        <Table
-          dataSource={accounts}
-          rowKey="id"
-          style={{ marginTop: 16 }}
-          columns={[
-            { title: '名称', dataIndex: 'name' },
-            { title: '账户 ID', dataIndex: 'accountId' },
-            { title: '状态', dataIndex: 'isActive', render: (v: boolean) => (v ? '启用' : '禁用') },
-            {
-              title: '操作',
-              render: (_: any, record: AdAccount) => (
-                <Space>
-                  <Button size="small" onClick={() => handleSync(record.id)}>同步</Button>
-                  <Button size="small" danger onClick={() => handleDeleteAccount(record.id)}>删除</Button>
-                </Space>
-              ),
-            },
-          ]}
-        />
-      </Card>
-
-      <Card
-        title="预算自动调控规则"
-        extra={<Button type="primary" onClick={handleApplyRules}>立即应用规则</Button>}
-        loading={loading}
+      <Modal
+        title={editingRule ? '编辑规则' : '新增规则'}
+        open={ruleModalOpen}
+        onCancel={() => { setRuleModalOpen(false); setEditingRule(null) }}
+        onOk={() => ruleForm.submit()}
+        width={640}
       >
-        <Form form={ruleForm} layout="inline" onFinish={handleAddRule}>
-          <Form.Item name="name" rules={[{ required: true }]}>
-            <Input placeholder="规则名称" />
+        <Form form={ruleForm} layout="vertical" onFinish={handleRuleSubmit}>
+          <Form.Item name="name" label="规则名称" rules={[{ required: true }]}>
+            <Input />
           </Form.Item>
-          <Form.Item name="metric" initialValue="cpl" rules={[{ required: true }]}>
-            <Select style={{ width: 100 }} options={[{ value: 'cpl' }, { value: 'spend' }, { value: 'roas' }]} />
-          </Form.Item>
-          <Form.Item name="operator" initialValue="gt" rules={[{ required: true }]}>
-            <Select style={{ width: 80 }} options={[{ value: 'gt', label: '>' }, { value: 'lt', label: '<' }, { value: 'eq', label: '=' }]} />
-          </Form.Item>
-          <Form.Item name="threshold" rules={[{ required: true }]}>
-            <InputNumber placeholder="阈值" />
-          </Form.Item>
-          <Form.Item name="action" initialValue="decrease" rules={[{ required: true }]}>
-            <Select style={{ width: 110 }} options={[{ value: 'increase', label: '上浮' }, { value: 'decrease', label: '下调' }, { value: 'pause', label: '暂停' }]} />
-          </Form.Item>
-          <Form.Item name="amount">
-            <InputNumber placeholder="调整金额" />
-          </Form.Item>
-          <Form.Item>
-            <Button type="primary" htmlType="submit">添加</Button>
+          <Space style={{ width: '100%' }}>
+            <Form.Item name="metric" label="指标" rules={[{ required: true }]} style={{ width: 180 }}>
+              <Select options={metricOptions} />
+            </Form.Item>
+            <Form.Item name="operator" label="操作符" rules={[{ required: true }]} style={{ width: 120 }}>
+              <Select options={operatorOptions} />
+            </Form.Item>
+            <Form.Item name="threshold" label="阈值" rules={[{ required: true }]} style={{ width: 160 }}>
+              <InputNumber style={{ width: '100%' }} />
+            </Form.Item>
+          </Space>
+          <Space style={{ width: '100%' }}>
+            <Form.Item name="action" label="动作" rules={[{ required: true }]} style={{ width: 160 }}>
+              <Select options={actionOptions} />
+            </Form.Item>
+            <Form.Item name="amount" label="调整金额" style={{ width: 140 }}>
+              <InputNumber style={{ width: '100%' }} />
+            </Form.Item>
+            <Form.Item name="adjustmentType" label="调整方式" rules={[{ required: true }]} style={{ width: 140 }}>
+              <Select options={adjustmentTypeOptions} />
+            </Form.Item>
+          </Space>
+          <Space style={{ width: '100%' }}>
+            <Form.Item name="scope" label="作用范围" rules={[{ required: true }]} style={{ width: 160 }}>
+              <Select options={scopeOptions} />
+            </Form.Item>
+            <Form.Item name="targetId" label="目标 ID / 名称" style={{ width: 260 }}>
+              <Input placeholder="留空表示全部" />
+            </Form.Item>
+          </Space>
+          <Form.Item name="isActive" label="启用" valuePropName="checked" initialValue={true}>
+            <Switch />
           </Form.Item>
         </Form>
-
-        <Table
-          dataSource={rules}
-          rowKey="id"
-          style={{ marginTop: 16 }}
-          columns={[
-            { title: '名称', dataIndex: 'name' },
-            { title: '指标', dataIndex: 'metric' },
-            { title: '操作', dataIndex: 'operator', render: (v: string) => ({ gt: '>', lt: '<', eq: '=' }[v]) },
-            { title: '阈值', dataIndex: 'threshold' },
-            { title: '动作', dataIndex: 'action' },
-            { title: '金额', dataIndex: 'amount' },
-            {
-              title: '操作',
-              render: (_: any, record: BudgetRule) => (
-                <Button size="small" danger onClick={() => handleDeleteRule(record.id)}>删除</Button>
-              ),
-            },
-          ]}
-        />
-      </Card>
-    </Space>
+      </Modal>
+    </Card>
   )
 }
