@@ -1,11 +1,13 @@
 import { useState, useEffect } from 'react'
-import { Card, Collapse, Empty, List, Tag, Space, message } from 'antd'
+import { useNavigate } from 'react-router-dom'
+import { Card, Collapse, Empty, List, Tag, Space, Button, message } from 'antd'
 import {
   ShoppingCartOutlined,
   ClockCircleOutlined,
   FileTextOutlined,
   NodeIndexOutlined,
   DatabaseOutlined,
+  EyeOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../utils/api'
@@ -21,6 +23,7 @@ interface SystemData {
 }
 
 export default function SystemDataPanel({ customerId }: { customerId: string }) {
+  const navigate = useNavigate()
   const [data, setData] = useState<SystemData>({})
   const [loading, setLoading] = useState(false)
 
@@ -83,31 +86,37 @@ export default function SystemDataPanel({ customerId }: { customerId: string }) 
               dataSource={data.orders}
               renderItem={(order: any) => (
                 <List.Item>
-                  <List.Item.Meta
-                    title={
+                  <div style={{ width: '100%' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <Space>
-                        <span>{order.orderNumber}</span>
+                        <span style={{ fontWeight: 'bold' }}>{order.orderNumber}</span>
                         <Tag color={getStatusColor(order.status)}>{order.status}</Tag>
                       </Space>
-                    }
-                    description={
-                      <div>
-                        <div style={{ color: '#ff4d4f', fontWeight: 'bold' }}>
-                          ¥{Number(order.totalAmount).toFixed(2)}
-                        </div>
-                        {order.items && order.items.length > 0 && (
-                          <div style={{ fontSize: 12, color: '#666' }}>
-                            {order.items
-                              .map((item: any) => `${item.product?.name || item.name || '商品'} x${item.quantity}`)
-                              .join(', ')}
+                      <Button
+                        size="small"
+                        type="link"
+                        icon={<EyeOutlined />}
+                        onClick={() => navigate('/orders', { state: { orderId: order.id } })}
+                      >
+                        查看详情
+                      </Button>
+                    </div>
+                    <div style={{ color: '#ff4d4f', fontWeight: 'bold', marginTop: 4 }}>
+                      ¥{Number(order.totalAmount).toFixed(2)}
+                    </div>
+                    {order.items && order.items.length > 0 && (
+                      <div style={{ marginTop: 4 }}>
+                        {order.items.map((item: any) => (
+                          <div key={item.id || item.product?.id} style={{ fontSize: 12, color: '#666' }}>
+                            {item.product?.name || item.name || '商品'} x {item.quantity}
                           </div>
-                        )}
-                        <div style={{ fontSize: 12, color: '#999' }}>
-                          {dayjs(order.createdAt).format('YYYY-MM-DD HH:mm')}
-                        </div>
+                        ))}
                       </div>
-                    }
-                  />
+                    )}
+                    <div style={{ fontSize: 12, color: '#999', marginTop: 4 }}>
+                      {dayjs(order.createdAt).format('YYYY-MM-DD HH:mm')}
+                    </div>
+                  </div>
                 </List.Item>
               )}
             />
