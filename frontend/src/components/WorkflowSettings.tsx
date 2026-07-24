@@ -15,8 +15,10 @@ import {
   Row,
   Col,
   Divider,
+  Popover,
+  Radio,
 } from 'antd'
-import { DeleteOutlined, PlusOutlined, DragOutlined } from '@ant-design/icons'
+import { DeleteOutlined, PlusOutlined, DragOutlined, InfoCircleOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 
 interface Customer {
@@ -41,7 +43,7 @@ interface WorkflowRule {
   name: string
   trigger: string
   delayMinutes: number
-  condition?: { all?: WorkflowCondition[] }
+  condition?: { all?: WorkflowCondition[]; any?: WorkflowCondition[] }
   actions?: WorkflowAction[]
   action?: string
   payload?: any
@@ -117,6 +119,26 @@ const conditionOperators = [
   { value: 'not_has_tag', label: '没有标签' },
 ]
 
+const variableHint = (
+  <div style={{ maxWidth: 300 }}>
+    <div style={{ marginBottom: 4, fontWeight: 500 }}>可用变量</div>
+    <div style={{ fontSize: 12 }}>
+      <div>{'{{customerName}} / {{customer.name}} — 客户姓名'}</div>
+      <div>{'{{customerPhone}} / {{customer.phone}} — 客户手机号'}</div>
+      <div>{'{{orderNumber}} / {{order.number}} — 订单号'}</div>
+      <div>{'{{orderStatus}} / {{order.status}} — 订单状态'}</div>
+      <div>{'{{consultedSku}} / {{order.consultedSku}} — 咨询 SKU'}</div>
+      <div>{'{{context.<key>}} — 上下文任意字段'}</div>
+    </div>
+  </div>
+)
+
+const VariableHint = () => (
+  <Popover content={variableHint} title="变量说明">
+    <InfoCircleOutlined style={{ marginLeft: 6, color: '#1890ff', cursor: 'pointer' }} />
+  </Popover>
+)
+
 export default function WorkflowSettings() {
   const [rules, setRules] = useState<WorkflowRule[]>([])
   const [loading, setLoading] = useState(false)
@@ -156,13 +178,14 @@ export default function WorkflowSettings() {
     const actions: WorkflowAction[] = (values.actions || [])
       .filter((a: any) => a?.type)
       .map((a: any) => ({ type: a.type, payload: a.payload || {} }))
-    const conditionAll = (values.conditions || [])
+    const conditionType = values.conditionType || 'all'
+    const conditions = (values.conditions || [])
       .filter((c: any) => c?.field && c?.operator)
       .map((c: any) => ({ field: c.field, operator: c.operator, value: c.value }))
     return {
       ...values,
       actions,
-      condition: conditionAll.length > 0 ? { all: conditionAll } : undefined,
+      condition: conditions.length > 0 ? { [conditionType]: conditions } : undefined,
     }
   }
 
@@ -191,20 +214,22 @@ export default function WorkflowSettings() {
 
   const openCreate = () => {
     form.resetFields()
-    form.setFieldsValue({ trigger: 'message_received', delayMinutes: 0, isActive: true })
+    form.setFieldsValue({ trigger: 'message_received', delayMinutes: 0, isActive: true, conditionType: 'all' })
     setEditing(null)
     setModalOpen(true)
   }
 
   const openEdit = (record: WorkflowRule) => {
     setEditing(record)
+    const conditionType = record.condition?.any ? 'any' : 'all'
     form.setFieldsValue({
       name: record.name,
       trigger: record.trigger,
       delayMinutes: record.delayMinutes,
       isActive: record.isActive,
       actions: record.actions || [{ type: record.action, payload: record.payload || {} }],
-      conditions: record.condition?.all || [],
+      conditionType,
+      conditions: record.condition?.any || record.condition?.all || [],
     })
     setModalOpen(true)
   }
@@ -339,7 +364,15 @@ export default function WorkflowSettings() {
             </Col>
           </Row>
 
-          <Divider orientation="left">执行条件（全部满足）</Divider>
+          <Divider orientation="left">执行条件</Divider>
+          <Form.Item name="conditionType" label="条件关系" initialValue="all" rules={[{ required: true }]}>
+            <Radio.Group
+              options={[
+                { value: 'all', label: '全部满足' },
+                { value: 'any', label: '任一满足' },
+              ]}
+            />
+          </Form.Item>
           <Form.List name="conditions">
             {(fields, { add, remove }) => (
               <>
@@ -462,14 +495,21 @@ function ActionPayloadForm({ actionName, type }: { actionName: number; type: str
   if (type === 'send_message') {
     return (
       <>
-        <Form.Item name={[actionName, 'payload', 'message']} label="消息内容" rules={[{ required: true }]}>
+        <Form.Item
+          name={[actionName, 'payload', 'message']}
+          label={<>消息内容 <VariableHint /></>}
+          rules={[{ required: true }]}
+        >
           <Input.TextArea rows={2} placeholder="支持 {{customerName}} 等变量" />
         </Form.Item>
         <Form.Item name={[actionName, 'payload', 'templateName']} label="WhatsApp 模板名（可选）">
           <Input placeholder="例如 hello_world" />
         </Form.Item>
-        <Form.Item name={[actionName, 'payload', 'templateParams']} label="模板变量 JSON 数组（可选）">
-          <Input placeholder='["John", "123"]' />
+        <Form.Item
+          name={[actionName, 'payload', 'templateParams']}
+          label={<>模板变量 JSON 数组（可选） <VariableHint /></>}
+        >
+          <Input placeholder='["{{customerName}}", "{{orderNumber}}"]' />
         </Form.Item>
       </>
     )
