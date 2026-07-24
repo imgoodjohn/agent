@@ -11,7 +11,7 @@ export class WebSocketService {
   constructor(server: HTTPServer) {
     this.io = new SocketIOServer(server, {
       cors: {
-        origin: getEnv('FRONTEND_URL') || 'http://localhost:3001',
+        origin: getEnv('FRONTEND_URL') || true,
         credentials: true,
       },
     });

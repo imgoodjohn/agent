@@ -102,6 +102,17 @@ app.use('/api/workflows', workflowRoutes);
 app.use('/api/tags', tagRoutes);
 app.use('/api/cron', cronRoutes);
 
+// Serve frontend static files (single app, no CORS needed)
+const frontendDist = join(process.cwd(), 'frontend', 'dist');
+app.use(express.static(frontendDist));
+app.get('*', (req, res, next) => {
+  // API / WebSocket paths should not be handled by SPA fallback
+  if (req.path.startsWith('/api') || req.path.startsWith('/socket.io')) {
+    return next();
+  }
+  res.sendFile(join(frontendDist, 'index.html'));
+});
+
 // Error handling middleware (must be last)
 app.use(errorHandler);
 
