@@ -60,7 +60,6 @@ model Conversation {
   priority   Int      @default(0) // 优先级 0-5
   lastMessageAt DateTime? @map("last_message_at") // 最后一条消息时间
   lastCustomerMessageAt DateTime? @map("last_customer_message_at") // 最后一条客户消息时间（用于24小时窗口判断）
-  internalNotes String?  @db.Text // 内部备注，仅客服可见
   createdAt  DateTime @default(now()) @map("created_at")
   updatedAt  DateTime @updatedAt @map("updated_at")
 

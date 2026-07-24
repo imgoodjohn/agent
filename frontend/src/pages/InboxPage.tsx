@@ -22,7 +22,6 @@ interface Conversation {
   lastMessageAt: string | null
   lastCustomerMessageAt?: string
   createdAt?: string
-  internalNotes?: string
   messages: any[]
   customer: {
     id: string
