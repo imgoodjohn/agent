@@ -13,7 +13,7 @@ export const useWebSocketStore = create<WebSocketState>((set, get) => ({
   connected: false,
 
   connect: (token: string) => {
-    const socket = io('http://localhost:3000', {
+    const socket = io({
       auth: { token },
       transports: ['websocket'],
     })
