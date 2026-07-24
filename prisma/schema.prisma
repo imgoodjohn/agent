@@ -407,6 +407,7 @@ model WorkflowRule {
   payload       Json    // { message?: string; tag?: string } (legacy fallback)
   condition     Json?   // optional condition tree for the rule
   actions       Json?   // optional array of action objects for multi-action rules
+  layout        Json?   // node positions for canvas editor
   isActive      Boolean @default(true) @map("is_active")
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
@@ -443,6 +444,9 @@ model ScheduledMessage {
   templateName   String?   @map("template_name") @db.VarChar(100)
   templateParams Json?     @map("template_params")
   context        Json?     @map("context")
+  type           String    @default("message") @map("type") @db.VarChar(20) // message, workflow
+  ruleId         String?   @map("rule_id") @db.VarChar(50)
+  actionIndex    Int?      @map("action_index")
   scheduledAt    DateTime  @map("scheduled_at")
   sent           Boolean   @default(false)
   sentAt         DateTime? @map("sent_at")
@@ -453,6 +457,8 @@ model ScheduledMessage {
   @@index([customerId])
   @@index([scheduledAt])
   @@index([sent])
+  @@index([type])
+  @@index([ruleId])
   @@map("scheduled_messages")
 }
 

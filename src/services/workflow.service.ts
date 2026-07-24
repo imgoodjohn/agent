@@ -57,50 +57,83 @@ export class WorkflowService {
     }
   }
 
-  private async executeRule(
+  async executeRule(
     rule: { id: string; name: string; trigger: string; action: string; payload: any; condition?: any; actions?: any; delayMinutes: number },
-    context: { customerId: string; orderId?: string; status?: string; conversationId?: string }
-  ): Promise<void> {
-    const execution = await prisma.workflowExecution.create({
-      data: {
-        ruleId: rule.id,
-        ruleName: rule.name,
-        trigger: rule.trigger,
-        customerId: context.customerId,
-        context: context as any,
-        status: 'pending',
-      },
-    });
+    context: { customerId: string; orderId?: string; status?: string; conversationId?: string },
+    startIndex = 0,
+    existingExecutionId?: string
+  ): Promise<string | undefined> {
+    const execution = existingExecutionId
+      ? await prisma.workflowExecution.findUnique({ where: { id: existingExecutionId } })
+      : await prisma.workflowExecution.create({
+          data: {
+            ruleId: rule.id,
+            ruleName: rule.name,
+            trigger: rule.trigger,
+            customerId: context.customerId,
+            context: context as any,
+            status: 'pending',
+          },
+        });
+
+    if (!execution) return undefined;
 
     try {
+      // Top-level delay is only applied at the start of the rule
+      if (startIndex === 0 && rule.delayMinutes > 0) {
+        await prisma.scheduledMessage.create({
+          data: {
+            customerId: context.customerId,
+            content: '',
+            type: 'workflow',
+            ruleId: rule.id,
+            actionIndex: 0,
+            context: { ...context, executionId: execution.id } as any,
+            scheduledAt: new Date(Date.now() + rule.delayMinutes * 60 * 1000),
+          },
+        });
+        await prisma.workflowExecution.update({
+          where: { id: execution.id },
+          data: { status: 'waiting', actions: [{ type: 'wait', scheduled: rule.delayMinutes }] as any },
+        });
+        return execution.id;
+      }
+
       const conditionPassed = await this.evaluateCondition(rule.condition, context);
       if (!conditionPassed) {
         await prisma.workflowExecution.update({
           where: { id: execution.id },
           data: { status: 'success', actions: [{ skipped: true, reason: 'condition_not_met' }], completedAt: new Date() },
         });
-        return;
+        return execution.id;
       }
 
       const actions = this.normalizeActions(rule);
-      const actionResults: any[] = [];
-
-      for (const action of actions) {
-        const result = await this.executeAction(action, context, rule.delayMinutes);
-        actionResults.push({ type: action.type, success: result.success, result: result.data, error: result.error });
-      }
+      const result = await this.runActions(actions, startIndex, context, rule, execution.id);
 
       await prisma.workflowExecution.update({
         where: { id: execution.id },
-        data: { status: 'success', actions: actionResults as any, completedAt: new Date() },
+        data: { status: result.status, actions: result.results as any, completedAt: new Date() },
       });
+
+      return execution.id;
     } catch (error: any) {
       logger.error('Workflow rule execution failed', { ruleId: rule.id, error: error.message });
       await prisma.workflowExecution.update({
         where: { id: execution.id },
         data: { status: 'failed', error: error.message, completedAt: new Date() },
       });
+      return execution.id;
     }
+  }
+
+  async continueRuleExecution(ruleId: string, customerId: string, context: any, actionIndex: number, executionId?: string) {
+    const rule = await prisma.workflowRule.findUnique({ where: { id: ruleId } });
+    if (!rule || !rule.isActive) {
+      logger.warn('Workflow continuation skipped: rule not found or inactive', { ruleId });
+      return;
+    }
+    await this.executeRule(rule, { ...context, customerId }, actionIndex, executionId);
   }
 
   private normalizeActions(rule: any): WorkflowAction[] {
@@ -111,6 +144,187 @@ export class WorkflowService {
       return [{ type: rule.action, payload: rule.payload || {} }];
     }
     return [];
+  }
+
+  private async runActions(
+    actions: WorkflowAction[],
+    startIndex: number,
+    context: { customerId: string; orderId?: string; status?: string; conversationId?: string },
+    rule: { id: string; name: string; trigger: string; delayMinutes: number },
+    executionId: string
+  ): Promise<{ status: 'success' | 'waiting' | 'failed'; results: any[] }> {
+    const actionResults: any[] = [];
+
+    for (let i = startIndex; i < actions.length; i++) {
+      const action = actions[i];
+      const previousResults = actionResults;
+
+      if (action.type === 'wait') {
+        const minutes = Number(action.payload?.minutes || action.payload?.delayMinutes || 0);
+        if (minutes > 0) {
+          await prisma.scheduledMessage.create({
+            data: {
+              customerId: context.customerId,
+              content: '',
+              type: 'workflow',
+              ruleId: rule.id,
+              actionIndex: i + 1,
+              context: { ...context, executionId } as any,
+              scheduledAt: new Date(Date.now() + minutes * 60 * 1000),
+            },
+          });
+          actionResults.push({ type: 'wait', minutes, status: 'scheduled' });
+          return { status: 'waiting', results: actionResults };
+        }
+        actionResults.push({ type: 'wait', minutes: 0, status: 'skipped' });
+        continue;
+      }
+
+      if (action.type === 'parallel') {
+        let branches: any = action.payload?.branches || [];
+        if (typeof branches === 'string') {
+          try { branches = JSON.parse(branches); } catch { branches = []; }
+        }
+        if (!Array.isArray(branches)) branches = [];
+        const branchResults = await Promise.all(
+          branches.map((branch: any, idx: number) =>
+            Array.isArray(branch)
+              ? this.runActions(branch as WorkflowAction[], 0, context, rule, executionId).then((r) => ({ branch: idx, ...r })).catch((e: any) => ({ branch: idx, status: 'failed', error: e.message, results: [] }))
+              : Promise.resolve({ branch: idx, status: 'skipped', error: 'Invalid branch', results: [] })
+          )
+        );
+        actionResults.push({ type: 'parallel', success: branchResults.every((b: any) => b.status === 'success'), branches: branchResults });
+        continue;
+      }
+
+      const result = await this.executeSingleAction(action, context, previousResults);
+      actionResults.push({ type: action.type, success: result.success, result: result.data, error: result.error });
+
+      if (!result.success && action.payload?.stopOnError) {
+        return { status: 'failed', results: actionResults };
+      }
+    }
+
+    return { status: 'success', results: actionResults };
+  }
+
+  private async executeSingleAction(
+    action: WorkflowAction,
+    context: { customerId: string; orderId?: string; status?: string; conversationId?: string },
+    previousResults: any[]
+  ): Promise<{ success: boolean; data?: any; error?: string }> {
+    try {
+      const payload = action.payload || {};
+
+      switch (action.type) {
+        case 'send_message': {
+          if (payload.message || payload.templateName) {
+            let templateParams = payload.templateParams;
+            if (typeof templateParams === 'string') {
+              try { templateParams = JSON.parse(templateParams); } catch { templateParams = [templateParams]; }
+            }
+            const message = payload.message ? await messageVariableService.resolveVariables(payload.message, context) : '';
+            const params = templateParams ? await messageVariableService.resolveTemplateParams(templateParams, context) : undefined;
+
+            await prisma.scheduledMessage.create({
+              data: {
+                customerId: context.customerId,
+                content: message,
+                templateName: payload.templateName || null,
+                templateParams: params || undefined,
+                context: { ...context, actionType: 'send_message' } as any,
+                scheduledAt: new Date(),
+              },
+            });
+            return { success: true, data: { scheduled: true, message } };
+          }
+          return { success: false, error: 'Missing message or templateName' };
+        }
+
+        case 'add_tag': {
+          const tag = payload.tag || '';
+          if (!tag) return { success: false, error: 'Missing tag' };
+          const resolvedTag = await messageVariableService.resolveVariables(tag, context);
+          const customer = await prisma.customer.findUnique({ where: { id: context.customerId } });
+          if (customer && !customer.tags.includes(resolvedTag)) {
+            await prisma.customer.update({
+              where: { id: context.customerId },
+              data: { tags: { push: resolvedTag } },
+            });
+          }
+          return { success: true, data: { tag: resolvedTag } };
+        }
+
+        case 'remove_tag': {
+          const tag = payload.tag || '';
+          if (!tag) return { success: false, error: 'Missing tag' };
+          const resolvedTag = await messageVariableService.resolveVariables(tag, context);
+          const customer = await prisma.customer.findUnique({ where: { id: context.customerId } });
+          if (customer && customer.tags.includes(resolvedTag)) {
+            await prisma.customer.update({
+              where: { id: context.customerId },
+              data: { tags: customer.tags.filter((t) => t !== resolvedTag) },
+            });
+          }
+          return { success: true, data: { removed: resolvedTag } };
+        }
+
+        case 'set_customer_field': {
+          const field = payload.field;
+          const value = payload.value;
+          if (!field) return { success: false, error: 'Missing field' };
+          const allowedFields = ['name', 'email', 'notes'];
+          if (!allowedFields.includes(field)) return { success: false, error: `Field ${field} not allowed` };
+          const resolvedValue = typeof value === 'string' ? await messageVariableService.resolveVariables(value, context) : value;
+          await prisma.customer.update({
+            where: { id: context.customerId },
+            data: { [field]: resolvedValue },
+          });
+          return { success: true, data: { field, value: resolvedValue } };
+        }
+
+        case 'request_takeover':
+        case 'assign_to_user': {
+          const conversation = await this.findOrCreateConversation(context.customerId, context.conversationId);
+          const customer = await prisma.customer.findUnique({ where: { id: context.customerId } });
+          const wsService = getWebSocketService();
+          if (wsService) {
+            wsService.broadcastToAllAgents('conversation:needsHuman', {
+              conversationId: conversation.id,
+              customerId: context.customerId,
+              customerPhone: customer?.phoneNumber,
+              customerName: customer?.name,
+              reason: payload.reason || 'workflow_request',
+            });
+          }
+          return { success: true, data: { broadcast: true, conversationId: conversation.id } };
+        }
+
+        case 'update_status': {
+          const status = payload.status;
+          if (!status) return { success: false, error: 'Missing status' };
+          const conversation = await this.findOrCreateConversation(context.customerId, context.conversationId);
+          await prisma.conversation.update({
+            where: { id: conversation.id },
+            data: { status },
+          });
+          return { success: true, data: { status } };
+        }
+
+        case 'notify_webhook': {
+          const url = payload.url;
+          if (!url) return { success: false, error: 'Missing webhook url' };
+          const body = JSON.stringify({ ...context, rule: payload.body, previousResults });
+          const response = await fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'application/json' } });
+          return { success: response.ok, data: { status: response.status } };
+        }
+
+        default:
+          return { success: false, error: `Unknown action type: ${action.type}` };
+      }
+    } catch (error: any) {
+      return { success: false, error: error.message };
+    }
   }
 
   private async evaluateCondition(condition: any, context: { customerId: string; orderId?: string; status?: string }): Promise<boolean> {
@@ -190,96 +404,6 @@ export class WorkflowService {
     }
   }
 
-  private async executeAction(
-    action: WorkflowAction,
-    context: { customerId: string; orderId?: string; status?: string; conversationId?: string },
-    delayMinutes: number
-  ): Promise<{ success: boolean; data?: any; error?: string }> {
-    try {
-      const payload = action.payload || {};
-
-      switch (action.type) {
-        case 'send_message': {
-          if (payload.message || payload.templateName) {
-            let templateParams = payload.templateParams;
-            if (typeof templateParams === 'string') {
-              try { templateParams = JSON.parse(templateParams); } catch { templateParams = [templateParams]; }
-            }
-            const scheduledAt = new Date(Date.now() + delayMinutes * 60 * 1000);
-            await prisma.scheduledMessage.create({
-              data: {
-                customerId: context.customerId,
-                content: payload.message || '',
-                templateName: payload.templateName || null,
-                templateParams: templateParams || undefined,
-                context: { ...context, actionType: 'send_message' } as any,
-                scheduledAt,
-              },
-            });
-            return { success: true, data: { scheduled: true } };
-          }
-          return { success: false, error: 'Missing message or templateName' };
-        }
-
-        case 'add_tag': {
-          const tag = payload.tag || '';
-          if (!tag) return { success: false, error: 'Missing tag' };
-          const resolvedTag = await messageVariableService.resolveVariables(tag, context);
-          const customer = await prisma.customer.findUnique({ where: { id: context.customerId } });
-          if (customer && !customer.tags.includes(resolvedTag)) {
-            await prisma.customer.update({
-              where: { id: context.customerId },
-              data: { tags: { push: resolvedTag } },
-            });
-          }
-          return { success: true, data: { tag: resolvedTag } };
-        }
-
-        case 'request_takeover':
-        case 'assign_to_user': {
-          // 不再自动分配，改为向所有在线客服广播需要人工接管
-          const conversation = await this.findOrCreateConversation(context.customerId, context.conversationId);
-          const customer = await prisma.customer.findUnique({ where: { id: context.customerId } });
-          const wsService = getWebSocketService();
-          if (wsService) {
-            wsService.broadcastToAllAgents('conversation:needsHuman', {
-              conversationId: conversation.id,
-              customerId: context.customerId,
-              customerPhone: customer?.phoneNumber,
-              customerName: customer?.name,
-              reason: payload.reason || 'workflow_request',
-            });
-          }
-          return { success: true, data: { broadcast: true, conversationId: conversation.id } };
-        }
-
-        case 'update_status': {
-          const status = payload.status;
-          if (!status) return { success: false, error: 'Missing status' };
-          const conversation = await this.findOrCreateConversation(context.customerId, context.conversationId);
-          await prisma.conversation.update({
-            where: { id: conversation.id },
-            data: { status },
-          });
-          return { success: true, data: { status } };
-        }
-
-        case 'notify_webhook': {
-          const url = payload.url;
-          if (!url) return { success: false, error: 'Missing webhook url' };
-          const body = JSON.stringify({ ...context, rule: payload.body });
-          const response = await fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'application/json' } });
-          return { success: response.ok, data: { status: response.status } };
-        }
-
-        default:
-          return { success: false, error: `Unknown action type: ${action.type}` };
-      }
-    } catch (error: any) {
-      return { success: false, error: error.message };
-    }
-  }
-
   private async findOrCreateConversation(customerId: string, conversationId?: string) {
     if (conversationId) {
       const existing = await prisma.conversation.findUnique({ where: { id: conversationId } });
@@ -304,10 +428,21 @@ export class WorkflowService {
     const pending = await prisma.scheduledMessage.findMany({
       where: { sent: false, scheduledAt: { lte: new Date() } },
       include: { customer: { select: { phoneNumber: true } } },
+      orderBy: { scheduledAt: 'asc' },
     });
 
     for (const msg of pending) {
       try {
+        if (msg.type === 'workflow' && msg.ruleId) {
+          const context = (msg.context as { customerId?: string; orderId?: string; status?: string; conversationId?: string; executionId?: string }) || { customerId: msg.customerId };
+          await this.continueRuleExecution(msg.ruleId, msg.customerId, context, msg.actionIndex || 0, context.executionId);
+          await prisma.scheduledMessage.update({
+            where: { id: msg.id },
+            data: { sent: true, sentAt: new Date() },
+          });
+          continue;
+        }
+
         const context = (msg.context as { customerId?: string; orderId?: string; status?: string }) || { customerId: msg.customerId };
 
         if (msg.templateName) {

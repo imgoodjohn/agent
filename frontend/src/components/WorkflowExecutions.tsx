@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Card, Table, Button, Space, Tag, message, Tabs } from 'antd'
+import { Card, Table, Button, Space, Tag, message, Tabs, Drawer } from 'antd'
 import dayjs from 'dayjs'
 import api from '../utils/api'
 
@@ -33,9 +33,10 @@ interface WorkflowExecution {
   ruleName?: string
   trigger: string
   customerId: string
-  status: 'pending' | 'success' | 'failed'
+  status: 'pending' | 'success' | 'failed' | 'waiting'
   actions?: any[]
   error?: string
+  context?: any
   startedAt: string
   completedAt?: string
 }
@@ -46,6 +47,7 @@ export default function WorkflowExecutions() {
   const [followUpLogs, setFollowUpLogs] = useState<FollowUpLog[]>([])
   const [workflowExecutions, setWorkflowExecutions] = useState<WorkflowExecution[]>([])
   const [rules, setRules] = useState<WorkflowRule[]>([])
+  const [selectedExecution, setSelectedExecution] = useState<WorkflowExecution | null>(null)
 
   const load = async () => {
     setLoading(true)
@@ -103,10 +105,14 @@ export default function WorkflowExecutions() {
   const actionLabelMap: Record<string, string> = {
     send_message: '发送消息',
     add_tag: '添加标签',
+    remove_tag: '移除标签',
+    set_customer_field: '设置客户字段',
     request_takeover: '请求人工接管',
     assign_to_user: '请求人工接管',
     update_status: '更新会话状态',
     notify_webhook: 'Webhook 通知',
+    wait: '等待',
+    parallel: '并行分支',
   }
 
   const getRuleName = (record: ScheduledMessage | FollowUpLog) => {
@@ -202,6 +208,7 @@ export default function WorkflowExecutions() {
       render: (v: string) => {
         if (v === 'success') return <Tag color="green">成功</Tag>
         if (v === 'failed') return <Tag color="red">失败</Tag>
+        if (v === 'waiting') return <Tag color="blue">等待中</Tag>
         return <Tag color="orange">执行中</Tag>
       },
     },
@@ -222,14 +229,21 @@ export default function WorkflowExecutions() {
         if (record.actions && record.actions.length > 0) {
           return (
             <Space wrap>
-              {record.actions.map((a: any, i: number) => (
+              {record.actions.slice(0, 3).map((a: any, i: number) => (
                 <Tag key={i} color={a.success ? 'green' : 'red'}>{actionLabelMap[a.type] || a.type || '跳过'}</Tag>
               ))}
+              {record.actions.length > 3 ? <Tag>...</Tag> : null}
             </Space>
           )
         }
         return '-'
       },
+    },
+    {
+      title: '详情',
+      render: (_: any, record: WorkflowExecution) => (
+        <Button size="small" onClick={() => setSelectedExecution(record)}>查看</Button>
+      ),
     },
   ]
 
@@ -286,6 +300,30 @@ export default function WorkflowExecutions() {
           },
         ]}
       />
+      <Drawer
+        title="执行详情"
+        width={560}
+        open={!!selectedExecution}
+        onClose={() => setSelectedExecution(null)}
+      >
+        {selectedExecution && (
+          <>
+            <p><b>规则：</b>{selectedExecution.ruleName || '-'}</p>
+            <p><b>触发器：</b>{triggerLabel[selectedExecution.trigger] || selectedExecution.trigger}</p>
+            <p><b>状态：</b>{selectedExecution.status}</p>
+            <p><b>客户 ID：</b>{selectedExecution.customerId}</p>
+            <p><b>开始时间：</b>{dayjs(selectedExecution.startedAt).format('YYYY-MM-DD HH:mm:ss')}</p>
+            <p><b>完成时间：</b>{selectedExecution.completedAt ? dayjs(selectedExecution.completedAt).format('YYYY-MM-DD HH:mm:ss') : '-'}</p>
+            {selectedExecution.error && (
+              <pre style={{ color: 'red', whiteSpace: 'pre-wrap' }}>{selectedExecution.error}</pre>
+            )}
+            <h4>上下文</h4>
+            <pre style={{ whiteSpace: 'pre-wrap', background: '#f5f5f5', padding: 12 }}>{JSON.stringify(selectedExecution.context, null, 2)}</pre>
+            <h4>动作结果</h4>
+            <pre style={{ whiteSpace: 'pre-wrap', background: '#f5f5f5', padding: 12 }}>{JSON.stringify(selectedExecution.actions, null, 2)}</pre>
+          </>
+        )}
+      </Drawer>
     </Card>
   )
 }

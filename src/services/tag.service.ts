@@ -1,5 +1,6 @@
 import prisma from '../config/database';
 import { logger } from '../utils/logger';
+import { pinyin } from 'pinyin';
 
 const DEFAULT_TAGS: Record<string, { name: string; color?: string }> = {
   whatsapp: { name: 'WhatsApp', color: 'green' },
@@ -75,14 +76,29 @@ export class TagService {
   }
 
   private toId(value: string): string {
-    const asciiSlug = value
+    const trimmed = value.trim();
+    const asciiSlug = trimmed
       .toLowerCase()
-      .trim()
       .replace(/\s+/g, '_')
-      .replace(/[^a-z0-9_\-:]/g, '')
-      .slice(0, 50);
-    if (asciiSlug) return asciiSlug;
-    return value.trim().toLowerCase().replace(/\s+/g, '_').slice(0, 50);
+      .replace(/[^a-z0-9_\-:]/g, '');
+    if (asciiSlug) return asciiSlug.slice(0, 50);
+    const py = this.pinyinSlug(trimmed);
+    if (py) return py.slice(0, 50);
+    return trimmed.toLowerCase().replace(/\s+/g, '_').slice(0, 50);
+  }
+
+  private pinyinSlug(value: string): string {
+    try {
+      const result = pinyin(value, { style: 'normal' });
+      return result
+        .map((item: any) => (Array.isArray(item) ? item[0] : String(item)))
+        .join('')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+    } catch {
+      return '';
+    }
   }
 
   private toName(value: string): string {

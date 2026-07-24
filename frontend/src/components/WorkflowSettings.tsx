@@ -64,9 +64,13 @@ const triggerOptions = [
 const actionOptions = [
   { value: 'send_message', label: '发送消息' },
   { value: 'add_tag', label: '添加标签' },
+  { value: 'remove_tag', label: '移除标签' },
+  { value: 'set_customer_field', label: '设置客户字段' },
   { value: 'request_takeover', label: '请求人工接管' },
   { value: 'update_status', label: '更新会话状态' },
   { value: 'notify_webhook', label: 'Webhook 通知' },
+  { value: 'wait', label: '等待' },
+  { value: 'parallel', label: '并行分支' },
 ]
 
 const triggerColor: Record<string, string> = {
@@ -83,19 +87,27 @@ const triggerColor: Record<string, string> = {
 const actionColor: Record<string, string> = {
   send_message: 'cyan',
   add_tag: 'green',
+  remove_tag: 'red',
+  set_customer_field: 'magenta',
   request_takeover: 'purple',
   assign_to_user: 'purple',
   update_status: 'orange',
   notify_webhook: 'blue',
+  wait: 'gold',
+  parallel: 'geekblue',
 }
 
 const actionLabelMap: Record<string, string> = {
   send_message: '发送消息',
   add_tag: '添加标签',
+  remove_tag: '移除标签',
+  set_customer_field: '设置客户字段',
   request_takeover: '请求人工接管',
   assign_to_user: '请求人工接管',
   update_status: '更新会话状态',
   notify_webhook: 'Webhook 通知',
+  wait: '等待',
+  parallel: '并行分支',
 }
 
 const conditionFields = [
@@ -174,10 +186,31 @@ export default function WorkflowSettings() {
     load()
   }, [])
 
+  const stringifyJsonFields = (payload: any): any => {
+    if (!payload) return payload
+    const next: any = { ...payload }
+    if (Array.isArray(next.templateParams) || (typeof next.templateParams === 'object' && next.templateParams !== null)) {
+      next.templateParams = JSON.stringify(next.templateParams)
+    }
+    if (Array.isArray(next.branches) || (typeof next.branches === 'object' && next.branches !== null)) {
+      next.branches = JSON.stringify(next.branches)
+    }
+    return next
+  }
+
   const normalizeRule = (values: any): any => {
     const actions: WorkflowAction[] = (values.actions || [])
       .filter((a: any) => a?.type)
-      .map((a: any) => ({ type: a.type, payload: a.payload || {} }))
+      .map((a: any) => {
+        const payload = { ...(a.payload || {}) }
+        if (typeof payload.templateParams === 'string') {
+          try { payload.templateParams = JSON.parse(payload.templateParams) } catch {}
+        }
+        if (typeof payload.branches === 'string') {
+          try { payload.branches = JSON.parse(payload.branches) } catch {}
+        }
+        return { type: a.type, payload }
+      })
     const conditionType = values.conditionType || 'all'
     const conditions = (values.conditions || [])
       .filter((c: any) => c?.field && c?.operator)
@@ -222,12 +255,14 @@ export default function WorkflowSettings() {
   const openEdit = (record: WorkflowRule) => {
     setEditing(record)
     const conditionType = record.condition?.any ? 'any' : 'all'
+    const actions = (record.actions || [{ type: record.action, payload: record.payload || {} }])
+      .map((a: any) => ({ ...a, payload: stringifyJsonFields(a.payload) }))
     form.setFieldsValue({
       name: record.name,
       trigger: record.trigger,
       delayMinutes: record.delayMinutes,
       isActive: record.isActive,
-      actions: record.actions || [{ type: record.action, payload: record.payload || {} }],
+      actions,
       conditionType,
       conditions: record.condition?.any || record.condition?.all || [],
     })
@@ -515,10 +550,43 @@ function ActionPayloadForm({ actionName, type }: { actionName: number; type: str
     )
   }
 
-  if (type === 'add_tag') {
+  if (type === 'add_tag' || type === 'remove_tag') {
     return (
       <Form.Item name={[actionName, 'payload', 'tag']} label="标签" rules={[{ required: true }]}>
         <Input placeholder="标签 id，支持变量" />
+      </Form.Item>
+    )
+  }
+
+  if (type === 'set_customer_field') {
+    return (
+      <>
+        <Form.Item name={[actionName, 'payload', 'field']} label="字段" rules={[{ required: true }]} initialValue="notes">
+          <Select options={[
+            { value: 'name', label: '姓名' },
+            { value: 'email', label: '邮箱' },
+            { value: 'notes', label: '客户备注' },
+          ]} />
+        </Form.Item>
+        <Form.Item name={[actionName, 'payload', 'value']} label="值" rules={[{ required: true }]}>
+          <Input.TextArea rows={2} placeholder="支持 {{customerName}} 等变量" />
+        </Form.Item>
+      </>
+    )
+  }
+
+  if (type === 'wait') {
+    return (
+      <Form.Item name={[actionName, 'payload', 'minutes']} label="等待分钟数" rules={[{ required: true }]} initialValue={5}>
+        <InputNumber min={0} style={{ width: '100%' }} />
+      </Form.Item>
+    )
+  }
+
+  if (type === 'parallel') {
+    return (
+      <Form.Item name={[actionName, 'payload', 'branches']} label="分支动作 JSON" rules={[{ required: true }]}>
+        <Input.TextArea rows={4} placeholder={`[[{"type":"send_message","payload":{"message":"分支1"}}],[{"type":"send_message","payload":{"message":"分支2"}}]]`} />
       </Form.Item>
     )
   }
