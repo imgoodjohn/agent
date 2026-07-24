@@ -16,8 +16,6 @@ import {
 import {
   PhoneOutlined,
   MailOutlined,
-  ShoppingCartOutlined,
-  MessageOutlined,
   BookOutlined,
   EditOutlined,
   SaveOutlined,
@@ -27,15 +25,7 @@ import {
 import dayjs from 'dayjs'
 import api from '../utils/api'
 import CustomerTags from './CustomerTags'
-
-interface Order {
-  id: string
-  orderNumber: string
-  totalAmount: number
-  status: string
-  createdAt: string
-  items?: { name?: string; quantity: number; price: number; product?: { name: string } }[]
-}
+import SystemDataPanel from './SystemDataPanel'
 
 interface Memory {
   id: string
@@ -56,19 +46,9 @@ interface Customer {
   createdAt?: string
 }
 
-interface Conversation {
-  id: string
-  status: string
-  lastMessageAt?: string
-  createdAt?: string
-  messages?: any[]
-}
-
 export default function CustomerInfo({ customerId }: { customerId: string }) {
   const [customer, setCustomer] = useState<Customer | null>(null)
-  const [orders, setOrders] = useState<Order[]>([])
   const [memories, setMemories] = useState<Memory[]>([])
-  const [conversations, setConversations] = useState<Conversation[]>([])
   const [loading, setLoading] = useState(false)
   const [notes, setNotes] = useState('')
   const [editingNotes, setEditingNotes] = useState(false)
@@ -83,9 +63,7 @@ export default function CustomerInfo({ customerId }: { customerId: string }) {
       const res = await api.get(`/customers/${customerId}`)
       const data = res.data.customer
       setCustomer(data)
-      setOrders(data.orders || [])
       setMemories(data.memories || [])
-      setConversations(data.conversations || [])
       setNotes(data.notes || '')
     } catch {
       message.error('加载客户详情失败')
@@ -153,28 +131,6 @@ export default function CustomerInfo({ customerId }: { customerId: string }) {
     m.content.toLowerCase().includes(memorySearch.toLowerCase()) ||
     m.tags?.some((t) => t.toLowerCase().includes(memorySearch.toLowerCase()))
   )
-
-  const getOrderStatusColor = (status: string) => {
-    const colors: Record<string, string> = {
-      pending: 'orange',
-      paid: 'blue',
-      shipped: 'cyan',
-      delivered: 'green',
-      cancelled: 'red',
-    }
-    return colors[status] || 'default'
-  }
-
-  const getConversationStatusColor = (status: string) => {
-    const colors: Record<string, string> = {
-      unread: 'red',
-      read: 'blue',
-      processing: 'orange',
-      resolved: 'green',
-      closed: 'default',
-    }
-    return colors[status] || 'default'
-  }
 
   if (!customer) return <Empty description="选择客户查看详情" />
 
@@ -327,84 +283,7 @@ export default function CustomerInfo({ customerId }: { customerId: string }) {
         />
       </Card>
 
-      <Card
-        title={
-          <Space>
-            <MessageOutlined />
-            最近会话
-          </Space>
-        }
-        size="small"
-        style={{ marginBottom: 16 }}
-      >
-        {conversations.length > 0 ? (
-          <List
-            size="small"
-            dataSource={conversations}
-            renderItem={(conv) => (
-              <List.Item>
-                <List.Item.Meta
-                  title={
-                    <Space>
-                      <Tag color={getConversationStatusColor(conv.status)}>{conv.status}</Tag>
-                      <span>{dayjs(conv.lastMessageAt || conv.messages?.[conv.messages.length - 1]?.timestamp || conv.createdAt).format('MM-DD HH:mm')}</span>
-                    </Space>
-                  }
-                  description={conv.messages?.[conv.messages.length - 1]?.content?.slice(0, 40) || '无消息'}
-                />
-              </List.Item>
-            )}
-          />
-        ) : (
-          <Empty description="暂无会话" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-        )}
-      </Card>
-
-      <Card
-        title={
-          <Space>
-            <ShoppingCartOutlined />
-            历史订单
-          </Space>
-        }
-        size="small"
-      >
-        {orders.length > 0 ? (
-          <List
-            size="small"
-            dataSource={orders}
-            renderItem={(order) => (
-              <List.Item>
-                <List.Item.Meta
-                  title={
-                    <Space>
-                      <span>{order.orderNumber}</span>
-                      <Tag color={getOrderStatusColor(order.status)}>{order.status}</Tag>
-                    </Space>
-                  }
-                  description={
-                    <div>
-                      <div style={{ color: '#ff4d4f', fontWeight: 'bold' }}>
-                        ¥{Number(order.totalAmount).toFixed(2)}
-                      </div>
-                      {order.items && order.items.length > 0 && (
-                        <div style={{ fontSize: 12, color: '#666' }}>
-                          {order.items.map((item) => `${item.product?.name || item.name || '商品'} x${item.quantity}`).join(', ')}
-                        </div>
-                      )}
-                      <div style={{ fontSize: 12, color: '#999' }}>
-                        {dayjs(order.createdAt).format('YYYY-MM-DD HH:mm')}
-                      </div>
-                    </div>
-                  }
-                />
-              </List.Item>
-            )}
-          />
-        ) : (
-          <Empty description="暂无订单" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-        )}
-      </Card>
+      <SystemDataPanel customerId={customerId} />
     </div>
   )
 }

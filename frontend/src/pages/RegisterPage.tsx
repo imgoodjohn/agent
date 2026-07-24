@@ -60,7 +60,7 @@ export default function RegisterPage() {
           >
             <Input.Password placeholder="******" />
           </Form.Item>
-          <Form.Item name="role" label="角色" initialValue="admin">
+          <Form.Item name="role" label="角色" initialValue="agent">
             <Select options={[
               { value: 'admin', label: '管理员' },
               { value: 'agent', label: '客服' },

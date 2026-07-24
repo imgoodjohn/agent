@@ -9,6 +9,7 @@ import {
   SettingOutlined,
   LogoutOutlined,
   BellOutlined,
+  NodeIndexOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../store/authStore'
 import { useWebSocketStore } from '../store/websocketStore'
@@ -84,6 +85,11 @@ export default function DashboardLayout() {
       key: '/knowledge',
       icon: <BookOutlined />,
       label: '知识库',
+    },
+    {
+      key: '/workflows',
+      icon: <NodeIndexOutlined />,
+      label: '工作流',
     },
     {
       key: '/settings',

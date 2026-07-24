@@ -1,0 +1,163 @@
+import { useState, useEffect } from 'react'
+import { Card, Table, Button, Space, Tag, message, Tabs } from 'antd'
+import dayjs from 'dayjs'
+import api from '../utils/api'
+
+interface ScheduledMessage {
+  id: string
+  content: string
+  templateName?: string
+  scheduledAt: string
+  sent: boolean
+  sentAt?: string
+  customer?: { phoneNumber: string; name?: string }
+  context?: any
+}
+
+interface FollowUpLog {
+  id: string
+  trigger: string
+  sentAt: string
+  customer?: { phoneNumber: string; name?: string }
+}
+
+export default function WorkflowExecutions() {
+  const [loading, setLoading] = useState(false)
+  const [scheduledMessages, setScheduledMessages] = useState<ScheduledMessage[]>([])
+  const [followUpLogs, setFollowUpLogs] = useState<FollowUpLog[]>([])
+
+  const load = async () => {
+    setLoading(true)
+    try {
+      const res = await api.get('/workflows/executions')
+      setScheduledMessages(res.data.scheduledMessages)
+      setFollowUpLogs(res.data.followUpLogs)
+    } catch {
+      message.error('加载执行记录失败')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load()
+  }, [])
+
+  const runScheduled = async () => {
+    try {
+      const res = await api.post('/workflows/run-scheduled')
+      message.success(`已处理 ${res.data.sent} 条延时消息`)
+      load()
+    } catch {
+      message.error('执行失败')
+    }
+  }
+
+  const runFollowUps = async () => {
+    try {
+      const res = await api.post('/workflows/run-follow-ups')
+      message.success(`跟进处理：发送 ${res.data.sent}，跳过 ${res.data.skipped}`)
+      load()
+    } catch {
+      message.error('执行失败')
+    }
+  }
+
+  const triggerLabel: Record<string, string> = {
+    no_interaction_12h: '12小时未互动',
+    window_expiring_24h: '24小时窗口即将关闭',
+    abandoned: '会话流失',
+  }
+
+  const scheduledColumns = [
+    {
+      title: '客户',
+      render: (_: any, record: ScheduledMessage) =>
+        record.customer?.name || record.customer?.phoneNumber || '-',
+    },
+    { title: '内容 / 模板', dataIndex: 'content', ellipsis: true },
+    {
+      title: '模板名',
+      dataIndex: 'templateName',
+      render: (v?: string) => v || '-',
+    },
+    {
+      title: '计划时间',
+      dataIndex: 'scheduledAt',
+      render: (v: string) => dayjs(v).format('MM-DD HH:mm'),
+    },
+    {
+      title: '状态',
+      dataIndex: 'sent',
+      render: (v: boolean) =>
+        v ? <Tag color="green">已发送</Tag> : <Tag color="orange">待发送</Tag>,
+    },
+    {
+      title: '发送时间',
+      dataIndex: 'sentAt',
+      render: (v?: string) => (v ? dayjs(v).format('MM-DD HH:mm') : '-'),
+    },
+  ]
+
+  const followUpColumns = [
+    {
+      title: '客户',
+      render: (_: any, record: FollowUpLog) =>
+        record.customer?.name || record.customer?.phoneNumber || '-',
+    },
+    {
+      title: '触发器',
+      dataIndex: 'trigger',
+      render: (v: string) => <Tag>{triggerLabel[v] || v}</Tag>,
+    },
+    {
+      title: '发送时间',
+      dataIndex: 'sentAt',
+      render: (v: string) => dayjs(v).format('MM-DD HH:mm'),
+    },
+  ]
+
+  return (
+    <Card
+      title="工作流执行结果"
+      extra={
+        <Space>
+          <Button onClick={runScheduled}>执行延时消息</Button>
+          <Button onClick={runFollowUps}>执行跟进规则</Button>
+          <Button onClick={load}>刷新</Button>
+        </Space>
+      }
+      loading={loading}
+    >
+      <Tabs
+        defaultActiveKey="scheduled"
+        items={[
+          {
+            key: 'scheduled',
+            label: '延时消息',
+            children: (
+              <Table
+                dataSource={scheduledMessages}
+                rowKey="id"
+                columns={scheduledColumns}
+                pagination={{ pageSize: 10 }}
+              />
+            ),
+          },
+          {
+            key: 'followUps',
+            label: '跟进日志',
+            children: (
+              <Table
+                dataSource={followUpLogs}
+                rowKey="id"
+                columns={followUpColumns}
+                pagination={{ pageSize: 10 }}
+              />
+            ),
+          },
+        ]}
+      />
+    </Card>
+  )
+}

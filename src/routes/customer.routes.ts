@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authenticate } from '../middleware/auth';
 import prisma from '../config/database';
 import { asyncHandler } from '../middleware/errorHandler';
+import { serializeDecimals } from '../utils/serialize';
 
 const router = Router();
 
@@ -292,6 +293,66 @@ router.delete(
     });
 
     return res.json({ status: 'success', message: 'Customer deleted successfully' });
+  })
+);
+
+// 聚合客户在系统内的所有相关数据
+router.get(
+  '/:id/system-data',
+  asyncHandler(async (req, res) => {
+    const { id } = req.params;
+
+    const customer = await prisma.customer.findUnique({ where: { id } });
+    if (!customer) {
+      return res.status(404).json({ status: 'error', message: 'Customer not found' });
+    }
+
+    const [conversations, orders, memories, scheduledMessages, followUpLogs, workflowRules] = await Promise.all([
+      prisma.conversation.findMany({
+        where: { customerId: id },
+        orderBy: { lastMessageAt: 'desc' },
+        take: 20,
+      }),
+      prisma.order.findMany({
+        where: { customerId: id },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+        include: { items: { include: { product: { select: { name: true } } } } },
+      }),
+      prisma.customerMemory.findMany({
+        where: { customerId: id },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      }),
+      prisma.scheduledMessage.findMany({
+        where: { customerId: id },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      }),
+      prisma.followUpLog.findMany({
+        where: { customerId: id },
+        orderBy: { sentAt: 'desc' },
+        take: 50,
+      }),
+      prisma.workflowRule.findMany({
+        where: { isActive: true },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      }),
+    ]);
+
+    return res.json({
+      status: 'success',
+      data: serializeDecimals({
+        customer,
+        conversations,
+        orders,
+        memories,
+        scheduledMessages,
+        followUpLogs,
+        workflowRules,
+      }),
+    });
   })
 );
 

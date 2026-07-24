@@ -1,7 +1,7 @@
 import prisma from '../config/database';
 import { logger } from '../utils/logger';
 
-const TEMPLATES: Record<string, string> = {
+const DEFAULT_TEMPLATES: Record<string, string> = {
   no_interaction_12h: '您好，我们注意到您暂时没有回复。如有任何疑问，欢迎随时联系客服。',
   window_expiring_24h: '您好，您的会话窗口即将关闭，这是最后的合规营销消息。如有需要请回复此消息。',
   abandoned: '您好，您之前的咨询还未完成。我们为您准备了专属优惠，回复可继续服务。',
@@ -20,7 +20,7 @@ export class FollowUpService {
       },
       include: {
         customer: {
-          select: { id: true, phoneNumber: true },
+          select: { id: true, phoneNumber: true, tags: true },
         },
       },
     });
@@ -28,15 +28,30 @@ export class FollowUpService {
     let sent = 0;
     let skipped = 0;
 
+    // Pre-load active rules for the three time-based triggers
+    const rules = await prisma.workflowRule.findMany({
+      where: {
+        isActive: true,
+        trigger: { in: ['no_interaction_12h', 'window_expiring_24h', 'abandoned'] },
+      },
+    });
+    const ruleByTrigger: Record<string, typeof rules[0] | undefined> = {};
+    for (const rule of rules) {
+      ruleByTrigger[rule.trigger] = rule;
+    }
+
     for (const conv of conversations) {
       const lastMsg = conv.lastMessageAt;
       const lastCustomerMsg = conv.lastCustomerMessageAt;
 
       // 1. No interaction for 12h
       if (lastMsg && lastMsg < twelveHoursAgo) {
-        const logged = await this.sendFollowUp(conv.customer.id, 'no_interaction_12h', TEMPLATES.no_interaction_12h);
-        if (logged) sent++;
-        else skipped++;
+        const result = await this.processTrigger(
+          conv.customer,
+          'no_interaction_12h',
+          ruleByTrigger['no_interaction_12h']
+        );
+        result ? sent++ : skipped++;
       }
 
       // 2. Meta 24h window expiring within next hour
@@ -45,50 +60,75 @@ export class FollowUpService {
         lastCustomerMsg >= twentyFourHoursAgo &&
         lastCustomerMsg <= twentyThreeHoursAgo
       ) {
-        const logged = await this.sendFollowUp(conv.customer.id, 'window_expiring_24h', TEMPLATES.window_expiring_24h);
-        if (logged) sent++;
-        else skipped++;
+        const result = await this.processTrigger(
+          conv.customer,
+          'window_expiring_24h',
+          ruleByTrigger['window_expiring_24h']
+        );
+        result ? sent++ : skipped++;
       }
 
       // 3. Abandoned conversation (unread and older than 24h)
       if (conv.status === 'unread' && lastMsg && lastMsg < twentyFourHoursAgo) {
-        const logged = await this.sendFollowUp(conv.customer.id, 'abandoned', TEMPLATES.abandoned);
-        if (logged) sent++;
-        else skipped++;
+        const result = await this.processTrigger(
+          conv.customer,
+          'abandoned',
+          ruleByTrigger['abandoned']
+        );
+        result ? sent++ : skipped++;
       }
     }
 
     return { sent, skipped };
   }
 
-  private async sendFollowUp(customerId: string, trigger: string, content: string): Promise<boolean> {
+  private async processTrigger(
+    customer: { id: string; phoneNumber: string; tags: string[] },
+    trigger: string,
+    rule?: { action: string; payload: any; id: string; delayMinutes: number }
+  ): Promise<boolean> {
     try {
       const existing = await prisma.followUpLog.findUnique({
-        where: { customerId_trigger: { customerId, trigger } },
+        where: { customerId_trigger: { customerId: customer.id, trigger } },
       });
 
       if (existing) return false;
 
-      await prisma.$transaction([
-        prisma.scheduledMessage.create({
+      const action = rule?.action || 'send_message';
+      const payload = (rule?.payload as any) || {};
+
+      if (action === 'add_tag') {
+        const tag = payload.tag || DEFAULT_TEMPLATES[trigger]?.slice(0, 10) || trigger;
+        if (!customer.tags.includes(tag)) {
+          await prisma.customer.update({
+            where: { id: customer.id },
+            data: { tags: { push: tag } },
+          });
+        }
+      } else {
+        const content = payload.message || DEFAULT_TEMPLATES[trigger] || trigger;
+        const delayMs = (rule?.delayMinutes || 0) * 60 * 1000;
+        await prisma.scheduledMessage.create({
           data: {
-            customerId,
+            customerId: customer.id,
             content,
-            scheduledAt: new Date(),
+            scheduledAt: new Date(Date.now() + delayMs),
+            context: { trigger, ruleId: rule?.id },
           },
-        }),
-        prisma.followUpLog.create({
-          data: {
-            customerId,
-            trigger,
-            sentAt: new Date(),
-          },
-        }),
-      ]);
+        });
+      }
+
+      await prisma.followUpLog.create({
+        data: {
+          customerId: customer.id,
+          trigger,
+          sentAt: new Date(),
+        },
+      });
 
       return true;
     } catch (error: any) {
-      logger.error('Send follow-up failed', { customerId, trigger, error: error.message });
+      logger.error('Process follow-up trigger failed', { customerId: customer.id, trigger, error: error.message });
       return false;
     }
   }

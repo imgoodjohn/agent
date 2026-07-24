@@ -111,6 +111,9 @@ export default function WorkflowSettings() {
     order_created: 'blue',
     order_status_changed: 'orange',
     conversation_closed: 'purple',
+    no_interaction_12h: 'gold',
+    window_expiring_24h: 'red',
+    abandoned: 'magenta',
   }
 
   const actionColor: Record<string, string> = {
@@ -134,10 +137,13 @@ export default function WorkflowSettings() {
           <Input placeholder="规则名称" />
         </Form.Item>
         <Form.Item name="trigger" initialValue="order_created" rules={[{ required: true }]}>
-          <Select style={{ width: 160 }} options={[
+          <Select style={{ width: 180 }} options={[
             { value: 'order_created', label: '订单创建' },
             { value: 'order_status_changed', label: '订单状态变更' },
             { value: 'conversation_closed', label: '会话关闭' },
+            { value: 'no_interaction_12h', label: '12小时未互动' },
+            { value: 'window_expiring_24h', label: '24小时窗口即将关闭' },
+            { value: 'abandoned', label: '会话流失' },
           ]} />
         </Form.Item>
         <Form.Item name="delayMinutes" initialValue={0} rules={[{ required: true }]}>

@@ -3,7 +3,6 @@ import { Card, Form, Input, InputNumber, Button, message, Tabs, Divider } from '
 import { SaveOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import MetaAdsSettings from '../components/MetaAdsSettings'
-import WorkflowSettings from '../components/WorkflowSettings'
 import CronLogs from '../components/CronLogs'
 import SystemConfigSettings from '../components/SystemConfigSettings'
 
@@ -142,11 +141,6 @@ export default function SettingsPage() {
             key: 'meta',
             label: 'Meta 广告',
             children: <MetaAdsSettings />,
-          },
-          {
-            key: 'workflow',
-            label: '工作流',
-            children: <WorkflowSettings />,
           },
           {
             key: 'logs',

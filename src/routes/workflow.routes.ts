@@ -12,5 +12,7 @@ router.put('/rules/:id', workflowController.updateRule);
 router.delete('/rules/:id', workflowController.deleteRule);
 router.post('/trigger', workflowController.triggerWorkflow);
 router.post('/run-scheduled', workflowController.runScheduledMessages);
+router.post('/run-follow-ups', workflowController.runFollowUps);
+router.get('/executions', workflowController.listExecutions);
 
 export default router;
