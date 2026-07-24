@@ -6,6 +6,10 @@ import { AuthRequest } from '../middleware/auth';
 import { t } from '../utils/i18n';
 import { logger } from '../utils/logger';
 import { serializeDecimals } from '../utils/serialize';
+import { getWebSocketService } from '../services/websocket.service';
+import { WorkflowService } from '../services/workflow.service';
+
+const workflowService = new WorkflowService();
 
 // Validation schemas
 const listConversationsSchema = z.object({
@@ -226,7 +230,17 @@ export const updateConversationStatus = async (
       userId: req.userId,
     });
 
-    // TODO: 通过 WebSocket 通知其他客服
+    const ws = getWebSocketService();
+    if (ws) {
+      ws.broadcastConversationUpdate(id, { status });
+    }
+
+    if (status === 'resolved') {
+      await workflowService.trigger('conversation_closed', {
+        customerId: conversation.customer.id,
+        conversationId: id,
+      });
+    }
 
     res.json({
       status: 'success',
@@ -285,7 +299,10 @@ export const assignConversation = async (
       assignedBy: req.userId,
     });
 
-    // TODO: 通过 WebSocket 通知被分配的客服
+    const ws = getWebSocketService();
+    if (ws && assignedTo) {
+      ws.notifyAssignment(assignedTo, conversation);
+    }
 
     res.json({
       status: 'success',

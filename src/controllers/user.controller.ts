@@ -1,0 +1,116 @@
+import { Response, NextFunction } from 'express';
+import { z } from 'zod';
+import bcrypt from 'bcrypt';
+import prisma from '../config/database';
+import { AppError } from '../middleware/errorHandler';
+import { AuthRequest } from '../middleware/auth';
+import { logger } from '../utils/logger';
+import { serializeDecimals } from '../utils/serialize';
+
+const userSchema = z.object({
+  email: z.string().email(),
+  name: z.string().optional(),
+  role: z.enum(['admin', 'agent']),
+  isActive: z.boolean().optional().default(true),
+  password: z.string().min(6).optional(),
+});
+
+const updateUserSchema = z.object({
+  email: z.string().email().optional(),
+  name: z.string().optional(),
+  role: z.enum(['admin', 'agent']).optional(),
+  isActive: z.boolean().optional(),
+  password: z.string().min(6).optional(),
+});
+
+export const listUsers = async (
+  _req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const users = await prisma.user.findMany({
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, email: true, name: true, role: true, isActive: true, createdAt: true, updatedAt: true },
+    });
+    res.json({ status: 'success', data: { users: serializeDecimals(users) } });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const createUser = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const data = userSchema.parse(req.body);
+    const existing = await prisma.user.findUnique({ where: { email: data.email } });
+    if (existing) {
+      throw new AppError(400, 'Email already exists');
+    }
+
+    const password = data.password || `Temp-${Date.now()}`;
+    const passwordHash = await bcrypt.hash(password, parseInt(process.env.BCRYPT_ROUNDS || '10'));
+
+    const user = await prisma.user.create({
+      data: {
+        email: data.email,
+        name: data.name,
+        role: data.role,
+        isActive: data.isActive,
+        passwordHash,
+      },
+      select: { id: true, email: true, name: true, role: true, isActive: true, createdAt: true, updatedAt: true },
+    });
+
+    logger.info('User created by admin', { userId: user.id, by: req.userId });
+    res.status(201).json({ status: 'success', data: { user: serializeDecimals(user) } });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const updateUser = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { id } = req.params;
+    const data = updateUserSchema.parse(req.body);
+
+    const updateData: any = { ...data };
+    if (data.password) {
+      updateData.passwordHash = await bcrypt.hash(data.password, parseInt(process.env.BCRYPT_ROUNDS || '10'));
+      delete updateData.password;
+    }
+
+    const user = await prisma.user.update({
+      where: { id },
+      data: updateData,
+      select: { id: true, email: true, name: true, role: true, isActive: true, createdAt: true, updatedAt: true },
+    });
+
+    logger.info('User updated', { userId: id, by: req.userId });
+    res.json({ status: 'success', data: { user: serializeDecimals(user) } });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const deleteUser = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { id } = req.params;
+    await prisma.user.delete({ where: { id } });
+    logger.info('User deleted', { userId: id, by: req.userId });
+    res.json({ status: 'success', message: 'User deleted' });
+  } catch (error) {
+    return next(error);
+  }
+};

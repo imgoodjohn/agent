@@ -32,6 +32,7 @@ import metaRoutes from './routes/meta.routes';
 import workflowRoutes from './routes/workflow.routes';
 import tagRoutes from './routes/tag.routes';
 import cronRoutes from './routes/cron.routes';
+import userRoutes from './routes/user.routes';
 
 dotenv.config();
 
@@ -111,6 +112,7 @@ app.use('/api/meta', metaRoutes);
 app.use('/api/workflows', workflowRoutes);
 app.use('/api/tags', tagRoutes);
 app.use('/api/cron', cronRoutes);
+app.use('/api/users', userRoutes);
 
 // Serve frontend static files (single app, no CORS needed)
 const frontendDist = join(process.cwd(), 'frontend', 'dist');

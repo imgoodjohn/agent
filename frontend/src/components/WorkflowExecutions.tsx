@@ -27,10 +27,24 @@ interface FollowUpLog {
   customer?: { phoneNumber: string; name?: string }
 }
 
+interface WorkflowExecution {
+  id: string
+  ruleId?: string
+  ruleName?: string
+  trigger: string
+  customerId: string
+  status: 'pending' | 'success' | 'failed'
+  actions?: any[]
+  error?: string
+  startedAt: string
+  completedAt?: string
+}
+
 export default function WorkflowExecutions() {
   const [loading, setLoading] = useState(false)
   const [scheduledMessages, setScheduledMessages] = useState<ScheduledMessage[]>([])
   const [followUpLogs, setFollowUpLogs] = useState<FollowUpLog[]>([])
+  const [workflowExecutions, setWorkflowExecutions] = useState<WorkflowExecution[]>([])
   const [rules, setRules] = useState<WorkflowRule[]>([])
 
   const load = async () => {
@@ -42,6 +56,7 @@ export default function WorkflowExecutions() {
       ])
       setScheduledMessages(execRes.data.scheduledMessages)
       setFollowUpLogs(execRes.data.followUpLogs)
+      setWorkflowExecutions(execRes.data.workflowExecutions || [])
       setRules(rulesRes.data.rules || [])
     } catch {
       message.error('加载执行记录失败')
@@ -151,6 +166,55 @@ export default function WorkflowExecutions() {
     },
   ]
 
+  const executionColumns = [
+    {
+      title: '规则',
+      dataIndex: 'ruleName',
+      render: (v?: string) => v || '-',
+    },
+    {
+      title: '触发器',
+      dataIndex: 'trigger',
+      render: (v: string) => <Tag>{triggerLabel[v] || v}</Tag>,
+    },
+    {
+      title: '客户 ID',
+      dataIndex: 'customerId',
+      ellipsis: true,
+    },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      render: (v: string) => {
+        if (v === 'success') return <Tag color="green">成功</Tag>
+        if (v === 'failed') return <Tag color="red">失败</Tag>
+        return <Tag color="orange">执行中</Tag>
+      },
+    },
+    {
+      title: '开始时间',
+      dataIndex: 'startedAt',
+      render: (v: string) => dayjs(v).format('MM-DD HH:mm:ss'),
+    },
+    {
+      title: '耗时',
+      render: (_: any, record: WorkflowExecution) =>
+        record.completedAt ? `${dayjs(record.completedAt).diff(dayjs(record.startedAt), 'second')}s` : '-',
+    },
+    {
+      title: '结果',
+      render: (_: any, record: WorkflowExecution) => {
+        if (record.status === 'failed') return <span style={{ color: 'red' }}>{record.error || '失败'}</span>
+        if (record.actions && record.actions.length > 0) {
+          return record.actions.map((a: any, i: number) => (
+            <Tag key={i} color={a.success ? 'green' : 'red'}>{a.type || 'action'}</Tag>
+          ))
+        }
+        return '-'
+      },
+    },
+  ]
+
   return (
     <Card
       title="工作流执行结果"
@@ -164,8 +228,20 @@ export default function WorkflowExecutions() {
       loading={loading}
     >
       <Tabs
-        defaultActiveKey="scheduled"
+        defaultActiveKey="executions"
         items={[
+          {
+            key: 'executions',
+            label: '执行日志',
+            children: (
+              <Table
+                dataSource={workflowExecutions}
+                rowKey="id"
+                columns={executionColumns}
+                pagination={{ pageSize: 10 }}
+              />
+            ),
+          },
           {
             key: 'scheduled',
             label: '延时消息',

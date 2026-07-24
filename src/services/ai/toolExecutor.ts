@@ -3,6 +3,9 @@ import axios from 'axios';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { tagService } from '../tag.service';
+import { WorkflowService } from '../workflow.service';
+
+const workflowService = new WorkflowService();
 
 interface ToolResult {
   success: boolean;
@@ -441,6 +444,10 @@ export class ToolExecutor {
           },
         });
       }
+
+      workflowService.trigger('order_created', { customerId, orderId: order.id }).catch((error: any) => {
+        logger.error('Workflow trigger failed', { error: error.message });
+      });
 
       return {
         success: true,
