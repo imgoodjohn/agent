@@ -34,11 +34,6 @@ services:
     volumes:
       - ./uploads:/app/uploads
       - ./logs:/app/logs
-    command: >
-      sh -c "
-        npx prisma db push --accept-data-loss &&
-        node dist/index.js
-      "
 
 volumes:
   postgres_data:
