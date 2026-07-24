@@ -567,6 +567,11 @@ export class ChatService {
       });
     }
 
+    // 自动根据对话内容打固定标签（手机号、SKU、意向、时间），不重复
+    this.extractAndApplyTags(customerId, userMessages, parsedResponse.intent).catch((error: any) => {
+      logger.error('Auto tagging failed', { error: error.message, customerId });
+    });
+
     const reply = parsedResponse.message || response.content || '';
     let replyZh = parsedResponse.message_zh || '';
     if (!replyZh) {
@@ -584,6 +589,84 @@ export class ChatService {
       requiresHumanReason,
       toolCallCount: iteration,
     };
+  }
+
+  private async extractAndApplyTags(
+    customerId: string,
+    userMessages: Array<{ content: string; inputType: 'text' | 'voice' | 'image' | 'document' | 'mixed' }>,
+    intent?: string
+  ): Promise<void> {
+    const text = userMessages.map((m) => m.content).join('\n');
+    if (!text.trim()) return;
+
+    const customer = await prisma.customer.findUnique({
+      where: { id: customerId },
+      select: { tags: true },
+    });
+    if (!customer) return;
+
+    const existingTags = new Set((customer.tags || []) as string[]);
+    const tagsToAdd: string[] = [];
+
+    // 1. 手机号
+    const phoneRegex = /(?:\+\d{1,3}[\s\-]?)?\(?\d{1,4}\)?[\s\-]?\d{1,4}[\s\-]?\d{1,4}[\s\-]?\d{0,9}/g;
+    const phoneMatches = text.match(phoneRegex) || [];
+    for (const raw of phoneMatches) {
+      const digits = raw.replace(/\D/g, '');
+      if (digits.length >= 7 && digits.length <= 15) {
+        tagsToAdd.push(`phone:${digits}`);
+      }
+    }
+
+    // 2. SKU：匹配商品库中的 SKU
+    const products = await prisma.product.findMany({
+      where: { sku: { not: '' } },
+      select: { sku: true },
+      take: 500,
+    });
+    const lowerText = text.toLowerCase();
+    for (const product of products) {
+      if (!product.sku) continue;
+      const sku = product.sku.trim();
+      if (sku.length < 2) continue;
+      if (lowerText.includes(sku.toLowerCase())) {
+        tagsToAdd.push(`sku:${sku}`);
+      }
+    }
+
+    // 3. 意向等级
+    if (intent && intent.trim()) {
+      const normalizedIntent = intent.trim().toLowerCase().replace(/\s+/g, '_');
+      tagsToAdd.push(`intent:${normalizedIntent}`);
+    }
+
+    // 4. 时间区间 / 相对时间
+    const timePatterns = [
+      '今天', '明天', '后天', '大后天', '本周', '下周', '下下周', '本月', '下月', '今年', '明年',
+      '现在', '马上', '立即', '尽快',
+      '\\d+\\s*分钟?后?', '\\d+\\s*小时?后?', '\\d+\\s*天后?', '\\d+\\s*周后?', '\\d+\\s*个月?后?', '\\d+\\s*年后?',
+      '下周[一二三四五六日]', '下月\\d{1,2}[号日]?', '\\d{1,2}[号日]',
+    ];
+    const timeRegex = new RegExp(timePatterns.join('|'), 'gi');
+    const timeMatches = [...text.matchAll(timeRegex)].map((m) => m[0]?.trim()).filter(Boolean) as string[];
+    for (const phrase of [...new Set(timeMatches)]) {
+      if (phrase.length > 0) {
+        tagsToAdd.push(`time:${phrase}`);
+      }
+    }
+
+    // 去重并按顺序添加
+    const seen = new Set<string>();
+    for (const tag of tagsToAdd) {
+      if (existingTags.has(tag) || seen.has(tag)) continue;
+      seen.add(tag);
+      try {
+        await this.toolExecutor.addCustomerTag({ customerId, tag });
+        existingTags.add(tag);
+      } catch (error: any) {
+        logger.error('Auto add tag failed', { tag, error: error.message });
+      }
+    }
   }
 
   private wrapUserMessage(message: string, inputType: 'text' | 'voice' | 'image' | 'document' | 'mixed', language: string): string {
