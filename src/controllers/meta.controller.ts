@@ -328,3 +328,34 @@ export const getComparison = async (
     return next(error);
   }
 };
+
+export const getInsights = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { accountIds, startDate, endDate, groupBy } = req.query;
+    const ids = accountIds ? String(accountIds).split(',') : undefined;
+    const start = startDate ? new Date(String(startDate)) : undefined;
+    const end = endDate ? new Date(String(endDate)) : undefined;
+    const data = await service.getInsights(ids, start, end, (groupBy as 'day' | 'hour') || 'day');
+    res.json({ status: 'success', data: { insights: serializeDecimals(data) } });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const listAdsets = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { accountId } = req.query;
+    const adsets = await service.getAdsets(accountId ? String(accountId) : undefined);
+    res.json({ status: 'success', data: { adsets: serializeDecimals(adsets) } });
+  } catch (error) {
+    return next(error);
+  }
+};

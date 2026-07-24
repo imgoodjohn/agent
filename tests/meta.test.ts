@@ -78,9 +78,40 @@ describe('Meta Ad Synchronization', () => {
       .reply(200, {
         data: [
           {
+            date_start: '2026-07-24',
+            date_stop: '2026-07-24',
             spend: '50.00',
             impressions: '1000',
             actions: [{ action_type: 'lead', value: '2' }],
+          },
+        ],
+      });
+
+    nock('https://graph.facebook.com')
+      .get(/\/v18\.0\/camp_001\/adsets/)
+      .query(true)
+      .reply(200, {
+        data: [
+          {
+            id: 'adset_001',
+            name: 'Adset 1',
+            status: 'ACTIVE',
+            daily_budget: '5000',
+          },
+        ],
+      });
+
+    nock('https://graph.facebook.com')
+      .get(/\/v18\.0\/adset_001\/insights/)
+      .query(true)
+      .reply(200, {
+        data: [
+          {
+            date_start: '2026-07-24',
+            date_stop: '2026-07-24',
+            spend: '20.00',
+            impressions: '500',
+            actions: [{ action_type: 'lead', value: '1' }],
           },
         ],
       });
@@ -91,6 +122,7 @@ describe('Meta Ad Synchronization', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data.campaigns).toBe(1);
+    expect(res.body.data.adsets).toBe(1);
     expect(res.body.data.spend).toBe(50);
     expect(res.body.data.leads).toBe(2);
 

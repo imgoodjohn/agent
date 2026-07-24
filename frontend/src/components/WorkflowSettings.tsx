@@ -159,6 +159,37 @@ const VariableHint = () => (
   </Popover>
 )
 
+function ConditionValueInput({ name, restField }: { name: number; restField: any }) {
+  return (
+    <Form.Item
+      noStyle
+      shouldUpdate={(prev, cur) => prev?.conditions?.[name]?.operator !== cur?.conditions?.[name]?.operator}
+    >
+      {({ getFieldValue }) => {
+        const operator = getFieldValue(['conditions', name, 'operator'])
+        const isList = operator === 'in' || operator === 'not_in' || operator === 'has_tag' || operator === 'not_has_tag'
+        if (isList) {
+          return (
+            <Form.Item {...restField} name={[name, 'value']} noStyle>
+              <Select
+                mode="tags"
+                tokenSeparators={[',', '，', ' ']}
+                placeholder="输入后回车，支持多个"
+                style={{ width: '100%' }}
+              />
+            </Form.Item>
+          )
+        }
+        return (
+          <Form.Item {...restField} name={[name, 'value']} noStyle>
+            <Input placeholder="值" />
+          </Form.Item>
+        )
+      }}
+    </Form.Item>
+  )
+}
+
 export default function WorkflowSettings() {
   const [rules, setRules] = useState<WorkflowRule[]>([])
   const [loading, setLoading] = useState(false)
@@ -432,9 +463,7 @@ export default function WorkflowSettings() {
                       </Form.Item>
                     </Col>
                     <Col span={7}>
-                      <Form.Item {...restField} name={[name, 'value']} noStyle>
-                        <Input placeholder="值（in/not_in 用英文逗号分隔）" />
-                      </Form.Item>
+                      <ConditionValueInput name={name} restField={restField} />
                     </Col>
                     <Col span={2}>
                       <Button type="link" danger icon={<DeleteOutlined />} onClick={() => remove(name)} />

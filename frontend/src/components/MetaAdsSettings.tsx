@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
-import { Card, Table, Button, Form, Input, Space, message, InputNumber, Select, Switch, Modal, Tag, Tabs, DatePicker, Statistic, Row, Col } from 'antd'
+import { Card, Table, Button, Form, Input, Space, message, InputNumber, Select, Switch, Modal, Tag, Tabs, DatePicker, Statistic, Row, Col, Radio } from 'antd'
 import dayjs from 'dayjs'
+import { Line, Column } from '@ant-design/plots'
 import api from '../utils/api'
 
 interface AdAccount {
@@ -89,12 +90,17 @@ export default function MetaAdsSettings() {
   const [accounts, setAccounts] = useState<AdAccount[]>([])
   const [rules, setRules] = useState<BudgetRule[]>([])
   const [campaigns, setCampaigns] = useState<any[]>([])
+  const [adsets, setAdsets] = useState<any[]>([])
   const [reports, setReports] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
   const [activeTab, setActiveTab] = useState('accounts')
   const [comparisonDateRange, setComparisonDateRange] = useState<[dayjs.Dayjs | null, dayjs.Dayjs | null] | null>(null)
   const [comparison, setComparison] = useState<any>(null)
   const [comparisonLoading, setComparisonLoading] = useState(false)
+  const [insights, setInsights] = useState<any[]>([])
+  const [insightsLoading, setInsightsLoading] = useState(false)
+  const [chartMetric, setChartMetric] = useState('spend')
+  const [chartGroupBy, setChartGroupBy] = useState<'day' | 'hour'>('day')
 
   const [accountModalOpen, setAccountModalOpen] = useState(false)
   const [accountForm] = Form.useForm()
@@ -106,15 +112,17 @@ export default function MetaAdsSettings() {
   const load = async () => {
     setLoading(true)
     try {
-      const [aRes, rRes, cRes, repRes] = await Promise.all([
+      const [aRes, rRes, cRes, adRes, repRes] = await Promise.all([
         api.get('/meta/accounts'),
         api.get('/meta/budget-rules'),
         api.get('/meta/campaigns').catch(() => ({ data: { campaigns: [] } })),
+        api.get('/meta/adsets').catch(() => ({ data: { adsets: [] } })),
         api.get('/meta/reports/daily').catch(() => ({ data: { data: { reports: [] } } })),
       ])
       setAccounts(aRes.data.accounts || [])
       setRules(rRes.data.rules || [])
       setCampaigns(cRes.data.campaigns || [])
+      setAdsets(adRes.data.adsets || [])
       setReports(repRes.data.data?.reports || [])
     } catch {
       message.error('加载失败')
@@ -140,9 +148,27 @@ export default function MetaAdsSettings() {
     }
   }
 
+  const loadInsights = async (dates?: [dayjs.Dayjs | null, dayjs.Dayjs | null] | null, groupBy: 'day' | 'hour' = 'day') => {
+    setInsightsLoading(true)
+    try {
+      const params: any = { groupBy }
+      if (dates?.[0] && dates?.[1]) {
+        params.startDate = dates[0].toISOString()
+        params.endDate = dates[1].toISOString()
+      }
+      const res = await api.get('/meta/insights', { params })
+      setInsights(res.data.data?.insights || [])
+    } catch {
+      message.error('加载趋势数据失败')
+    } finally {
+      setInsightsLoading(false)
+    }
+  }
+
   useEffect(() => {
     load()
     loadComparison()
+    loadInsights()
   }, [])
 
   const handleAddAccount = async (values: any) => {
@@ -353,6 +379,18 @@ export default function MetaAdsSettings() {
     { title: 'ROAS', dataIndex: 'roas', render: (v?: number) => (v ? v.toFixed(2) : '-') },
   ]
 
+  const adsetColumns = [
+    { title: '名称', dataIndex: 'name' },
+    { title: 'Campaign', render: (_: any, record: any) => record.campaign?.name || '-' },
+    { title: '状态', dataIndex: 'status', render: (v: string) => <Tag color={v === 'ACTIVE' ? 'green' : 'default'}>{v}</Tag> },
+    { title: '花费', dataIndex: 'spend' },
+    { title: '展示', dataIndex: 'impressions' },
+    { title: '点击', dataIndex: 'clicks' },
+    { title: '线索', dataIndex: 'leads' },
+    { title: 'CPL', dataIndex: 'cpl', render: (v?: number) => (v ? v.toFixed(2) : '-') },
+    { title: 'ROAS', dataIndex: 'roas', render: (v?: number) => (v ? v.toFixed(2) : '-') },
+  ]
+
   const reportColumns = [
     { title: '账户', render: (_: any, record: any) => record.account?.name || record.accountId },
     { title: '日期', dataIndex: 'reportDate', render: (v: string) => dayjs(v).format('YYYY-MM-DD') },
@@ -463,6 +501,59 @@ export default function MetaAdsSettings() {
             ),
           },
           {
+            key: 'adsets',
+            label: 'Adset 数据',
+            children: (
+              <Table dataSource={adsets} rowKey="id" columns={adsetColumns} pagination={{ pageSize: 10 }} />
+            ),
+          },
+          {
+            key: 'trends',
+            label: '趋势分析',
+            children: (
+              <>
+                <Space style={{ marginBottom: 16 }}>
+                  <DatePicker.RangePicker
+                    value={comparisonDateRange}
+                    onChange={(dates) => {
+                      setComparisonDateRange(dates as [dayjs.Dayjs | null, dayjs.Dayjs | null])
+                      loadInsights(dates as [dayjs.Dayjs | null, dayjs.Dayjs | null], chartGroupBy)
+                    }}
+                    allowClear
+                  />
+                  <Radio.Group value={chartGroupBy} onChange={(e) => { setChartGroupBy(e.target.value); loadInsights(comparisonDateRange, e.target.value) }}>
+                    <Radio.Button value="day">按天</Radio.Button>
+                    <Radio.Button value="hour">按小时</Radio.Button>
+                  </Radio.Group>
+                  <Select value={chartMetric} onChange={setChartMetric} options={metricOptions} style={{ width: 160 }} />
+                  <Button onClick={() => loadInsights(comparisonDateRange, chartGroupBy)}>刷新</Button>
+                </Space>
+                <Line
+                  data={insights}
+                  loading={insightsLoading}
+                  xField="date"
+                  yField={chartMetric}
+                  seriesField="account"
+                  yAxis={{ title: { text: metricLabelMap[chartMetric] || chartMetric } }}
+                  legend={{ position: 'top' }}
+                  smooth
+                  point={{ size: 3, shape: 'circle' }}
+                />
+                <h4 style={{ marginTop: 24 }}>账户对比</h4>
+                <Column
+                  data={insights}
+                  loading={insightsLoading}
+                  xField="date"
+                  yField={chartMetric}
+                  seriesField="account"
+                  isGroup
+                  yAxis={{ title: { text: metricLabelMap[chartMetric] || chartMetric } }}
+                  legend={{ position: 'top' }}
+                />
+              </>
+            ),
+          },
+          {
             key: 'comparison',
             label: '多账户对比',
             children: (
@@ -554,9 +645,24 @@ export default function MetaAdsSettings() {
             <Form.Item name="scope" label="作用范围" rules={[{ required: true }]} style={{ width: 160 }}>
               <Select options={scopeOptions} />
             </Form.Item>
-            {scopeWatch !== 'account' && (
-              <Form.Item name="targetId" label="目标 ID / 名称" rules={[{ required: true }]} style={{ width: 260 }}>
-                <Input placeholder={`例如 ${scopeWatch === 'campaign' ? 'campaign ID' : 'adset ID'}`} />
+            {scopeWatch === 'campaign' && (
+              <Form.Item name="targetId" label="目标 Campaign" rules={[{ required: true }]} style={{ width: 260 }}>
+                <Select
+                  showSearch
+                  placeholder="选择或搜索 campaign"
+                  options={campaigns.map((c: any) => ({ value: c.externalId, label: `${c.name} (${c.externalId})` }))}
+                  filterOption={(input, option) => (option?.label ?? '').toLowerCase().includes(input.toLowerCase())}
+                />
+              </Form.Item>
+            )}
+            {scopeWatch === 'adset' && (
+              <Form.Item name="targetId" label="目标 Adset" rules={[{ required: true }]} style={{ width: 260 }}>
+                <Select
+                  showSearch
+                  placeholder="选择或搜索 adset"
+                  options={adsets.map((a: any) => ({ value: a.externalId, label: `${a.name} (${a.externalId})` }))}
+                  filterOption={(input, option) => (option?.label ?? '').toLowerCase().includes(input.toLowerCase())}
+                />
               </Form.Item>
             )}
           </Space>

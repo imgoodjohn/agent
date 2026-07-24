@@ -344,12 +344,14 @@ model MetaAdAccount {
   updatedAt   DateTime @updatedAt @map("updated_at")
 
   campaigns MetaAdCampaign[]
+  campaignInsights MetaAdCampaignInsight[]
+  adsets    MetaAdAdset[]
   reports   MetaAdReport[]
 
   @@map("meta_ad_accounts")
 }
 
-// Meta Ad Campaign / Adset level data
+// Meta Ad Campaign metadata
 model MetaAdCampaign {
   id              String   @id @default(uuid())
   externalId      String   @unique @map("external_id") @db.VarChar(50)
@@ -372,10 +374,74 @@ model MetaAdCampaign {
   updatedAt       DateTime @updatedAt @map("updated_at")
 
   account MetaAdAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  insights MetaAdCampaignInsight[]
+  adsets   MetaAdAdset[]
 
   @@index([accountId])
   @@index([status])
   @@map("meta_ad_campaigns")
+}
+
+// Hourly / daily campaign insight data
+model MetaAdCampaignInsight {
+  id              String    @id @default(uuid())
+  campaignId      String    @map("campaign_id")
+  accountId       String    @map("account_id")
+  date            DateTime  @db.Date
+  hour            Int?      // null means daily rollup
+  spend           Decimal   @db.Decimal(12, 2)
+  impressions     Int       @default(0)
+  clicks          Int       @default(0)
+  leads           Int       @default(0)
+  conversions     Int       @default(0)
+  conversionValue Decimal?  @map("conversion_value") @db.Decimal(12, 2)
+  ctr             Decimal?  @db.Decimal(10, 4)
+  cpc             Decimal?  @db.Decimal(10, 4)
+  roas            Decimal?  @db.Decimal(10, 4)
+  cpl             Decimal?  @db.Decimal(10, 4)
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  campaign MetaAdCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  account  MetaAdAccount  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, date, hour])
+  @@index([accountId])
+  @@index([accountId, date, hour])
+  @@index([date])
+  @@map("meta_ad_campaign_insights")
+}
+
+// Meta Ad Adset metadata (budget rules can act on adsets)
+model MetaAdAdset {
+  id              String   @id @default(uuid())
+  externalId      String   @unique @map("external_id") @db.VarChar(50)
+  campaignId      String   @map("campaign_id")
+  accountId       String   @map("account_id")
+  name            String   @db.VarChar(255)
+  status          String   @db.VarChar(20)
+  budget          Decimal? @db.Decimal(12, 2)
+  spend           Decimal? @db.Decimal(12, 2)
+  impressions     Int      @default(0)
+  clicks          Int      @default(0)
+  leads           Int      @default(0)
+  conversions     Int      @default(0)
+  conversionValue Decimal? @map("conversion_value") @db.Decimal(12, 2)
+  ctr             Decimal? @db.Decimal(10, 4)
+  cpc             Decimal? @db.Decimal(10, 4)
+  roas            Decimal? @db.Decimal(10, 4)
+  cpl             Decimal? @db.Decimal(10, 4)
+  lastSyncedAt    DateTime? @map("last_synced_at")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  campaign MetaAdCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  account  MetaAdAccount  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@index([campaignId])
+  @@index([status])
+  @@map("meta_ad_adsets")
 }
 
 // Daily aggregated ad report per account

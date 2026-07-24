@@ -10,9 +10,41 @@ function getMetaBaseUrl(): string {
 export interface SyncResult {
   accountId: string;
   campaigns: number;
+  adsets: number;
   spend: number;
   leads: number;
   errors: string[];
+}
+
+interface InsightValues {
+  spend: number;
+  impressions: number;
+  clicks: number;
+  leads: number;
+  conversions: number;
+  conversionValue: number;
+}
+
+function parseInsight(insight: any): InsightValues {
+  const spend = parseFloat(insight.spend || 0) || 0;
+  const impressions = parseInt(insight.impressions || 0, 10) || 0;
+  const clicks = parseInt(insight.clicks || 0, 10) || 0;
+  const leadAction = (insight.actions || []).find((a: any) => a.action_type === 'lead');
+  const leads = leadAction ? parseInt(leadAction.value, 10) || 0 : 0;
+  const conversionAction = (insight.actions || []).find((a: any) => a.action_type === 'offsite_conversion');
+  const conversions = conversionAction ? parseInt(conversionAction.value, 10) || 0 : 0;
+  const conversionValue = parseFloat((insight.action_values || []).find((a: any) => a.action_type === 'offsite_conversion')?.value || 0) || 0;
+  return { spend, impressions, clicks, leads, conversions, conversionValue };
+}
+
+function calculateMetrics(values: InsightValues) {
+  const { spend, impressions, clicks, leads, conversionValue } = values;
+  return {
+    cpl: leads > 0 ? spend / leads : null,
+    ctr: impressions > 0 ? (clicks / impressions) * 100 : null,
+    cpc: clicks > 0 ? spend / clicks : null,
+    roas: spend > 0 ? conversionValue / spend : null,
+  };
 }
 
 export class MetaAdService {
@@ -32,6 +64,12 @@ export class MetaAdService {
     return response.data;
   }
 
+  private toDateOnly(input: string | Date): Date {
+    const d = typeof input === 'string' ? new Date(input) : new Date(input.getTime());
+    d.setHours(0, 0, 0, 0);
+    return d;
+  }
+
   async syncAccount(id: string): Promise<SyncResult> {
     const account = await prisma.metaAdAccount.findUnique({ where: { id } });
     if (!account) {
@@ -44,6 +82,7 @@ export class MetaAdService {
     const result: SyncResult = {
       accountId: account.id,
       campaigns: 0,
+      adsets: 0,
       spend: 0,
       leads: 0,
       errors: [],
@@ -58,28 +97,11 @@ export class MetaAdService {
       const campaigns = campaignsData.data || [];
       result.campaigns = campaigns.length;
 
+      const syncedDates = new Set<string>();
+
       for (const campaign of campaigns) {
         try {
-          const insights = await this.apiGet(`/${campaign.id}/insights`, account.accessToken, {
-            fields: 'spend,impressions,clicks,actions,action_values',
-            date_preset: 'lifetime',
-          });
-
-          const insight = insights.data?.[0] || {};
-          const spend = parseFloat(insight.spend || 0);
-          const impressions = parseInt(insight.impressions || 0, 10);
-          const clicks = parseInt(insight.clicks || 0, 10);
-          const leadAction = (insight.actions || []).find((a: any) => a.action_type === 'lead');
-          const leads = leadAction ? parseInt(leadAction.value, 10) : 0;
-          const conversionAction = (insight.actions || []).find((a: any) => a.action_type === 'offsite_conversion');
-          const conversions = conversionAction ? parseInt(conversionAction.value, 10) : 0;
-          const conversionValue = parseFloat((insight.action_values || []).find((a: any) => a.action_type === 'offsite_conversion')?.value || 0);
-          const cpl = leads > 0 ? spend / leads : null;
-          const ctr = impressions > 0 ? (clicks / impressions) * 100 : null;
-          const cpc = clicks > 0 ? spend / clicks : null;
-          const roas = spend > 0 ? conversionValue / spend : null;
-
-          await prisma.metaAdCampaign.upsert({
+          const campaignRecord = await prisma.metaAdCampaign.upsert({
             where: { externalId: campaign.id },
             create: {
               externalId: campaign.id,
@@ -87,38 +109,42 @@ export class MetaAdService {
               name: campaign.name || '',
               status: campaign.status || 'UNKNOWN',
               budget: campaign.daily_budget ? parseFloat(campaign.daily_budget) / 100 : null,
-              spend,
-              impressions,
-              clicks,
-              leads,
-              conversions,
-              conversionValue,
-              cpl,
-              ctr,
-              cpc,
-              roas,
-              lastSyncedAt: new Date(),
             },
             update: {
               name: campaign.name || undefined,
               status: campaign.status || undefined,
               budget: campaign.daily_budget ? parseFloat(campaign.daily_budget) / 100 : undefined,
-              spend,
-              impressions,
-              clicks,
-              leads,
-              conversions,
-              conversionValue,
-              cpl,
-              ctr,
-              cpc,
-              roas,
-              lastSyncedAt: new Date(),
             },
           });
 
-          result.spend += spend;
-          result.leads += leads;
+          await this.syncCampaignInsights(campaignRecord, account.accessToken, syncedDates);
+          await this.syncAdsets(campaignRecord, account.accessToken, result);
+
+          const latest = await prisma.metaAdCampaignInsight.findFirst({
+            where: { campaignId: campaignRecord.id },
+            orderBy: [{ date: 'desc' }, { hour: 'desc' }],
+          });
+
+          if (latest) {
+            await prisma.metaAdCampaign.update({
+              where: { id: campaignRecord.id },
+              data: {
+                spend: latest.spend,
+                impressions: latest.impressions,
+                clicks: latest.clicks,
+                leads: latest.leads,
+                conversions: latest.conversions,
+                conversionValue: latest.conversionValue,
+                cpl: latest.cpl,
+                ctr: latest.ctr,
+                cpc: latest.cpc,
+                roas: latest.roas,
+                lastSyncedAt: new Date(),
+              },
+            });
+            result.spend += latest.spend.toNumber();
+            result.leads += latest.leads;
+          }
         } catch (error: any) {
           logger.error('Sync campaign failed', { campaignId: campaign.id, error: error.message });
           result.errors.push(`Campaign ${campaign.id}: ${error.message}`);
@@ -130,7 +156,9 @@ export class MetaAdService {
         data: { lastSyncedAt: new Date() },
       });
 
-      await this.aggregateDailyReport(account.id);
+      for (const dateStr of syncedDates) {
+        await this.aggregateDailyReport(account.id, new Date(dateStr));
+      }
     } catch (error: any) {
       logger.error('Sync Meta ad account failed', { accountId: account.id, error: error.message });
       result.errors.push(error.message);
@@ -139,7 +167,144 @@ export class MetaAdService {
     return result;
   }
 
-  async syncAllAccounts(threshold?: { mode?: 'all' | 'any' | 'spend'; minSpend?: number; minLeads?: number; minConversions?: number }): Promise<SyncResult[]> {
+  private async syncCampaignInsights(
+    campaign: { id: string; accountId: string; externalId: string },
+    token: string,
+    syncedDates: Set<string>
+  ): Promise<void> {
+    const insightsData = await this.apiGet(`/${campaign.externalId}/insights`, token, {
+      fields: 'spend,impressions,clicks,actions,action_values',
+      date_preset: 'last_2_days',
+      time_increment: 'all_days',
+    });
+
+    const rows = insightsData.data || [];
+    for (const insight of rows) {
+      const values = parseInsight(insight);
+      const date = this.toDateOnly(insight.date_start || insight.date_stop || new Date());
+      syncedDates.add(date.toISOString());
+      const metrics = calculateMetrics(values);
+      const dailyWhere = { campaignId: campaign.id, date, hour: null as number | null };
+      const existingDaily = await prisma.metaAdCampaignInsight.findFirst({ where: dailyWhere });
+      if (existingDaily) {
+        await prisma.metaAdCampaignInsight.update({
+          where: { id: existingDaily.id },
+          data: { ...values, ...metrics },
+        });
+      } else {
+        await prisma.metaAdCampaignInsight.create({
+          data: {
+            campaignId: campaign.id,
+            accountId: campaign.accountId,
+            date,
+            hour: null,
+            ...values,
+            ...metrics,
+          },
+        });
+      }
+    }
+
+    // Attempt hourly breakdown for today; gracefully fall back if API rejects
+    try {
+      const todayStr = new Date().toISOString().split('T')[0];
+      const hourlyData = await this.apiGet(`/${campaign.externalId}/insights`, token, {
+        fields: 'spend,impressions,clicks,actions,action_values',
+        time_range: JSON.stringify({ since: todayStr, until: todayStr }),
+        time_increment: 1,
+      });
+      const hourlyRows = hourlyData.data || [];
+      for (const row of hourlyRows) {
+        const hour = row.hourly_stats_aggregated_by_advertiser_time_zone
+          ? parseInt(String(row.hourly_stats_aggregated_by_advertiser_time_zone).split(':')[0], 10)
+          : undefined;
+        if (Number.isNaN(hour as number)) continue;
+        const values = parseInsight(row);
+        const date = this.toDateOnly(row.date_start || todayStr);
+        const metrics = calculateMetrics(values);
+        if (hour === undefined) continue;
+        const existingHourly = await prisma.metaAdCampaignInsight.findFirst({
+          where: { campaignId: campaign.id, date, hour },
+        });
+        if (existingHourly) {
+          await prisma.metaAdCampaignInsight.update({
+            where: { id: existingHourly.id },
+            data: { ...values, ...metrics },
+          });
+        } else {
+          await prisma.metaAdCampaignInsight.create({
+            data: {
+              campaignId: campaign.id,
+              accountId: campaign.accountId,
+              date,
+              hour,
+              ...values,
+              ...metrics,
+            },
+          });
+        }
+      }
+    } catch (e: any) {
+      logger.debug('Hourly Meta insights not available', { campaignId: campaign.externalId, error: e.message });
+    }
+  }
+
+  private async syncAdsets(
+    campaign: { id: string; accountId: string; externalId: string },
+    token: string,
+    result: SyncResult
+  ): Promise<void> {
+    const adsetsData = await this.apiGet(`/${campaign.externalId}/adsets`, token, {
+      fields: 'id,name,status,daily_budget,budget_remaining',
+      limit: 100,
+    });
+
+    const adsets = adsetsData.data || [];
+    result.adsets += adsets.length;
+
+    for (const adset of adsets) {
+      try {
+        const insights = await this.apiGet(`/${adset.id}/insights`, token, {
+          fields: 'spend,impressions,clicks,actions,action_values',
+          date_preset: 'last_2_days',
+          time_increment: 'all_days',
+        });
+
+        const latest = (insights.data || [])[0] || {};
+        const values = parseInsight(latest);
+        const metrics = calculateMetrics(values);
+
+        await prisma.metaAdAdset.upsert({
+          where: { externalId: adset.id },
+          create: {
+            externalId: adset.id,
+            campaignId: campaign.id,
+            accountId: campaign.accountId,
+            name: adset.name || '',
+            status: adset.status || 'UNKNOWN',
+            budget: adset.daily_budget ? parseFloat(adset.daily_budget) / 100 : null,
+            ...values,
+            ...metrics,
+            lastSyncedAt: new Date(),
+          },
+          update: {
+            campaignId: campaign.id,
+            accountId: campaign.accountId,
+            name: adset.name || undefined,
+            status: adset.status || undefined,
+            budget: adset.daily_budget ? parseFloat(adset.daily_budget) / 100 : undefined,
+            ...values,
+            ...metrics,
+            lastSyncedAt: new Date(),
+          },
+        });
+      } catch (error: any) {
+        logger.error('Sync adset failed', { adsetId: adset.id, error: error.message });
+      }
+    }
+  }
+
+  async syncAllAccounts(threshold?: { mode?: 'all' | 'any' | 'spend' | 'disabled'; minSpend?: number; minLeads?: number; minConversions?: number }): Promise<SyncResult[]> {
     const accounts = await prisma.metaAdAccount.findMany({ where: { isActive: true } });
     const results: SyncResult[] = [];
     for (const account of accounts) {
@@ -177,17 +342,20 @@ export class MetaAdService {
     }
   }
 
-  async aggregateDailyReport(accountId: string): Promise<void> {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+  async aggregateDailyReport(accountId: string, date?: Date): Promise<void> {
+    const targetDate = date ? new Date(date) : new Date();
+    targetDate.setHours(0, 0, 0, 0);
 
-    const campaigns = await prisma.metaAdCampaign.findMany({ where: { accountId } });
-    const totalSpend = campaigns.reduce((sum, c) => sum + (c.spend?.toNumber() || 0), 0);
-    const totalImpressions = campaigns.reduce((sum, c) => sum + c.impressions, 0);
-    const totalClicks = campaigns.reduce((sum, c) => sum + c.clicks, 0);
-    const totalLeads = campaigns.reduce((sum, c) => sum + c.leads, 0);
-    const totalConversions = campaigns.reduce((sum, c) => sum + c.conversions, 0);
-    const totalConversionValue = campaigns.reduce((sum, c) => sum + (c.conversionValue?.toNumber() || 0), 0);
+    const insights = await prisma.metaAdCampaignInsight.findMany({
+      where: { accountId, date: targetDate, hour: null },
+    });
+
+    const totalSpend = insights.reduce((sum, i) => sum + i.spend.toNumber(), 0);
+    const totalImpressions = insights.reduce((sum, i) => sum + i.impressions, 0);
+    const totalClicks = insights.reduce((sum, i) => sum + i.clicks, 0);
+    const totalLeads = insights.reduce((sum, i) => sum + i.leads, 0);
+    const totalConversions = insights.reduce((sum, i) => sum + i.conversions, 0);
+    const totalConversionValue = insights.reduce((sum, i) => sum + (i.conversionValue?.toNumber() || 0), 0);
     const cpl = totalLeads > 0 ? totalSpend / totalLeads : null;
     const ctr = totalImpressions > 0 ? (totalClicks / totalImpressions) * 100 : null;
     const cpc = totalClicks > 0 ? totalSpend / totalClicks : null;
@@ -197,12 +365,12 @@ export class MetaAdService {
       where: {
         accountId_reportDate: {
           accountId,
-          reportDate: today,
+          reportDate: targetDate,
         },
       },
       create: {
         accountId,
-        reportDate: today,
+        reportDate: targetDate,
         spend: totalSpend,
         impressions: totalImpressions,
         clicks: totalClicks,
@@ -229,20 +397,78 @@ export class MetaAdService {
     });
   }
 
-  private getMetricValue(campaign: any, metric: string): number {
+  async getInsights(accountIds?: string[], startDate?: Date, endDate?: Date, groupBy: 'day' | 'hour' = 'day') {
+    const start = startDate || new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    start.setHours(0, 0, 0, 0);
+    const end = endDate || new Date();
+    end.setHours(23, 59, 59, 999);
+
+    const where: any = {
+      date: { gte: start, lte: end },
+    };
+    if (accountIds && accountIds.length > 0) {
+      where.accountId = { in: accountIds };
+    }
+    if (groupBy === 'hour') {
+      where.hour = { not: null };
+    } else {
+      where.hour = null;
+    }
+
+    const insights = await prisma.metaAdCampaignInsight.findMany({
+      where,
+      include: { campaign: { select: { accountId: true } } },
+      orderBy: [{ date: 'asc' }, { hour: 'asc' }],
+    });
+
+    const accounts = await prisma.metaAdAccount.findMany({ select: { id: true, name: true } });
+    const accountMap = new Map(accounts.map((a) => [a.id, a.name || a.id]));
+
+    const grouped = new Map<string, any>();
+    for (const i of insights) {
+      const dateKey = groupBy === 'hour' && i.hour !== null
+        ? `${i.date.toISOString().split('T')[0]} ${String(i.hour).padStart(2, '0')}:00`
+        : i.date.toISOString().split('T')[0];
+      const accountName = accountMap.get(i.accountId) || i.accountId;
+      const key = `${dateKey}|${accountName}`;
+      if (!grouped.has(key)) {
+        grouped.set(key, { date: dateKey, account: accountName, spend: 0, impressions: 0, clicks: 0, leads: 0, conversions: 0 });
+      }
+      const entry = grouped.get(key);
+      entry.spend += i.spend.toNumber();
+      entry.impressions += i.impressions;
+      entry.clicks += i.clicks;
+      entry.leads += i.leads;
+      entry.conversions += i.conversions;
+    }
+
+    return Array.from(grouped.values());
+  }
+
+  async getAdsets(accountId?: string) {
+    const where: any = {};
+    if (accountId) where.accountId = accountId;
+    return prisma.metaAdAdset.findMany({
+      where,
+      include: { campaign: { select: { name: true, externalId: true } } },
+      orderBy: { updatedAt: 'desc' },
+    });
+  }
+
+  private getMetricValue(entity: any, metric: string): number {
     switch (metric) {
       case 'cpl':
-        return campaign.cpl?.toNumber() || 0;
+        return entity.cpl?.toNumber() || 0;
       case 'spend':
-        return campaign.spend?.toNumber() || 0;
+        return entity.spend?.toNumber() || 0;
       case 'roas':
-        return campaign.roas?.toNumber() || 0;
+        return entity.roas?.toNumber() || 0;
       case 'ctr':
-        return campaign.ctr?.toNumber() || 0;
+        return entity.ctr?.toNumber() || 0;
       case 'cpc':
-        return campaign.cpc?.toNumber() || 0;
+        return entity.cpc?.toNumber() || 0;
       case 'conversions':
-        return campaign.conversions || 0;
+        return entity.conversions || 0;
       default:
         return 0;
     }
@@ -262,35 +488,52 @@ export class MetaAdService {
     const results: any[] = [];
 
     for (const rule of rules) {
-      const where: any = {};
-      if (rule.action === 'pause') {
-        where.status = { not: 'PAUSED' };
-      } else if (rule.action === 'activate') {
-        where.status = 'PAUSED';
+      const entities: any[] = [];
+
+      if (rule.scope === 'adset') {
+        const where: any = {};
+        if (rule.action === 'pause') where.status = { not: 'PAUSED' };
+        else if (rule.action === 'activate') where.status = 'PAUSED';
+        else where.status = { not: 'PAUSED' };
+
+        if (rule.targetId) {
+          where.OR = [
+            { externalId: { contains: rule.targetId } },
+            { name: { contains: rule.targetId } },
+          ];
+        }
+
+        entities.push(...await prisma.metaAdAdset.findMany({
+          where,
+          include: { account: true },
+        }));
       } else {
-        where.status = { not: 'PAUSED' };
+        const where: any = {};
+        if (rule.action === 'pause') where.status = { not: 'PAUSED' };
+        else if (rule.action === 'activate') where.status = 'PAUSED';
+        else where.status = { not: 'PAUSED' };
+
+        if (rule.scope !== 'account' && rule.targetId) {
+          where.OR = [
+            { externalId: { contains: rule.targetId } },
+            { name: { contains: rule.targetId } },
+          ];
+        }
+
+        entities.push(...await prisma.metaAdCampaign.findMany({
+          where,
+          include: { account: true },
+        }));
       }
 
-      if (rule.scope !== 'account' && rule.targetId) {
-        where.OR = [
-          { externalId: { contains: rule.targetId } },
-          { name: { contains: rule.targetId } },
-        ];
-      }
-
-      const campaigns = await prisma.metaAdCampaign.findMany({
-        where,
-        include: { account: true },
-      });
-
-      for (const campaign of campaigns) {
-        const value = this.getMetricValue(campaign, rule.metric);
+      for (const entity of entities) {
+        const value = this.getMetricValue(entity, rule.metric);
         const threshold = rule.threshold.toNumber();
 
         if (!this.compare(value, threshold, rule.operator)) continue;
 
-        let newStatus = campaign.status;
-        let newBudget = campaign.budget?.toNumber() || 0;
+        let newStatus = entity.status;
+        let newBudget = entity.budget?.toNumber() || 0;
         const currentBudget = newBudget;
 
         if (rule.action === 'pause') {
@@ -307,32 +550,43 @@ export class MetaAdService {
           newBudget = Math.max(0, currentBudget - delta);
         }
 
-        const statusChanged = newStatus !== campaign.status;
+        const statusChanged = newStatus !== entity.status;
         const budgetChanged = Math.abs(newBudget - currentBudget) > 0.001;
+
         if (statusChanged || budgetChanged) {
           try {
             const postPayload: any = {};
             if (statusChanged) postPayload.status = newStatus;
             if (budgetChanged) postPayload.daily_budget = Math.round(newBudget * 100);
-            await this.apiPost(`/${campaign.externalId}`, campaign.account.accessToken, postPayload);
+            await this.apiPost(`/${entity.externalId}`, entity.account.accessToken, postPayload);
 
-            await prisma.metaAdCampaign.update({
-              where: { id: campaign.id },
-              data: { status: newStatus, budget: newBudget },
-            });
+            if (rule.scope === 'adset') {
+              await prisma.metaAdAdset.update({
+                where: { id: entity.id },
+                data: { status: newStatus, budget: newBudget },
+              });
+            } else {
+              await prisma.metaAdCampaign.update({
+                where: { id: entity.id },
+                data: { status: newStatus, budget: newBudget },
+              });
+            }
 
             results.push({
-              campaignId: campaign.id,
+              entityId: entity.id,
+              externalId: entity.externalId,
               ruleId: rule.id,
               action: rule.action,
+              scope: rule.scope,
               newStatus,
               newBudget,
             });
           } catch (error: any) {
-            logger.error('Apply budget rule failed', { campaignId: campaign.id, error: error.message });
+            logger.error('Apply budget rule failed', { entityId: entity.id, error: error.message });
             results.push({
-              campaignId: campaign.id,
+              entityId: entity.id,
               ruleId: rule.id,
+              action: rule.action,
               error: error.message,
             });
           }
@@ -344,7 +598,7 @@ export class MetaAdService {
   }
 
   async getDailyReport(accountId?: string, date?: Date) {
-    const targetDate = date || new Date();
+    const targetDate = date ? new Date(date) : new Date();
     targetDate.setHours(0, 0, 0, 0);
 
     const where: any = { reportDate: targetDate };

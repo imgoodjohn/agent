@@ -467,10 +467,18 @@ export class WorkflowService {
         if (Array.isArray(actual)) return !actual.some((v) => list.includes(this.valueToString(v)));
         return !list.includes(actualStr);
       }
-      case 'has_tag':
-        return Array.isArray(actual) && actual.some((v) => this.valueToString(v) === expectedStr);
-      case 'not_has_tag':
-        return Array.isArray(actual) && !actual.some((v) => this.valueToString(v) === expectedStr);
+      case 'has_tag': {
+        const tags = this.parseList(expected);
+        if (!Array.isArray(actual)) return false;
+        const actualSet = new Set(actual.map((v) => this.valueToString(v)));
+        return tags.every((t) => actualSet.has(t));
+      }
+      case 'not_has_tag': {
+        const tags = this.parseList(expected);
+        if (!Array.isArray(actual)) return false;
+        const actualSet = new Set(actual.map((v) => this.valueToString(v)));
+        return !tags.some((t) => actualSet.has(t));
+      }
       default:
         return false;
     }
