@@ -32,6 +32,10 @@ const triggerSchema = z.object({
   status: z.string().optional(),
 });
 
+const triggerRuleSchema = z.object({
+  customerId: z.string().uuid(),
+});
+
 const service = new WorkflowService();
 
 export const createRule = async (
@@ -104,6 +108,21 @@ export const triggerWorkflow = async (
       status: data.status,
     });
     res.json({ status: 'success', message: 'Workflow triggered' });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+export const triggerRuleById = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { id } = req.params;
+    const data = triggerRuleSchema.parse(req.body);
+    await service.triggerRuleById(id, data.customerId);
+    res.json({ status: 'success', message: 'Rule triggered' });
   } catch (error) {
     return next(error);
   }

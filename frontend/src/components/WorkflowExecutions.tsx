@@ -14,6 +14,12 @@ interface ScheduledMessage {
   context?: any
 }
 
+interface WorkflowRule {
+  id: string
+  name: string
+  trigger: string
+}
+
 interface FollowUpLog {
   id: string
   trigger: string
@@ -25,13 +31,18 @@ export default function WorkflowExecutions() {
   const [loading, setLoading] = useState(false)
   const [scheduledMessages, setScheduledMessages] = useState<ScheduledMessage[]>([])
   const [followUpLogs, setFollowUpLogs] = useState<FollowUpLog[]>([])
+  const [rules, setRules] = useState<WorkflowRule[]>([])
 
   const load = async () => {
     setLoading(true)
     try {
-      const res = await api.get('/workflows/executions')
-      setScheduledMessages(res.data.scheduledMessages)
-      setFollowUpLogs(res.data.followUpLogs)
+      const [execRes, rulesRes] = await Promise.all([
+        api.get('/workflows/executions'),
+        api.get('/workflows/rules'),
+      ])
+      setScheduledMessages(execRes.data.scheduledMessages)
+      setFollowUpLogs(execRes.data.followUpLogs)
+      setRules(rulesRes.data.rules || [])
     } catch {
       message.error('加载执行记录失败')
     } finally {
@@ -69,6 +80,21 @@ export default function WorkflowExecutions() {
     abandoned: '会话流失',
   }
 
+  const getRuleName = (record: ScheduledMessage | FollowUpLog) => {
+    const ctx = (record as ScheduledMessage).context
+    const ruleId = ctx?.ruleId
+    if (ruleId) {
+      const rule = rules.find((r) => r.id === ruleId)
+      if (rule) return rule.name
+    }
+    const trigger = (record as FollowUpLog).trigger
+    if (trigger) {
+      const rule = rules.find((r) => r.trigger === trigger)
+      if (rule) return rule.name
+    }
+    return '-'
+  }
+
   const scheduledColumns = [
     {
       title: '客户',
@@ -97,6 +123,10 @@ export default function WorkflowExecutions() {
       dataIndex: 'sentAt',
       render: (v?: string) => (v ? dayjs(v).format('MM-DD HH:mm') : '-'),
     },
+    {
+      title: '规则',
+      render: (_: any, record: ScheduledMessage) => getRuleName(record),
+    },
   ]
 
   const followUpColumns = [
@@ -114,6 +144,10 @@ export default function WorkflowExecutions() {
       title: '发送时间',
       dataIndex: 'sentAt',
       render: (v: string) => dayjs(v).format('MM-DD HH:mm'),
+    },
+    {
+      title: '规则',
+      render: (_: any, record: FollowUpLog) => getRuleName(record),
     },
   ]
 
