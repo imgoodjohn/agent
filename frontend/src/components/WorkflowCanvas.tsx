@@ -69,6 +69,7 @@ const actionLabelMap: Record<string, string> = {
   remove_tag: '移除标签',
   set_customer_field: '设置客户字段',
   request_takeover: '请求人工接管',
+  assign_to_user: '请求人工接管',
   update_status: '更新会话状态',
   notify_webhook: 'Webhook 通知',
   wait: '等待',
