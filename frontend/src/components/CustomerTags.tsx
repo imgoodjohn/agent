@@ -44,8 +44,11 @@ function getPrefixMeta(tagId: string) {
   return null
 }
 
-function stripPrefix(name: string, prefix: string): string {
-  return name.replace(new RegExp(`^${prefix}:`, 'i'), '').trim()
+function stripPrefix(name: string): string {
+  // 兼容中英文前缀和全角/半角冒号
+  const idx = name.search(/[:：]/)
+  if (idx >= 0) return name.slice(idx + 1).trim()
+  return name.trim()
 }
 
 export default function CustomerTags({ tags = [], size = 'default', showIcon = false }: CustomerTagsProps) {
@@ -76,7 +79,7 @@ export default function CustomerTags({ tags = [], size = 'default', showIcon = f
 
           if (meta) {
             label = meta.meta.label
-            display = stripPrefix(display, meta.prefix)
+            display = stripPrefix(display)
             if (!display) display = meta.value
           }
 
