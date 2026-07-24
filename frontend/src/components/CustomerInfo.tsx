@@ -114,14 +114,14 @@ export default function CustomerInfo({ customerId }: { customerId: string }) {
         )}
       </Card>
 
-      <Card title="客户备注（人工）" size="small" style={{ marginBottom: 16 }}>
+      <Card title="客户备注" size="small" style={{ marginBottom: 16 }}>
         {editingNotes ? (
           <>
             <Input.TextArea
               rows={4}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="输入客服备注，仅人工可见"
+              placeholder="输入客户备注"
             />
             <Button
               type="primary"

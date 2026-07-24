@@ -582,6 +582,34 @@ export class ToolExecutor {
     }
   }
 
+  // 创建/更新标签定义（id 可包含中文）
+  async createTag(params: {
+    id: string;
+    name?: string;
+    color?: string;
+  }): Promise<ToolResult> {
+    try {
+      const { id, name, color } = params;
+      if (!id?.trim()) return { success: false, error: 'Tag id is required' };
+      const tag = await tagService.createTag({ id: id.trim(), name: name || id, color });
+      return { success: true, data: tag };
+    } catch (error: any) {
+      logger.error('Create tag failed', { error: error.message, params });
+      return { success: false, error: error.message };
+    }
+  }
+
+  // 列出所有标签定义
+  async listTags(): Promise<ToolResult> {
+    try {
+      const tags = await tagService.listTags();
+      return { success: true, data: tags };
+    } catch (error: any) {
+      logger.error('List tags failed', { error: error.message });
+      return { success: false, error: error.message };
+    }
+  }
+
   // 列出数据库中所有产品标签并去重
   async listProductTags(): Promise<ToolResult> {
     try {
@@ -684,6 +712,10 @@ export class ToolExecutor {
         return this.deleteCustomerTag(params);
       case 'list_customer_tags':
         return this.listCustomerTags(params);
+      case 'create_tag':
+        return this.createTag(params);
+      case 'list_tags':
+        return this.listTags();
       case 'list_product_tags':
         return this.listProductTags();
       case 'search_external_network':

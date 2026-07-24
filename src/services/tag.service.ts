@@ -48,6 +48,21 @@ export class TagService {
   }
 
   /**
+   * 创建或更新一个标签定义。id 支持中文，name 用于展示。
+   */
+  async createTag(input: { id: string; name: string; color?: string }) {
+    const id = input.id.trim().slice(0, 50);
+    const name = input.name.trim() || id;
+    const color = input.color?.trim() || undefined;
+
+    return prisma.tag.upsert({
+      where: { id },
+      create: { id, name, color },
+      update: { name, color },
+    });
+  }
+
+  /**
    * 把输入（id 或 name）解析为 tag id。优先精确匹配 id，再按 name 查找。
    */
   async resolveTagId(value: string): Promise<string | null> {

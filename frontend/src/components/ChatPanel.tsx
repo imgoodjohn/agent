@@ -93,7 +93,6 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
         return
       }
 
-      // 在新窗口打开订单列表（这里简化为显示订单信息）
       Modal.info({
         title: `${conversation.customer.name || conversation.customer.phoneNumber} 的订单`,
         width: 800,
@@ -155,17 +154,14 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                 border: isAgent ? '1px solid #ffd591' : 'none',
               }}
             >
-              {/* 语音消息 */}
               {msg.type === 'voice' && msg.audioUrl && (
                 <div style={{ marginBottom: 8 }}>
                   <audio controls src={msg.audioUrl} style={{ maxWidth: '100%' }} />
                 </div>
               )}
 
-              {/* 消息内容 */}
               <div>{msg.content}</div>
 
-              {/* 中文翻译（如果有） */}
               {msg.contentZh && msg.contentZh !== msg.content && (
                 <div style={{ marginTop: 8, padding: 8, background: '#fff', borderRadius: 4 }}>
                   <Tag color="blue">中文</Tag>
@@ -173,7 +169,6 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                 </div>
               )}
 
-              {/* 语言标签 */}
               {msg.language && (
                 <Tag style={{ marginTop: 8 }} color="geekblue">
                   {msg.language.toUpperCase()}
@@ -201,7 +196,7 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
     <Card
       title={`与 ${conversation.customer.name || conversation.customer.phoneNumber} 的对话`}
       style={{ height: '100%', display: 'flex', flexDirection: 'column' }}
-      styles={{ body: { flex: 1, overflowY: 'auto', padding: 16 } }}
+      styles={{ header: { flexShrink: 0 }, body: { flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', padding: 0 } }}
       extra={
         <Space>
           {conversation.assignedTo && (
@@ -222,13 +217,12 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
         </Space>
       }
     >
-      <div style={{ flex: 1, overflowY: 'auto' }}>
+      <div style={{ flex: 1, overflowY: 'auto', padding: 16 }}>
         {conversation.messages.map(renderMessage)}
         <div ref={messagesEndRef} />
       </div>
 
-      <div style={{ borderTop: '1px solid #f0f0f0', paddingTop: 16 }}>
-        {/* 24小时窗口提示 */}
+      <div style={{ borderTop: '1px solid #f0f0f0', padding: 16, flexShrink: 0 }}>
         {conversation.is24HourWindowOpen === false && (
           <div style={{ marginBottom: 12, padding: 8, background: '#fff7e6', borderRadius: 4, fontSize: 12 }}>
             Meta 24小时窗口已关闭，只能发送预设模板消息

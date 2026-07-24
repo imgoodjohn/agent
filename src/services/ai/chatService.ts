@@ -158,6 +158,33 @@ const TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'create_tag',
+      description: 'Create or update a tag definition. id can be Chinese or English; name is the display label.',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'Tag unique id, e.g. vip or 重要客户' },
+          name: { type: 'string', description: 'Display name, e.g. VIP or 重要客户' },
+          color: { type: 'string', description: 'Optional Ant Design color: blue, green, red, gold, orange, purple, magenta, cyan, lime, geekblue' },
+        },
+        required: ['id'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_tags',
+      description: 'List all tag definitions with id, name and color',
+      parameters: {
+        type: 'object',
+        properties: {},
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'list_product_tags',
       description: 'List all unique product tags in the database',
       parameters: {
