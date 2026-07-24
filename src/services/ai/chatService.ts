@@ -158,8 +158,24 @@ const TOOLS = [
   {
     type: 'function',
     function: {
-      name: 'list_product_tags',
-      description: 'List all unique product tags in the database',
+      name: 'create_tag',
+      description: 'Create or update a tag definition. id can be Chinese or English; name is the display label.',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'Tag unique id, e.g. vip or 重要客户' },
+          name: { type: 'string', description: 'Display name, e.g. VIP or 重要客户' },
+          color: { type: 'string', description: 'Optional Ant Design color: blue, green, red, gold, orange, purple, magenta, cyan, lime, geekblue' },
+        },
+        required: ['id'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_tags',
+      description: 'List all tag definitions with id, name and color',
       parameters: {
         type: 'object',
         properties: {},
@@ -169,16 +185,11 @@ const TOOLS = [
   {
     type: 'function',
     function: {
-      name: 'update_internal_notes',
-      description: 'Update internal notes for the current conversation. Use append mode to keep existing notes and add a new note; use replace to overwrite. Before appending, the existing notes are read to avoid duplicate entries. Internal notes must never be disclosed to the customer.',
+      name: 'list_product_tags',
+      description: 'List all unique product tags in the database',
       parameters: {
         type: 'object',
-        properties: {
-          customerId: { type: 'string' },
-          note: { type: 'string', description: 'The note to add or replace' },
-          mode: { type: 'string', enum: ['append', 'replace'], description: 'append keeps existing notes and adds the new one; replace overwrites all notes' },
-        },
-        required: ['customerId', 'note'],
+        properties: {},
       },
     },
   },

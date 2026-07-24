@@ -45,9 +45,10 @@ router.post('/webhook', async (req: Request, res: Response) => {
       });
 
       if (config?.metaAppSecret) {
+        const rawBody = (req as any).rawBody || Buffer.from(JSON.stringify(body));
         const expectedSignature = crypto
           .createHmac('sha256', config.metaAppSecret)
-          .update(JSON.stringify(body))
+          .update(rawBody)
           .digest('hex');
 
         if (`sha256=${expectedSignature}` !== signature) {

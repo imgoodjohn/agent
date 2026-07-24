@@ -26,9 +26,6 @@ router.post('/conversations/:id/take-over', takeOverConversation);
 // PUT /api/inbox/conversations/:id/priority - Update conversation priority
 router.put('/conversations/:id/priority', inboxController.updateConversationPriority);
 
-// PUT /api/inbox/conversations/:id/notes - Update internal notes
-router.put('/conversations/:id/notes', inboxController.updateInternalNotes);
-
 // POST /api/inbox/conversations/:id/switch-to-ai - Switch back to AI mode
 router.post('/conversations/:id/switch-to-ai', inboxController.switchToAI);
 

@@ -3,8 +3,8 @@ import { Card, Form, Input, InputNumber, Button, message, Tabs, Divider } from '
 import { SaveOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import MetaAdsSettings from '../components/MetaAdsSettings'
-import WorkflowSettings from '../components/WorkflowSettings'
 import CronLogs from '../components/CronLogs'
+import SystemConfigSettings from '../components/SystemConfigSettings'
 
 export default function SettingsPage() {
   const [aiForm] = Form.useForm()
@@ -143,14 +143,14 @@ export default function SettingsPage() {
             children: <MetaAdsSettings />,
           },
           {
-            key: 'workflow',
-            label: '工作流',
-            children: <WorkflowSettings />,
-          },
-          {
             key: 'logs',
             label: '任务日志',
             children: <CronLogs />,
+          },
+          {
+            key: 'system',
+            label: '系统环境变量',
+            children: <SystemConfigSettings />,
           },
           {
             key: 'integration',

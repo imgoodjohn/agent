@@ -11,6 +11,7 @@ import { logger } from './utils/logger';
 import { initializeI18n } from './utils/i18n';
 import { initializeWebSocket } from './services/websocket.service';
 import { CronService } from './services/cron.service';
+import { loadSystemConfig } from './config/system';
 import cluster from 'cluster';
 
 // Import routes
@@ -29,6 +30,7 @@ import whatsappRoutes from './routes/whatsapp.routes';
 import translationRoutes from './routes/translation.routes';
 import metaRoutes from './routes/meta.routes';
 import workflowRoutes from './routes/workflow.routes';
+import tagRoutes from './routes/tag.routes';
 import cronRoutes from './routes/cron.routes';
 
 dotenv.config();
@@ -40,13 +42,31 @@ const PORT = process.env.PORT || 3000;
 // Initialize i18n
 initializeI18n();
 
-// Initialize WebSocket
-initializeWebSocket(server);
-
 // Security middleware
 app.use(helmet());
 app.use(cors());
 app.use(rateLimiter);
+
+// WhatsApp webhook needs raw body for signature verification
+app.use('/api/whatsapp/webhook', (req, _res, next) => {
+  if (req.headers['content-type']?.includes('application/json')) {
+    const chunks: Buffer[] = [];
+    req.on('data', (chunk: Buffer) => chunks.push(chunk));
+    req.on('end', () => {
+      const rawBody = Buffer.concat(chunks);
+      (req as any).rawBody = rawBody;
+      try {
+        (req as any).body = JSON.parse(rawBody.toString('utf8'));
+      } catch {
+        (req as any).body = {};
+      }
+      next();
+    });
+    req.on('error', next);
+  } else {
+    next();
+  }
+});
 
 // Body parsing middleware
 app.use(express.json());
@@ -79,39 +99,56 @@ app.use('/api/config', configRoutes);
 app.use('/api/whatsapp', whatsappRoutes);
 app.use('/api/meta', metaRoutes);
 app.use('/api/workflows', workflowRoutes);
+app.use('/api/tags', tagRoutes);
 app.use('/api/cron', cronRoutes);
+
+// Serve frontend static files (single app, no CORS needed)
+const frontendDist = join(process.cwd(), 'frontend', 'dist');
+app.use(express.static(frontendDist));
+app.get('*', (req, res, next) => {
+  // API / WebSocket paths should not be handled by SPA fallback
+  if (req.path.startsWith('/api') || req.path.startsWith('/socket.io')) {
+    return next();
+  }
+  res.sendFile(join(frontendDist, 'index.html'));
+});
 
 // Error handling middleware (must be last)
 app.use(errorHandler);
 
 // Start server (skip listening in test mode so supertest can bind its own port)
 if (process.env.NODE_ENV !== 'test') {
-  const cronService = new CronService();
+  (async () => {
+    await loadSystemConfig();
+    initializeWebSocket(server);
 
-  if (process.env.CLUSTER_WORKERS && cluster.isPrimary) {
-    const workers = parseInt(process.env.CLUSTER_WORKERS || '1');
-    cronService.start();
-    logger.info('Cron jobs started on primary');
-    logger.info(`Primary ${process.pid} starting ${workers} workers`);
-    for (let i = 0; i < workers; i++) {
-      cluster.fork();
+    const cronService = new CronService();
+
+    if (process.env.CLUSTER_WORKERS && cluster.isPrimary) {
+      const workers = parseInt(process.env.CLUSTER_WORKERS || '1');
+      cronService.start();
+      logger.info('Cron jobs started on primary');
+      logger.info(`Primary ${process.pid} starting ${workers} workers`);
+      for (let i = 0; i < workers; i++) {
+        cluster.fork();
+      }
+      cluster.on('exit', (worker) => {
+        logger.error(`Worker ${worker.process.pid} died, restarting...`);
+        cluster.fork();
+      });
+    } else if (process.env.CLUSTER_WORKERS && cluster.isWorker) {
+      server.listen(PORT, () => {
+        logger.info(`Worker ${process.pid} running on port ${PORT}`);
+      });
+    } else {
+      cronService.start();
+      logger.info('Cron jobs started');
+      server.listen(PORT, () => {
+        logger.info(`Server running on port ${PORT} in ${process.env.NODE_ENV} mode`);
+        logger.info('WebSocket server initialized');
+      });
     }
-    cluster.on('exit', (worker) => {
-      logger.error(`Worker ${worker.process.pid} died, restarting...`);
-      cluster.fork();
-    });
-  } else if (process.env.CLUSTER_WORKERS && cluster.isWorker) {
-    server.listen(PORT, () => {
-      logger.info(`Worker ${process.pid} running on port ${PORT}`);
-    });
-  } else {
-    cronService.start();
-    logger.info('Cron jobs started');
-    server.listen(PORT, () => {
-      logger.info(`Server running on port ${PORT} in ${process.env.NODE_ENV} mode`);
-      logger.info('WebSocket server initialized');
-    });
-  }
+  })();
 }
 
 export default app;

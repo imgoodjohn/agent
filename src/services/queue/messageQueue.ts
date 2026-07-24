@@ -1,5 +1,6 @@
 import { logger } from '../../utils/logger';
 import prisma from '../../config/database';
+import { tagService } from '../tag.service';
 import { ChatService } from '../ai/chatService';
 import { WhatsAppSenderService } from '../whatsappSender.service';
 import { WhatsAppMediaService } from '../whatsapp/mediaService';
@@ -28,9 +29,15 @@ class WhatsAppQueue {
   private queue: WhatsAppJob[] = [];
   private processing = false;
   private maxRetries = 3;
-  private concurrency = parseInt(process.env.WHATSAPP_QUEUE_CONCURRENCY || '10', 10);
-  private mergeWindowMs = parseInt(process.env.WHATSAPP_MESSAGE_MERGE_WINDOW_MS || '5000', 10);
   private currentProcessing = 0;
+
+  private get concurrency(): number {
+    return parseInt(process.env.WHATSAPP_QUEUE_CONCURRENCY || '10', 10);
+  }
+
+  private get mergeWindowMs(): number {
+    return parseInt(process.env.WHATSAPP_MESSAGE_MERGE_WINDOW_MS || '5000', 10);
+  }
   private sender = new WhatsAppSenderService();
   private chat = new ChatService();
   private media = new WhatsAppMediaService();
@@ -179,23 +186,21 @@ class WhatsAppQueue {
 
     if (!customer) {
       const profile = firstMessage?.profile;
+      const tagIds = await tagService.ensureTags(['whatsapp', 'new_customer']);
       customer = await prisma.customer.create({
         data: {
           phoneNumber: phone,
           name: profile?.name || undefined,
-          tags: ['whatsapp', 'new_customer'],
+          tags: tagIds,
         },
       });
       logger.info('New customer created from WhatsApp queue', { customerId: customer.id, phone });
     }
 
-    // 2. 查找或创建会话（24小时内未关闭的会话）
-    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    // 2. 查找或创建会话（同一客户长期保留一个会话，不再按 24h 切分）
     let conversation = await prisma.conversation.findFirst({
       where: {
         customerId: customer.id,
-        status: { in: ['unread', 'read', 'processing'] },
-        lastMessageAt: { gte: oneDayAgo },
       },
       orderBy: { lastMessageAt: 'desc' },
     });

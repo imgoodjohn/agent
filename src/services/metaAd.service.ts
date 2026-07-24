@@ -1,8 +1,11 @@
 import axios from 'axios';
 import prisma from '../config/database';
 import { logger } from '../utils/logger';
+import { getEnv } from '../config/system';
 
-const META_BASE_URL = process.env.META_GRAPH_API_URL || 'https://graph.facebook.com/v18.0';
+function getMetaBaseUrl(): string {
+  return getEnv('META_GRAPH_API_URL') || 'https://graph.facebook.com/v18.0';
+}
 
 export interface SyncResult {
   accountId: string;
@@ -14,7 +17,7 @@ export interface SyncResult {
 
 export class MetaAdService {
   private async apiGet(path: string, token: string, params: Record<string, any> = {}) {
-    const response = await axios.get(`${META_BASE_URL}${path}`, {
+    const response = await axios.get(`${getMetaBaseUrl()}${path}`, {
       params: { ...params, access_token: token },
       timeout: 30000,
     });
@@ -22,7 +25,7 @@ export class MetaAdService {
   }
 
   private async apiPost(path: string, token: string, data: Record<string, any>) {
-    const response = await axios.post(`${META_BASE_URL}${path}`, data, {
+    const response = await axios.post(`${getMetaBaseUrl()}${path}`, data, {
       params: { access_token: token },
       timeout: 30000,
     });

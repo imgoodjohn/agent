@@ -1,6 +1,12 @@
 import { useState, useEffect } from 'react'
-import { Card, Table, Button, Form, Input, Select, InputNumber, Space, message, Tag } from 'antd'
+import { Card, Table, Button, Form, Input, Select, InputNumber, Space, message, Tag, Switch, Modal } from 'antd'
 import api from '../utils/api'
+
+interface Customer {
+  id: string
+  phoneNumber: string
+  name?: string
+}
 
 interface WorkflowRule {
   id: string
@@ -16,13 +22,24 @@ export default function WorkflowSettings() {
   const [rules, setRules] = useState<WorkflowRule[]>([])
   const [loading, setLoading] = useState(false)
   const [editing, setEditing] = useState<string | null>(null)
+  const [workflowEnabled, setWorkflowEnabled] = useState(true)
+  const [workflowLoading, setWorkflowLoading] = useState(false)
+  const [testRule, setTestRule] = useState<WorkflowRule | null>(null)
+  const [testCustomerId, setTestCustomerId] = useState<string | undefined>(undefined)
+  const [customers, setCustomers] = useState<Customer[]>([])
   const [form] = Form.useForm()
 
   const load = async () => {
     setLoading(true)
     try {
-      const res = await api.get('/workflows/rules')
-      setRules(res.data.rules)
+      const [rulesRes, envRes, customersRes] = await Promise.all([
+        api.get('/workflows/rules'),
+        api.get('/settings/system-config'),
+        api.get('/customers?limit=500'),
+      ])
+      setRules(rulesRes.data.rules)
+      setWorkflowEnabled(envRes.data.env.WORKFLOW_ENABLED !== 'false')
+      setCustomers(customersRes.data.customers || [])
     } catch (error) {
       message.error('加载失败')
     } finally {
@@ -81,10 +98,35 @@ export default function WorkflowSettings() {
   const handleRun = async () => {
     try {
       const res = await api.post('/workflows/run-scheduled')
-      message.success(`已发送 ${res.data.sent} 条延时消息`)
+      message.success(`已处理 ${res.data.sent} 条延时消息`)
       load()
     } catch (error) {
       message.error('执行失败')
+    }
+  }
+
+  const handleTestRule = async () => {
+    if (!testRule || !testCustomerId) return
+    try {
+      await api.post(`/workflows/rules/${testRule.id}/trigger`, { customerId: testCustomerId })
+      message.success('规则已触发')
+      setTestRule(null)
+      setTestCustomerId(undefined)
+    } catch {
+      message.error('触发失败')
+    }
+  }
+
+  const toggleWorkflow = async (checked: boolean) => {
+    setWorkflowLoading(true)
+    try {
+      await api.put('/settings/system-config', { env: { WORKFLOW_ENABLED: String(checked) } })
+      setWorkflowEnabled(checked)
+      message.success(checked ? '工作流已启用' : '工作流已禁用')
+    } catch {
+      message.error('保存失败')
+    } finally {
+      setWorkflowLoading(false)
     }
   }
 
@@ -92,6 +134,9 @@ export default function WorkflowSettings() {
     order_created: 'blue',
     order_status_changed: 'orange',
     conversation_closed: 'purple',
+    no_interaction_12h: 'gold',
+    window_expiring_24h: 'red',
+    abandoned: 'magenta',
   }
 
   const actionColor: Record<string, string> = {
@@ -102,7 +147,12 @@ export default function WorkflowSettings() {
   return (
     <Card
       title="工作流自动化"
-      extra={<Button type="primary" onClick={handleRun}>执行延时消息</Button>}
+      extra={
+        <Space>
+          <span>启用工作流 <Switch checked={workflowEnabled} onChange={toggleWorkflow} loading={workflowLoading} size="small" /></span>
+          <Button type="primary" onClick={handleRun}>执行延时消息</Button>
+        </Space>
+      }
       loading={loading}
     >
       <Form form={form} layout="inline" onFinish={handleAdd} style={{ marginBottom: 16 }}>
@@ -110,13 +160,13 @@ export default function WorkflowSettings() {
           <Input placeholder="规则名称" />
         </Form.Item>
         <Form.Item name="trigger" initialValue="order_created" rules={[{ required: true }]}>
-          <Select style={{ width: 160 }} options={[
+          <Select style={{ width: 180 }} options={[
             { value: 'order_created', label: '订单创建' },
             { value: 'order_status_changed', label: '订单状态变更' },
             { value: 'conversation_closed', label: '会话关闭' },
-            { value: 'no_interaction_12h', label: '12h 无互动' },
-            { value: 'window_expiring_24h', label: '24h 窗口到期前' },
-            { value: 'abandoned', label: '流失/放弃' },
+            { value: 'no_interaction_12h', label: '12小时未互动' },
+            { value: 'window_expiring_24h', label: '24小时窗口即将关闭' },
+            { value: 'abandoned', label: '会话流失' },
           ]} />
         </Form.Item>
         <Form.Item name="delayMinutes" initialValue={0} rules={[{ required: true }]}>
@@ -208,12 +258,35 @@ export default function WorkflowSettings() {
             render: (_: any, record: WorkflowRule) => (
               <Space>
                 <Button size="small" onClick={() => { setEditing(record.id); form.setFieldsValue(record); }}>编辑</Button>
+                <Button size="small" onClick={() => setTestRule(record)}>测试</Button>
                 <Button size="small" danger onClick={() => handleDelete(record.id)}>删除</Button>
               </Space>
             ),
           },
         ]}
       />
+
+      <Modal
+        title={`测试规则：${testRule?.name || ''}`}
+        open={!!testRule}
+        onCancel={() => { setTestRule(null); setTestCustomerId(undefined) }}
+        onOk={handleTestRule}
+        okButtonProps={{ disabled: !testCustomerId }}
+      >
+        <p>选择要执行规则的客户：</p>
+        <Select
+          showSearch
+          style={{ width: '100%' }}
+          placeholder="搜索客户手机号/姓名"
+          optionFilterProp="children"
+          value={testCustomerId}
+          onChange={setTestCustomerId}
+          options={customers.map((c) => ({
+            value: c.id,
+            label: `${c.name || '未知'} (${c.phoneNumber})`,
+          }))}
+        />
+      </Modal>
     </Card>
   )
 }

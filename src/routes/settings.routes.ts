@@ -160,4 +160,39 @@ router.put(
   })
 );
 
+// 获取系统环境变量配置
+import { getEnv, saveSystemConfig, SYSTEM_CONFIG_KEYS } from '../config/system';
+
+router.get(
+  '/system-config',
+  asyncHandler(async (_req, res) => {
+    const env: Record<string, string> = {};
+    for (const key of SYSTEM_CONFIG_KEYS) {
+      env[key] = getEnv(key) || '';
+    }
+    return res.json({ status: 'success', data: { env } });
+  })
+);
+
+router.put(
+  '/system-config',
+  asyncHandler(async (req, res) => {
+    const { env } = req.body;
+    if (typeof env !== 'object' || env === null) {
+      return res.status(400).json({ status: 'error', message: 'env object required' });
+    }
+
+    const allowed = SYSTEM_CONFIG_KEYS.reduce((acc, key) => {
+      if (env[key] !== undefined) {
+        acc[key] = String(env[key]);
+      }
+      return acc;
+    }, {} as Record<string, string>);
+
+    await saveSystemConfig(allowed);
+
+    return res.json({ status: 'success', data: { env: allowed } });
+  })
+);
+
 export default router;

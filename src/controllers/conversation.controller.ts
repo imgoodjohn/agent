@@ -37,12 +37,19 @@ export const createConversation = async (
       throw new AppError(404, t('errors.customer_not_found'));
     }
 
+    // Derive timestamp fields from provided messages
+    const messageList = messages || [];
+    const lastMessage = messageList[messageList.length - 1];
+    const lastCustomerMessage = [...messageList].reverse().find((m) => m.from === 'customer');
+
     // Create conversation
     const conversation = await prisma.conversation.create({
       data: {
         customerId,
-        messages: messages || [],
+        messages: messageList,
         context: context || {},
+        lastMessageAt: lastMessage ? new Date(lastMessage.timestamp) : undefined,
+        lastCustomerMessageAt: lastCustomerMessage ? new Date(lastCustomerMessage.timestamp) : undefined,
       },
       include: {
         customer: {

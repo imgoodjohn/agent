@@ -76,16 +76,6 @@ describe('Unified Real-time Inbox', () => {
     expect(res.body.data.conversation.status).toBe('processing');
   });
 
-  it('PUT /api/inbox/conversations/:id/notes should save internal notes', async () => {
-    const res = await request(app)
-      .put(`/api/inbox/conversations/${conversationId}/notes`)
-      .set('Authorization', `Bearer ${token}`)
-      .send({ notes: 'Internal note content' });
-
-    expect(res.status).toBe(200);
-    expect(res.body.data.conversation.internalNotes).toBe('Internal note content');
-  });
-
   it('POST /api/inbox/conversations/:id/take-over should take over conversation', async () => {
     const res = await request(app)
       .post(`/api/inbox/conversations/${conversationId}/take-over`)

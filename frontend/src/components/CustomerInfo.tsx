@@ -1,55 +1,99 @@
-import { Card, Descriptions, Tag, Space, Divider, List, Empty } from 'antd'
-import { PhoneOutlined, MailOutlined, ShoppingCartOutlined } from '@ant-design/icons'
+import { useState, useEffect } from 'react'
+import {
+  Card,
+  Descriptions,
+  Tag,
+  Space,
+  Divider,
+  List,
+  Empty,
+  Input,
+  Button,
+  message,
+} from 'antd'
+import {
+  PhoneOutlined,
+  MailOutlined,
+  BookOutlined,
+  EditOutlined,
+  SaveOutlined,
+} from '@ant-design/icons'
 import dayjs from 'dayjs'
+import api from '../utils/api'
 import CustomerTags from './CustomerTags'
+import SystemDataPanel from './SystemDataPanel'
 
-interface Order {
+interface Memory {
   id: string
-  orderNumber: string
-  totalAmount: number
-  status: string
+  content: string
+  source?: string
+  tags?: string[]
   createdAt: string
+  updatedAt: string
 }
 
-interface Conversation {
+interface Customer {
   id: string
-  customer: {
-    id?: string
-    phoneNumber: string
-    name?: string
-    email?: string
-    tags?: string[]
-    createdAt?: string
-  }
-  orders?: Order[]
+  phoneNumber: string
+  name?: string
+  email?: string
+  notes?: string
+  tags?: string[]
+  createdAt?: string
 }
 
-export default function CustomerInfo({ conversation }: { conversation: Conversation }) {
-  const { customer, orders = [] } = conversation
+export default function CustomerInfo({ customerId }: { customerId: string }) {
+  const [customer, setCustomer] = useState<Customer | null>(null)
+  const [memories, setMemories] = useState<Memory[]>([])
+  const [loading, setLoading] = useState(false)
+  const [notes, setNotes] = useState('')
+  const [editingNotes, setEditingNotes] = useState(false)
+  const [memorySearch, setMemorySearch] = useState('')
 
-  const getOrderStatusColor = (status: string) => {
-    const colors: Record<string, string> = {
-      pending: 'orange',
-      paid: 'blue',
-      shipped: 'cyan',
-      delivered: 'green',
-      cancelled: 'red',
+  const load = async () => {
+    setLoading(true)
+    try {
+      const res = await api.get(`/customers/${customerId}`)
+      const data = res.data.customer
+      setCustomer(data)
+      setMemories(data.memories || [])
+      setNotes(data.notes || '')
+    } catch {
+      message.error('加载客户详情失败')
+    } finally {
+      setLoading(false)
     }
-    return colors[status] || 'default'
   }
+
+  useEffect(() => {
+    load()
+  }, [customerId])
+
+  const saveNotes = async () => {
+    try {
+      await api.patch(`/customers/${customerId}/notes`, { notes })
+      message.success('备注已保存')
+      setEditingNotes(false)
+    } catch {
+      message.error('保存失败')
+    }
+  }
+
+  const filteredMemories = memories.filter((m) =>
+    m.content.toLowerCase().includes(memorySearch.toLowerCase()) ||
+    m.tags?.some((t) => t.toLowerCase().includes(memorySearch.toLowerCase()))
+  )
+
+  if (!customer) return <Empty description="选择客户查看详情" />
 
   return (
     <div style={{ padding: 16, height: '100%', overflowY: 'auto' }}>
-      <Card title="客户信息" size="small" style={{ marginBottom: 16 }}>
+      <Card title="客户信息" size="small" style={{ marginBottom: 16 }} loading={loading}>
         <Descriptions column={1} size="small">
           <Descriptions.Item label={<><PhoneOutlined /> 手机号</>}>
             {customer.phoneNumber}
           </Descriptions.Item>
-          {customer.name && (
-            <Descriptions.Item label="姓名">
-              {customer.name}
-            </Descriptions.Item>
-          )}
+          {customer.name && <Descriptions.Item label="姓名">{customer.name}</Descriptions.Item>}
           {customer.email && (
             <Descriptions.Item label={<><MailOutlined /> 邮箱</>}>
               {customer.email}
@@ -70,48 +114,82 @@ export default function CustomerInfo({ conversation }: { conversation: Conversat
         )}
       </Card>
 
+      <Card title="客户备注" size="small" style={{ marginBottom: 16 }}>
+        {editingNotes ? (
+          <>
+            <Input.TextArea
+              rows={4}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="输入客户备注"
+            />
+            <Button
+              type="primary"
+              size="small"
+              icon={<SaveOutlined />}
+              onClick={saveNotes}
+              style={{ marginTop: 8, marginRight: 8 }}
+            >
+              保存
+            </Button>
+            <Button size="small" onClick={() => setEditingNotes(false)}>
+              取消
+            </Button>
+          </>
+        ) : (
+          <>
+            <div style={{ whiteSpace: 'pre-wrap', minHeight: 24 }}>{notes || '暂无备注'}</div>
+            <Button
+              size="small"
+              icon={<EditOutlined />}
+              onClick={() => setEditingNotes(true)}
+              style={{ marginTop: 8 }}
+            >
+              编辑备注
+            </Button>
+          </>
+        )}
+      </Card>
+
       <Card
         title={
           <Space>
-            <ShoppingCartOutlined />
-            历史订单
+            <BookOutlined />
+            Agent 记忆（只读）
           </Space>
         }
         size="small"
+        style={{ marginBottom: 16 }}
       >
-        {orders.length > 0 ? (
-          <List
-            size="small"
-            dataSource={orders}
-            renderItem={(order) => (
-              <List.Item>
-                <List.Item.Meta
-                  title={
-                    <Space>
-                      <span>{order.orderNumber}</span>
-                      <Tag color={getOrderStatusColor(order.status)}>
-                        {order.status}
-                      </Tag>
-                    </Space>
-                  }
-                  description={
-                    <div>
-                      <div style={{ color: '#ff4d4f', fontWeight: 'bold' }}>
-                        ¥{order.totalAmount.toFixed(2)}
-                      </div>
-                      <div style={{ fontSize: 12, color: '#999' }}>
-                        {dayjs(order.createdAt).format('YYYY-MM-DD HH:mm')}
-                      </div>
-                    </div>
-                  }
-                />
-              </List.Item>
-            )}
-          />
-        ) : (
-          <Empty description="暂无订单" image={Empty.PRESENTED_IMAGE_SIMPLE} />
-        )}
+        <Input.Search
+          placeholder="搜索记忆内容或标签"
+          value={memorySearch}
+          onChange={(e) => setMemorySearch(e.target.value)}
+          style={{ marginBottom: 12 }}
+          allowClear
+        />
+        <List
+          size="small"
+          dataSource={filteredMemories}
+          renderItem={(memory) => (
+            <List.Item>
+              <List.Item.Meta
+                title={
+                  <Space>
+                    {memory.tags?.map((t) => <Tag key={t}>{t}</Tag>)}
+                    <span style={{ fontSize: 12, color: '#999' }}>
+                      {dayjs(memory.createdAt).format('MM-DD HH:mm')}
+                    </span>
+                  </Space>
+                }
+                description={memory.content}
+              />
+            </List.Item>
+          )}
+        />
       </Card>
+
+      <SystemDataPanel customerId={customerId} />
     </div>
   )
 }

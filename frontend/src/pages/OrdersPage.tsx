@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Table, Button, Input, Space, Tag, Modal, message, Card, Select } from 'antd'
 import { SearchOutlined, EyeOutlined } from '@ant-design/icons'
 import api from '../utils/api'
@@ -25,6 +26,8 @@ interface Order {
 }
 
 export default function OrdersPage() {
+  const location = useLocation()
+  const navigate = useNavigate()
   const [orders, setOrders] = useState<Order[]>([])
   const [loading, setLoading] = useState(false)
   const [searchText, setSearchText] = useState('')
@@ -52,6 +55,19 @@ export default function OrdersPage() {
   useEffect(() => {
     loadOrders()
   }, [statusFilter])
+
+  // 支持从其他页面跳转并自动打开指定订单详情
+  useEffect(() => {
+    const state = location.state as { orderId?: string } | null
+    if (state?.orderId && orders.length > 0) {
+      const order = orders.find((o) => o.id === state.orderId)
+      if (order) {
+        setSelectedOrder(order)
+        setDetailModalVisible(true)
+      }
+      navigate(location.pathname, { replace: true })
+    }
+  }, [orders, location.state])
 
   const handleStatusChange = async (orderId: string, newStatus: string) => {
     try {

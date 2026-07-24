@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, Link } from 'react-router-dom'
 import { Form, Input, Button, Card, message } from 'antd'
 import { UserOutlined, LockOutlined } from '@ant-design/icons'
 import api from '../utils/api'
@@ -39,7 +39,7 @@ export default function LoginPage() {
       justifyContent: 'center',
       alignItems: 'center',
       height: '100vh',
-      background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'
+      background: '#f0f2f5'
     }}>
       <Card
         title="WhatsApp AI 客服系统"
@@ -75,6 +75,9 @@ export default function LoginPage() {
             </Button>
           </Form.Item>
         </Form>
+        <div style={{ textAlign: 'center' }}>
+          没有账号？<Link to="/register">立即注册</Link>
+        </div>
       </Card>
     </div>
   )

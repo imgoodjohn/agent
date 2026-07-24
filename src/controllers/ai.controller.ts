@@ -41,17 +41,20 @@ class AIController {
 
       logger.info('Processing chat message', { customerId, conversationId, manualLanguage: language });
 
-      // 获取会话历史
-      let conversationHistory: any[] = [];
-      if (conversationId) {
-        const conversation = await prisma.conversation.findUnique({
-          where: { id: conversationId },
-        });
+      const customer = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { phoneNumber: true, name: true },
+      });
 
-        if (conversation?.messages) {
-          conversationHistory = (conversation.messages as any[]).slice(-10); // 最近10条
-        }
-      }
+      // 获取或创建长期会话
+      let conversation = conversationId
+        ? await prisma.conversation.findUnique({ where: { id: conversationId } })
+        : await prisma.conversation.findFirst({
+            where: { customerId },
+            orderBy: { lastMessageAt: 'desc' },
+          });
+
+      const conversationHistory: any[] = (conversation?.messages as any[] || []).slice(-10);
 
       // 处理消息（支持手动指定语言）
       const result = await this.chatService.processText(customerId, message, conversationHistory, language);
@@ -79,16 +82,17 @@ class AIController {
         },
       };
 
-      let conversation;
-      if (conversationId) {
+      if (conversation) {
         // 更新现有会话
         conversation = await prisma.conversation.update({
-          where: { id: conversationId },
+          where: { id: conversation.id },
           data: {
             messages: {
               push: [newMessage, replyMessage],
             },
+            status: result.requiresHuman ? 'processing' : 'read',
             lastMessageAt: new Date(),
+            lastCustomerMessageAt: new Date(),
           },
         });
       } else {
@@ -99,6 +103,7 @@ class AIController {
             messages: [newMessage, replyMessage],
             status: result.requiresHuman ? 'processing' : 'read',
             lastMessageAt: new Date(),
+            lastCustomerMessageAt: new Date(),
           },
         });
       }
@@ -134,8 +139,8 @@ class AIController {
             customerId,
             reason: result.requiresHumanReason || 'unknown',
             confidence: result.confidence,
-            customerPhone: conversation.customer?.phoneNumber,
-            customerName: conversation.customer?.name,
+            customerPhone: customer?.phoneNumber,
+            customerName: customer?.name,
             lastMessage: result.content.substring(0, 100), // 预览
           });
 
@@ -198,17 +203,14 @@ class AIController {
 
       logger.info('Processing voice message', { customerId, conversationId });
 
-      // 获取会话历史
-      let conversationHistory: any[] = [];
-      if (conversationId) {
-        const conversation = await prisma.conversation.findUnique({
-          where: { id: conversationId },
-        });
-
-        if (conversation?.messages) {
-          conversationHistory = (conversation.messages as any[]).slice(-10);
-        }
-      }
+      // 获取或创建长期会话
+      let conversation = conversationId
+        ? await prisma.conversation.findUnique({ where: { id: conversationId } })
+        : await prisma.conversation.findFirst({
+            where: { customerId },
+            orderBy: { lastMessageAt: 'desc' },
+          });
+      const conversationHistory: any[] = (conversation?.messages as any[] || []).slice(-10);
 
       // 处理语音消息
       const result = await this.chatService.handleVoiceMessage(
@@ -242,15 +244,16 @@ class AIController {
         timestamp: new Date().toISOString(),
       };
 
-      let conversation;
-      if (conversationId) {
+      if (conversation) {
         conversation = await prisma.conversation.update({
-          where: { id: conversationId },
+          where: { id: conversation.id },
           data: {
             messages: {
               push: [voiceMessage, replyMessage],
             },
+            status: result.requiresHuman ? 'processing' : 'read',
             lastMessageAt: new Date(),
+            lastCustomerMessageAt: new Date(),
           },
         });
       } else {
@@ -260,6 +263,7 @@ class AIController {
             messages: [voiceMessage, replyMessage],
             status: result.requiresHuman ? 'processing' : 'read',
             lastMessageAt: new Date(),
+            lastCustomerMessageAt: new Date(),
           },
         });
       }
@@ -302,17 +306,14 @@ class AIController {
 
       logger.info('Processing WhatsApp voice message', { customerId, mediaId, conversationId });
 
-      // 获取会话历史
-      let conversationHistory: any[] = [];
-      if (conversationId) {
-        const conversation = await prisma.conversation.findUnique({
-          where: { id: conversationId },
-        });
-
-        if (conversation?.messages) {
-          conversationHistory = (conversation.messages as any[]).slice(-10);
-        }
-      }
+      // 获取或创建长期会话
+      let conversation = conversationId
+        ? await prisma.conversation.findUnique({ where: { id: conversationId } })
+        : await prisma.conversation.findFirst({
+            where: { customerId },
+            orderBy: { lastMessageAt: 'desc' },
+          });
+      const conversationHistory: any[] = (conversation?.messages as any[] || []).slice(-10);
 
       // 处理 WhatsApp 语音消息
       const result = await this.chatService.handleVoiceMessageFromWebhook(
@@ -346,15 +347,16 @@ class AIController {
         timestamp: new Date().toISOString(),
       };
 
-      let conversation;
-      if (conversationId) {
+      if (conversation) {
         conversation = await prisma.conversation.update({
-          where: { id: conversationId },
+          where: { id: conversation.id },
           data: {
             messages: {
               push: [voiceMessage, replyMessage],
             },
+            status: result.requiresHuman ? 'processing' : 'read',
             lastMessageAt: new Date(),
+            lastCustomerMessageAt: new Date(),
           },
         });
       } else {
@@ -364,6 +366,7 @@ class AIController {
             messages: [voiceMessage, replyMessage],
             status: result.requiresHuman ? 'processing' : 'read',
             lastMessageAt: new Date(),
+            lastCustomerMessageAt: new Date(),
           },
         });
       }

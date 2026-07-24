@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import axios from 'axios';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
+import { tagService } from '../tag.service';
 
 interface ToolResult {
   success: boolean;
@@ -454,7 +455,7 @@ export class ToolExecutor {
     }
   }
 
-  // 列出客户标签
+  // 列出客户标签（返回 id 数组，便于工具识别）
   async listCustomerTags(params: { customerId: string }): Promise<ToolResult> {
     try {
       const { customerId } = params;
@@ -493,8 +494,10 @@ export class ToolExecutor {
         };
       }
 
+      const tagIds = await tagService.ensureTags([tag]);
+      const tagId = tagIds[0];
       const currentTags = customer.tags || [];
-      if (currentTags.includes(tag)) {
+      if (currentTags.includes(tagId)) {
         return {
           success: true,
           data: { message: 'Tag already exists' },
@@ -505,7 +508,7 @@ export class ToolExecutor {
         where: { id: customerId },
         data: {
           tags: {
-            push: tag,
+            push: tagId,
           },
         },
       });
@@ -534,11 +537,15 @@ export class ToolExecutor {
       const customer = await prisma.customer.findUnique({ where: { id: customerId } });
       if (!customer) return { success: false, error: 'Customer not found' };
 
+      const oldTagId = await tagService.resolveTagId(oldTag);
+      if (!oldTagId) return { success: false, error: 'Tag not found' };
+
       const tags = customer.tags || [];
-      const index = tags.indexOf(oldTag);
+      const index = tags.indexOf(oldTagId);
       if (index === -1) return { success: false, error: 'Tag not found' };
 
-      tags[index] = newTag;
+      const newTagIds = await tagService.ensureTags([newTag]);
+      tags[index] = newTagIds[0];
       const updated = await prisma.customer.update({
         where: { id: customerId },
         data: { tags: { set: [...new Set(tags)] } },
@@ -560,7 +567,10 @@ export class ToolExecutor {
       const customer = await prisma.customer.findUnique({ where: { id: customerId } });
       if (!customer) return { success: false, error: 'Customer not found' };
 
-      const tags = (customer.tags || []).filter((t) => t !== tag);
+      const tagId = await tagService.resolveTagId(tag);
+      if (!tagId) return { success: false, error: 'Tag not found' };
+
+      const tags = (customer.tags || []).filter((t) => t !== tagId);
       const updated = await prisma.customer.update({
         where: { id: customerId },
         data: { tags: { set: tags } },
@@ -572,56 +582,30 @@ export class ToolExecutor {
     }
   }
 
-  // 更新会话内部备注（先读取，避免重复；append 模式保留原备注并追加）
-  async updateInternalNotes(params: {
-    customerId: string;
-    note: string;
-    mode?: 'append' | 'replace';
+  // 创建/更新标签定义（id 可包含中文）
+  async createTag(params: {
+    id: string;
+    name?: string;
+    color?: string;
   }): Promise<ToolResult> {
     try {
-      const { customerId, note, mode = 'append' } = params;
-      const trimmedNote = (note || '').trim();
-      if (!trimmedNote) {
-        return { success: false, error: 'Note cannot be empty' };
-      }
-
-      const conversation = await prisma.conversation.findFirst({
-        where: { customerId },
-        orderBy: { lastMessageAt: 'desc' },
-      });
-      if (!conversation) {
-        return { success: false, error: 'Conversation not found for customer' };
-      }
-
-      const existingNotes = (conversation.internalNotes || '').trim();
-
-      if (mode === 'append') {
-        if (existingNotes.toLowerCase().includes(trimmedNote.toLowerCase())) {
-          return {
-            success: true,
-            data: { message: 'Note already exists', internalNotes: existingNotes },
-          };
-        }
-
-        const noteWithTimestamp = `[${new Date().toISOString()}] ${trimmedNote}`;
-        const newNotes = existingNotes ? `${existingNotes}\n${noteWithTimestamp}` : noteWithTimestamp;
-
-        const updated = await prisma.conversation.update({
-          where: { id: conversation.id },
-          data: { internalNotes: newNotes },
-        });
-
-        return { success: true, data: { internalNotes: updated.internalNotes } };
-      }
-
-      const updated = await prisma.conversation.update({
-        where: { id: conversation.id },
-        data: { internalNotes: trimmedNote },
-      });
-
-      return { success: true, data: { internalNotes: updated.internalNotes } };
+      const { id, name, color } = params;
+      if (!id?.trim()) return { success: false, error: 'Tag id is required' };
+      const tag = await tagService.createTag({ id: id.trim(), name: name || id, color });
+      return { success: true, data: tag };
     } catch (error: any) {
-      logger.error('Update internal notes failed', { error: error.message, params });
+      logger.error('Create tag failed', { error: error.message, params });
+      return { success: false, error: error.message };
+    }
+  }
+
+  // 列出所有标签定义
+  async listTags(): Promise<ToolResult> {
+    try {
+      const tags = await tagService.listTags();
+      return { success: true, data: tags };
+    } catch (error: any) {
+      logger.error('List tags failed', { error: error.message });
       return { success: false, error: error.message };
     }
   }
@@ -728,10 +712,12 @@ export class ToolExecutor {
         return this.deleteCustomerTag(params);
       case 'list_customer_tags':
         return this.listCustomerTags(params);
+      case 'create_tag':
+        return this.createTag(params);
+      case 'list_tags':
+        return this.listTags();
       case 'list_product_tags':
         return this.listProductTags();
-      case 'update_internal_notes':
-        return this.updateInternalNotes(params);
       case 'search_external_network':
         return this.searchExternalNetwork(params);
       default:

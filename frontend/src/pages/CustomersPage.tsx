@@ -1,8 +1,16 @@
 import { useState, useEffect } from 'react'
-import { Table, Button, Input, Space, Tag, Modal, Form, message, Card } from 'antd'
-import { SearchOutlined, PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
+import { Table, Button, Input, Space, Modal, Form, message, Card, Select } from 'antd'
+import { SearchOutlined, PlusOutlined, EditOutlined, DeleteOutlined, EyeOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import type { ColumnsType } from 'antd/es/table'
+import CustomerDetailModal from '../components/CustomerDetailModal'
+import CustomerTags from '../components/CustomerTags'
+
+interface TagDef {
+  id: string
+  name: string
+  color?: string | null
+}
 
 interface Customer {
   id: string
@@ -19,17 +27,32 @@ export default function CustomersPage() {
   const [customers, setCustomers] = useState<Customer[]>([])
   const [loading, setLoading] = useState(false)
   const [searchText, setSearchText] = useState('')
+  const [tagFilter, setTagFilter] = useState<string[]>([])
+  const [tagDefs, setTagDefs] = useState<TagDef[]>([])
   const [modalVisible, setModalVisible] = useState(false)
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null)
+  const [detailCustomerId, setDetailCustomerId] = useState<string | null>(null)
   const [form] = Form.useForm()
+
+  const loadTagDefs = async () => {
+    try {
+      const res = await api.get('/tags')
+      setTagDefs(res.data.tags || [])
+    } catch {
+      message.error('加载标签失败')
+    }
+  }
 
   const loadCustomers = async () => {
     setLoading(true)
     try {
       const response = await api.get('/customers', {
-        params: { search: searchText || undefined },
+        params: {
+          search: searchText || undefined,
+          tags: tagFilter.length ? tagFilter.join(',') : undefined,
+        },
       })
-      setCustomers(response.customers)
+      setCustomers(response.data.customers)
     } catch (error) {
       message.error('加载失败')
     } finally {
@@ -38,6 +61,7 @@ export default function CustomersPage() {
   }
 
   useEffect(() => {
+    loadTagDefs()
     loadCustomers()
   }, [])
 
@@ -46,12 +70,13 @@ export default function CustomersPage() {
     form.setFieldsValue({
       name: customer.name,
       email: customer.email,
-      tags: customer.tags?.join(','),
+      notes: (customer as any).notes,
+      tags: customer.tags || [],
     })
     setModalVisible(true)
   }
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = (id: string) => {
     Modal.confirm({
       title: '确认删除',
       content: '删除客户将同时删除所有相关会话和订单，确定继续？',
@@ -72,14 +97,14 @@ export default function CustomersPage() {
       const values = await form.validateFields()
       const data = {
         ...values,
-        tags: values.tags ? values.tags.split(',').map((t: string) => t.trim()) : [],
+        tags: values.tags || [],
       }
 
       if (editingCustomer) {
         await api.put(`/customers/${editingCustomer.id}`, data)
         message.success('更新成功')
       } else {
-        await api.post('/customers', data)
+        await api.post('/customers', { ...data, phoneNumber: values.phoneNumber })
         message.success('创建成功')
       }
 
@@ -115,15 +140,7 @@ export default function CustomersPage() {
       title: '标签',
       dataIndex: 'tags',
       key: 'tags',
-      render: (tags: string[]) => (
-        <Space size={[0, 8]} wrap>
-          {tags?.map((tag) => (
-            <Tag key={tag} color="blue">
-              {tag}
-            </Tag>
-          ))}
-        </Space>
-      ),
+      render: (tags: string[]) => <CustomerTags tags={tags} size="small" />,
     },
     {
       title: '会话数',
@@ -155,6 +172,13 @@ export default function CustomersPage() {
         <Space>
           <Button
             type="link"
+            icon={<EyeOutlined />}
+            onClick={() => setDetailCustomerId(record.id)}
+          >
+            详情
+          </Button>
+          <Button
+            type="link"
             icon={<EditOutlined />}
             onClick={() => handleEdit(record)}
           >
@@ -173,6 +197,8 @@ export default function CustomersPage() {
     },
   ]
 
+  const tagOptions = tagDefs.map((t) => ({ label: t.name, value: t.id }))
+
   return (
     <Card>
       <Space style={{ marginBottom: 16 }}>
@@ -183,6 +209,17 @@ export default function CustomersPage() {
           onChange={(e) => setSearchText(e.target.value)}
           onPressEnter={loadCustomers}
           style={{ width: 300 }}
+        />
+        <Select
+          mode="multiple"
+          placeholder="按标签筛选"
+          value={tagFilter}
+          onChange={setTagFilter}
+          options={tagOptions}
+          style={{ width: 220 }}
+          allowClear
+          showSearch
+          optionFilterProp="label"
         />
         <Button type="primary" onClick={loadCustomers}>
           搜索
@@ -239,11 +276,26 @@ export default function CustomersPage() {
           >
             <Input placeholder="请输入邮箱" />
           </Form.Item>
-          <Form.Item name="tags" label="标签（逗号分隔）">
-            <Input placeholder="例如：VIP,潜在客户" />
+          <Form.Item name="notes" label="备注">
+            <Input.TextArea rows={3} placeholder="客服备注" />
+          </Form.Item>
+          <Form.Item name="tags" label="标签">
+            <Select
+              mode="multiple"
+              placeholder="选择标签"
+              options={tagOptions}
+              allowClear
+              showSearch
+              optionFilterProp="label"
+            />
           </Form.Item>
         </Form>
       </Modal>
+
+      <CustomerDetailModal
+        customerId={detailCustomerId}
+        onClose={() => setDetailCustomerId(null)}
+      />
     </Card>
   )
 }

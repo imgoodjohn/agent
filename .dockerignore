@@ -1,0 +1,16 @@
+node_modules
+frontend/node_modules
+dist
+frontend/dist
+.vite
+*.log
+.env
+.env.local
+.env.*.local
+coverage
+.nyc_output
+.DS_Store
+.git
+.github
+.vscode
+.idea

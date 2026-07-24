@@ -422,48 +422,6 @@ export const batchUpdateConversations = async (
   }
 };
 
-// Update internal notes
-export const updateInternalNotes = async (
-  req: AuthRequest,
-  res: Response,
-  next: NextFunction
-) => {
-  try {
-    const { id } = req.params;
-    const { notes } = z.object({
-      notes: z.string().max(5000),
-    }).parse(req.body);
-
-    const conversation = await prisma.conversation.update({
-      where: { id },
-      data: { internalNotes: notes },
-      include: {
-        customer: {
-          select: {
-            id: true,
-            phoneNumber: true,
-            name: true,
-            tags: true,
-          },
-        },
-      },
-    });
-
-    logger.info('Internal notes updated', {
-      conversationId: id,
-      userId: req.userId,
-      notesLength: notes.length,
-    });
-
-    res.json({
-      status: 'success',
-      data: { conversation },
-    });
-  } catch (error) {
-    return next(error);
-  }
-};
-
 // Switch back to AI mode
 export const switchToAI = async (
   req: AuthRequest,
