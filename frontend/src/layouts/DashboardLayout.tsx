@@ -114,20 +114,22 @@ export default function DashboardLayout() {
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-            <Badge count={pendingCount} offset={[10, 0]}>
-              <BellOutlined style={{ fontSize: 20, cursor: 'pointer' }} />
-            </Badge>
             <span style={{ color: connected ? '#52c41a' : '#ff4d4f' }}>
               {connected ? '● 已连接' : '○ 未连接'}
             </span>
           </div>
 
-          <Dropdown menu={{ items: userMenuItems }} placement="bottomRight">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-              <Avatar icon={<UserOutlined />} src={user?.avatar} />
-              <span>{user?.name || user?.email}</span>
-            </div>
-          </Dropdown>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+            <Badge count={pendingCount} offset={[10, 0]}>
+              <BellOutlined style={{ fontSize: 20, cursor: 'pointer' }} />
+            </Badge>
+            <Dropdown menu={{ items: userMenuItems }} placement="bottomRight">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                <Avatar icon={<UserOutlined />} src={user?.avatar} />
+                <span>{user?.name || user?.email}</span>
+              </div>
+            </Dropdown>
+          </div>
         </Header>
 
         <Content style={{ margin: 16, overflow: 'auto' }}>
