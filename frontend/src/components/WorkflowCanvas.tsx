@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useCallback } from 'react'
-import { Card, Select, Button, Space, Drawer, Form, Input, Tag, message } from 'antd'
+import { Card, Select, Button, Space, Drawer, Form, Input, InputNumber, Popover, Tag, message } from 'antd'
+import { InfoCircleOutlined } from '@ant-design/icons'
 import {
   ReactFlow,
   Background,
@@ -91,6 +92,26 @@ const fieldLabelMap: Record<string, string> = {
   'customer.tags': '客户标签', 'customer.name': '客户姓名', 'customer.phoneNumber': '客户手机号',
   'order.status': '订单状态', 'order.totalAmount': '订单金额', 'context.status': '当前状态',
 }
+
+const variableHint = (
+  <div style={{ maxWidth: 300 }}>
+    <div style={{ marginBottom: 4, fontWeight: 500 }}>可用变量</div>
+    <div style={{ fontSize: 12 }}>
+      <div>{'{{customerName}} / {{customer.name}} — 客户姓名'}</div>
+      <div>{'{{customerPhone}} / {{customer.phone}} — 客户手机号'}</div>
+      <div>{'{{orderNumber}} / {{order.number}} — 订单号'}</div>
+      <div>{'{{orderStatus}} / {{order.status}} — 订单状态'}</div>
+      <div>{'{{consultedSku}} / {{order.consultedSku}} — 咨询 SKU'}</div>
+      <div>{'{{context.<key>}} — 上下文任意字段'}</div>
+    </div>
+  </div>
+)
+
+const VariableHint = () => (
+  <Popover content={variableHint} title="变量说明">
+    <InfoCircleOutlined style={{ marginLeft: 6, color: '#1890ff', cursor: 'pointer' }} />
+  </Popover>
+)
 
 function formatCondition(condition?: WorkflowCondition): string {
   if (!condition) return '无条件'
@@ -204,6 +225,11 @@ function Canvas({ selected }: { selected?: WorkflowRule }) {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [dirty, setDirty] = useState(false)
   const [rule, setRule] = useState<WorkflowRule | undefined>(selected)
+  const [users, setUsers] = useState<{ id: string; email: string; name?: string }[]>([])
+
+  useEffect(() => {
+    api.get('/users').then((res) => setUsers(res.data.users || [])).catch(() => {})
+  }, [])
 
   useEffect(() => {
     setRule(selected)
@@ -335,6 +361,7 @@ function Canvas({ selected }: { selected?: WorkflowRule }) {
       <ActionDrawer
         open={drawerOpen && !!selectedAction}
         action={selectedAction}
+        users={users}
         onClose={() => setDrawerOpen(false)}
         onChange={(a) => selectedIndex !== null && updateAction(selectedIndex, a)}
         onDelete={() => selectedIndex !== null && deleteAction(selectedIndex)}
@@ -343,57 +370,140 @@ function Canvas({ selected }: { selected?: WorkflowRule }) {
   )
 }
 
-function ActionDrawer({ open, action, onClose, onChange, onDelete }: {
+function ActionDrawer({ open, action, users, onClose, onChange, onDelete }: {
   open: boolean
   action?: WorkflowAction
+  users: { id: string; email: string; name?: string }[]
   onClose: () => void
   onChange: (a: WorkflowAction) => void
   onDelete: () => void
 }) {
-  const [form] = Form.useForm()
+  const [local, setLocal] = useState<WorkflowAction>(action || { type: 'send_message', payload: {} })
 
   useEffect(() => {
-    if (action) form.setFieldsValue({ type: action.type, payload: JSON.stringify(action.payload || {}, null, 2) })
-  }, [action, form])
+    if (action) setLocal({ ...action })
+  }, [action])
 
-  const handleFinish = (values: any) => {
-    try {
-      const payload = typeof values.payload === 'string' ? JSON.parse(values.payload) : values.payload
-      onChange({ type: values.type, payload })
-      onClose()
-    } catch {
-      message.error('Payload JSON 格式错误')
+  const setType = (type: string) => setLocal({ type, payload: defaultPayload(type) })
+  const setPayload = (patch: Record<string, any>) => setLocal((prev) => ({ ...prev, payload: { ...prev.payload, ...patch } }))
+
+  const handleSave = () => {
+    const payload = { ...local.payload }
+    if (typeof payload.templateParams === 'string') {
+      try { payload.templateParams = JSON.parse(payload.templateParams) } catch {}
     }
+    if (typeof payload.branches === 'string') {
+      try { payload.branches = JSON.parse(payload.branches) } catch {}
+    }
+    onChange({ type: local.type, payload })
+    onClose()
   }
 
-  const type = Form.useWatch('type', form)
+  const { type, payload } = local
 
   return (
     <Drawer title="编辑动作" width={480} open={open} onClose={onClose}>
       {action && (
-        <Form form={form} layout="vertical" onFinish={handleFinish}>
-          <Form.Item name="type" label="动作类型" rules={[{ required: true }]}>
-            <Select options={actionOptions} />
+        <Form layout="vertical">
+          <Form.Item label="动作类型" required>
+            <Select value={type} onChange={setType} options={actionOptions} />
           </Form.Item>
-          <Form.Item name="payload" label="Payload (JSON)" rules={[{ required: true }]}>
-            <Input.TextArea rows={10} placeholder={`{\n  "message": "您好"\n}`} />
-          </Form.Item>
-          <div style={{ color: '#888', fontSize: 12, marginBottom: 12 }}>
-            {type === 'send_message' && '字段：message, templateName, templateParams'}
-            {type === 'add_tag' && '字段：tag'}
-            {type === 'remove_tag' && '字段：tag'}
-            {type === 'set_customer_field' && '字段：field(name|email|notes), value'}
-            {type === 'wait' && '字段：minutes'}
-            {type === 'parallel' && '字段：branches (二维动作数组)'}
-            {type === 'update_status' && '字段：status'}
-            {type === 'close_conversation' && '无需字段'}
-            {type === 'set_priority' && '字段：priority (0-5)'}
-            {type === 'assign_to_user' && '字段：userId, reason'}
-            {type === 'request_takeover' && '字段：reason'}
-            {type === 'notify_webhook' && '字段：url, body'}
-          </div>
+
+          {type === 'send_message' && (
+            <>
+              <Form.Item label={<>消息内容 <VariableHint /></>}>
+                <Input.TextArea rows={2} value={payload.message || ''} onChange={(e) => setPayload({ message: e.target.value })} placeholder="支持 {{customerName}} 等变量" />
+              </Form.Item>
+              <Form.Item label="WhatsApp 模板名（可选）">
+                <Input value={payload.templateName || ''} onChange={(e) => setPayload({ templateName: e.target.value })} placeholder="例如 hello_world" />
+              </Form.Item>
+              <Form.Item label={<>模板变量 JSON 数组（可选） <VariableHint /></>}>
+                <Input value={Array.isArray(payload.templateParams) ? JSON.stringify(payload.templateParams) : payload.templateParams || ''} onChange={(e) => setPayload({ templateParams: e.target.value })} placeholder='["{{customerName}}", "{{orderNumber}}"]' />
+              </Form.Item>
+            </>
+          )}
+
+          {(type === 'add_tag' || type === 'remove_tag') && (
+            <Form.Item label="标签">
+              <Input value={payload.tag || ''} onChange={(e) => setPayload({ tag: e.target.value })} placeholder="标签 id，支持变量" />
+            </Form.Item>
+          )}
+
+          {type === 'set_customer_field' && (
+            <>
+              <Form.Item label="字段">
+                <Select value={payload.field || 'notes'} onChange={(v) => setPayload({ field: v })} options={[
+                  { value: 'name', label: '姓名' },
+                  { value: 'email', label: '邮箱' },
+                  { value: 'notes', label: '客户备注' },
+                ]} />
+              </Form.Item>
+              <Form.Item label="值">
+                <Input.TextArea rows={2} value={payload.value || ''} onChange={(e) => setPayload({ value: e.target.value })} placeholder="支持 {{customerName}} 等变量" />
+              </Form.Item>
+            </>
+          )}
+
+          {type === 'request_takeover' && (
+            <Form.Item label="接管原因（可选）">
+              <Input value={payload.reason || ''} onChange={(e) => setPayload({ reason: e.target.value })} placeholder="例如：vip_customer" />
+            </Form.Item>
+          )}
+
+          {type === 'assign_to_user' && (
+            <>
+              <Form.Item label="目标客服">
+                <Select value={payload.userId || ''} onChange={(v) => setPayload({ userId: v })} options={users.map((u) => ({ value: u.id, label: u.name || u.email }))} placeholder="选择客服" />
+              </Form.Item>
+              <Form.Item label="分配原因（可选）">
+                <Input value={payload.reason || ''} onChange={(e) => setPayload({ reason: e.target.value })} placeholder="例如：vip_customer" />
+              </Form.Item>
+            </>
+          )}
+
+          {type === 'set_priority' && (
+            <Form.Item label="优先级">
+              <InputNumber min={0} max={5} style={{ width: '100%' }} value={payload.priority || 0} onChange={(v) => setPayload({ priority: v })} />
+            </Form.Item>
+          )}
+
+          {type === 'update_status' && (
+            <Form.Item label="新状态">
+              <Select value={payload.status || 'processing'} onChange={(v) => setPayload({ status: v })} options={[
+                { value: 'unread', label: '未读' },
+                { value: 'read', label: '已读' },
+                { value: 'processing', label: '处理中' },
+                { value: 'resolved', label: '已解决' },
+                { value: 'closed', label: '已关闭' },
+              ]} />
+            </Form.Item>
+          )}
+
+          {type === 'notify_webhook' && (
+            <>
+              <Form.Item label="Webhook URL">
+                <Input value={payload.url || ''} onChange={(e) => setPayload({ url: e.target.value })} placeholder="https://example.com/webhook" />
+              </Form.Item>
+              <Form.Item label="附加 JSON 内容">
+                <Input.TextArea rows={2} value={payload.body || ''} onChange={(e) => setPayload({ body: e.target.value })} placeholder='{"key": "value"}' />
+              </Form.Item>
+            </>
+          )}
+
+          {type === 'wait' && (
+            <Form.Item label="等待分钟数">
+              <InputNumber min={0} style={{ width: '100%' }} value={payload.minutes || 0} onChange={(v) => setPayload({ minutes: v })} />
+            </Form.Item>
+          )}
+
+          {type === 'parallel' && (
+            <Form.Item label="分支动作 JSON">
+              <Input.TextArea rows={4} value={Array.isArray(payload.branches) ? JSON.stringify(payload.branches) : payload.branches || ''} onChange={(e) => setPayload({ branches: e.target.value })} placeholder={`[[{"type":"send_message","payload":{"message":"分支1"}}],[{"type":"send_message","payload":{"message":"分支2"}}]]`} />
+            </Form.Item>
+          )}
+
           <Space>
-            <Button type="primary" htmlType="submit">保存</Button>
+            <Button type="primary" onClick={handleSave}>保存</Button>
             <Button danger onClick={onDelete}>删除</Button>
           </Space>
         </Form>
