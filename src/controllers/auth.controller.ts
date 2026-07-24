@@ -57,12 +57,16 @@ export const register = async (
       parseInt(process.env.BCRYPT_ROUNDS || '10')
     );
 
+    // First registered user becomes admin automatically
+    const existingUserCount = await prisma.user.count();
+    const assignedRole = existingUserCount === 0 ? 'admin' : role || 'agent';
+
     // Create user
     const user = await prisma.user.create({
       data: {
         email,
         passwordHash,
-        role: role || 'agent',
+        role: assignedRole,
       },
       select: {
         id: true,
