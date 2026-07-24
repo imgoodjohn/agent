@@ -3,6 +3,9 @@ FROM node:18-alpine AS builder
 
 WORKDIR /app
 
+# Install native build tools, OpenSSL and ca-certificates
+RUN apk add --no-cache openssl ca-certificates python3 make g++
+
 # Copy backend and frontend package manifests
 COPY package*.json ./
 COPY frontend/package*.json ./frontend/
@@ -24,6 +27,9 @@ RUN npx prisma generate && \
 FROM node:18-alpine
 
 WORKDIR /app
+
+# Prisma engine and axios need OpenSSL + CA certificates at runtime
+RUN apk add --no-cache openssl ca-certificates
 
 # Copy backend artifacts
 COPY --from=builder /app/package*.json ./
