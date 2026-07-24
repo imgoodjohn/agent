@@ -39,7 +39,7 @@ export default function LoginPage() {
       justifyContent: 'center',
       alignItems: 'center',
       height: '100vh',
-      background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)'
+      background: '#f0f2f5'
     }}>
       <Card
         title="WhatsApp AI 客服系统"

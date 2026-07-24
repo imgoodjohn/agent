@@ -195,13 +195,10 @@ class WhatsAppQueue {
       logger.info('New customer created from WhatsApp queue', { customerId: customer.id, phone });
     }
 
-    // 2. 查找或创建会话（24小时内未关闭的会话）
-    const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    // 2. 查找或创建会话（同一客户长期保留一个会话，不再按 24h 切分）
     let conversation = await prisma.conversation.findFirst({
       where: {
         customerId: customer.id,
-        status: { in: ['unread', 'read', 'processing'] },
-        lastMessageAt: { gte: oneDayAgo },
       },
       orderBy: { lastMessageAt: 'desc' },
     });
