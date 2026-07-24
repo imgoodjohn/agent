@@ -8,8 +8,9 @@ COPY package*.json ./
 COPY frontend/package*.json ./frontend/
 
 # Install dependencies (backend + frontend)
-RUN npm ci && \
-    cd frontend && npm ci
+# npm install is used because the repo does not commit package-lock.json
+RUN npm install && \
+    cd frontend && npm install
 
 # Copy source code
 COPY . .
