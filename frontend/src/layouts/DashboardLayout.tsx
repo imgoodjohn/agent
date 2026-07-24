@@ -1,5 +1,5 @@
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
-import { Layout, Menu, Avatar, Dropdown, Badge, message, Tag } from 'antd'
+import { Layout, Menu, Avatar, Dropdown, Badge, message } from 'antd'
 import {
   MessageOutlined,
   UserOutlined,
@@ -100,19 +100,6 @@ export default function DashboardLayout() {
           onClick={({ key }) => navigate(key)}
           style={{ flex: 1, borderRight: 0, marginTop: 8 }}
         />
-
-        <div
-          style={{
-            padding: '16px',
-            borderTop: '1px solid rgba(255,255,255,0.1)',
-            color: 'rgba(255,255,255,0.65)',
-            fontSize: 12,
-            textAlign: 'center',
-          }}
-        >
-          <div style={{ marginBottom: 8 }}>{user?.email || '未登录'}</div>
-          <Tag color={user?.role === 'admin' ? 'blue' : 'green'}>{user?.role === 'admin' ? '管理员' : '客服'}</Tag>
-        </div>
       </Sider>
 
       <Layout>
