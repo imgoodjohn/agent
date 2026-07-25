@@ -492,7 +492,7 @@ export class ToolExecutor {
 
       const internalPrefixes = ['intent:', '意向：', 'sku:', 'sku：', 'phone:', '电话：', 'time:', '时间：'];
       if (!allowInternal && internalPrefixes.some((p) => tag.toLowerCase().startsWith(p.toLowerCase()))) {
-        return { success: false, error: `Tags like ${internalPrefixes.join('/')} are extracted automatically. Use add_customer_tag for custom tags only.` };
+        return { success: false, error: 'Tags starting with intent:/sku:/phone:/time: are reserved for system-managed data. Use update_customer_info for contact details, and add_customer_tag for custom business tags only.' };
       }
 
       logger.debug('Adding customer tag', { customerId, tag });
@@ -799,7 +799,7 @@ export class ToolExecutor {
     }
   }
 
-  // 等待客户继续输入（最大 2 次兜底）
+  // 等待客户继续输入（默认最多 1 次）
   async waitForCustomer(params: { customerId: string; reason?: string; maxCount?: number }): Promise<ToolResult> {
     try {
       const { customerId, reason, maxCount } = params;
@@ -814,7 +814,7 @@ export class ToolExecutor {
       });
 
       const context = (conversation?.context as any) || {};
-      const limit = maxCount || 2;
+      const limit = maxCount || 1;
       const count = (context.waitForCustomerCount || 0) + 1;
 
       if (count > limit) {
