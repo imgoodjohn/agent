@@ -14,6 +14,8 @@ const INTENT_NAME_MAP: Record<string, string> = {
   product_purchase: '购买意向',
   purchase_intent: '购买意向',
   create_order: '创建订单',
+  confirm_shipping_address: '确认收货地址',
+  shipping_address: '收货地址',
   product_inquiry: '产品咨询',
   price_inquiry: '价格咨询',
   stock_inquiry: '库存咨询',

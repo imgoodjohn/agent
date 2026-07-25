@@ -3,6 +3,7 @@ import { ToolExecutor } from './toolExecutor';
 import { MediaTranslationAgent, MediaPart } from './mediaTranslationAgent';
 import { logger } from '../../utils/logger';
 import prisma from '../../config/database';
+import { tagService } from '../tag.service';
 import { WhatsAppMediaService } from '../whatsapp/mediaService';
 
 interface ChatMessage {
@@ -867,6 +868,13 @@ export class ChatService {
       } catch (error: any) {
         logger.error('Auto add tag failed', { tag, error: error.message });
       }
+    }
+
+    // 同步一次标签定义名称，确保已有标签也能跟随最新 INTENT_NAME_MAP 改名
+    try {
+      await tagService.ensureTags(Array.from(new Set([...existingTags, ...tagsToAdd])));
+    } catch (error: any) {
+      logger.error('Sync tag definitions failed', { error: error.message });
     }
   }
 
