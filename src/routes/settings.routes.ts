@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, Request } from 'express';
 import { authenticate } from '../middleware/auth';
 import prisma from '../config/database';
 import { asyncHandler } from '../middleware/errorHandler';
@@ -7,13 +7,22 @@ import { serializeDecimals } from '../utils/serialize';
 
 const router = Router();
 
+function getWebhookUrl(req: Request): string {
+  if (process.env.PUBLIC_HOST) {
+    return `${process.env.PUBLIC_HOST.replace(/\/$/, '')}/api/whatsapp/webhook`;
+  }
+  const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol;
+  const host = (req.headers['x-forwarded-host'] as string) || req.headers.host || req.get('host') || 'localhost';
+  return `${proto}://${host}/api/whatsapp/webhook`;
+}
+
 // 所有路由需要认证
 router.use(authenticate);
 
 // 获取配置
 router.get(
   '/config',
-  asyncHandler(async (_req, res) => {
+  asyncHandler(async (req, res) => {
     // 获取 AI 配置
     const aiConfig = await prisma.aiConfig.findFirst({
       where: { purpose: 'chat' },
@@ -43,8 +52,12 @@ router.get(
             whatsappVerifyToken: integrationConfig.whatsappVerifyToken,
             metaAppId: integrationConfig.metaAppId,
             metaAppSecret: integrationConfig.metaAppSecret,
+            testMode: integrationConfig.testMode,
+            webhookUrl: getWebhookUrl(req),
           }
-        : null,
+        : {
+            webhookUrl: getWebhookUrl(req),
+          },
     });
   })
 );
@@ -129,6 +142,7 @@ router.put(
       whatsappVerifyToken,
       metaAppId,
       metaAppSecret,
+      testMode,
     } = req.body;
 
     if (!whatsappAccessToken || !whatsappPhoneNumberId || !whatsappVerifyToken) {
@@ -146,6 +160,7 @@ router.put(
           whatsappVerifyToken,
           metaAppId: metaAppId || null,
           metaAppSecret: metaAppSecret || null,
+          testMode: testMode ?? false,
         },
       });
     } else {
@@ -156,6 +171,7 @@ router.put(
           whatsappVerifyToken,
           metaAppId: metaAppId || null,
           metaAppSecret: metaAppSecret || null,
+          testMode: testMode ?? false,
         },
       });
     }

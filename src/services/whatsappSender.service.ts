@@ -75,6 +75,11 @@ export class WhatsAppSenderService {
       return { sent: false, reason: 'not_configured' };
     }
 
+    if (config.testMode) {
+      logger.info('WhatsApp TEST mode: message generated but not sent', { phone, message });
+      return { sent: false, testMode: true, reason: 'test_mode' };
+    }
+
     const response = await axios.post(
       `${getGraphApiUrl()}/${config.whatsappPhoneNumberId}/messages`,
       {
