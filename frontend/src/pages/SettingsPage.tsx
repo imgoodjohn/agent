@@ -26,6 +26,7 @@ export default function SettingsPage() {
           openaiModel: response.aiConfig.openaiModel,
           customEndpoint: response.aiConfig.customEndpoint,
           confidenceThreshold: response.aiConfig.confidenceThreshold,
+          userPrompt: response.aiConfig.userPrompt || '',
         })
       }
 
@@ -123,6 +124,17 @@ export default function SettingsPage() {
                     step={0.05}
                     precision={2}
                     style={{ width: '100%' }}
+                  />
+                </Form.Item>
+
+                <Form.Item
+                  name="userPrompt"
+                  label="用户自定义提示词"
+                  tooltip="追加在系统提示词之后，可设定语气、风格、额外规则等"
+                >
+                  <Input.TextArea
+                    rows={4}
+                    placeholder="例如：语气亲切活泼，优先推荐库存充足的商品，遇到价格问题请转人工。"
                   />
                 </Form.Item>
 

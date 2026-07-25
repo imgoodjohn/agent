@@ -244,6 +244,7 @@ model AiConfig {
   imageModel            String?  @map("image_model") @db.VarChar(100)
   temperature           Decimal? @db.Decimal(3, 2)
   maxTokens             Int?     @map("max_tokens")
+  userPrompt            String?  @db.Text @map("user_prompt")
   confidenceThreshold   Decimal  @map("confidence_threshold") @db.Decimal(3, 2) @default(0.70)
   isActive              Boolean  @default(true) @map("is_active")
   createdAt             DateTime @default(now()) @map("created_at")

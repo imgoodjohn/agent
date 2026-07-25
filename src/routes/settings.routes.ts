@@ -33,6 +33,7 @@ router.get(
             openaiModel: aiConfig.modelName || aiConfig.openaiModel,
             customEndpoint: aiConfig.apiUrl || aiConfig.customEndpoint,
             confidenceThreshold: aiConfig.confidenceThreshold?.toNumber() || 0.7,
+            userPrompt: aiConfig.userPrompt || '',
           }
         : null,
       integrationConfig: integrationConfig
@@ -63,6 +64,7 @@ router.put(
       confidenceThreshold,
       temperature,
       maxTokens,
+      userPrompt,
     } = req.body;
 
     const finalApiKey = apiKey || openaiApiKey;
@@ -89,6 +91,7 @@ router.put(
       confidenceThreshold,
       temperature: temperature ?? null,
       maxTokens: maxTokens ?? null,
+      userPrompt: userPrompt || null,
     };
 
     if (config) {
@@ -109,6 +112,7 @@ router.put(
             openaiModel: config.openaiModel,
             customEndpoint: config.customEndpoint,
             confidenceThreshold: config.confidenceThreshold,
+            userPrompt: config.userPrompt || '',
           })
         : null,
     });

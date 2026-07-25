@@ -700,6 +700,51 @@ export class ToolExecutor {
     }
   }
 
+  // 读取客户 Agent 记忆
+  async getCustomerMemory(params: { customerId: string; tag?: string; limit?: number }): Promise<ToolResult> {
+    try {
+      const { customerId, tag, limit = 10 } = params;
+      const where: any = { customerId };
+      if (tag) where.tags = { has: tag };
+      const rows = await prisma.customerMemory.findMany({
+        where,
+        orderBy: { updatedAt: 'desc' },
+        take: limit,
+      });
+      return { success: true, data: rows.map((r) => ({ content: r.content, tags: r.tags, updatedAt: r.updatedAt })) };
+    } catch (error: any) {
+      logger.error('Get customer memory failed', { error: error.message, params });
+      return { success: false, error: error.message };
+    }
+  }
+
+  // 写入/更新客户 Agent 记忆
+  async updateCustomerMemory(params: {
+    customerId: string;
+    content: string;
+    memoryId?: string;
+    tags?: string[];
+  }): Promise<ToolResult> {
+    try {
+      const { customerId, content, memoryId, tags = [] } = params;
+      if (!content) return { success: false, error: 'content is required' };
+      if (memoryId) {
+        const updated = await prisma.customerMemory.update({
+          where: { id: memoryId },
+          data: { content, tags },
+        });
+        return { success: true, data: updated };
+      }
+      const created = await prisma.customerMemory.create({
+        data: { customerId, content, tags, source: 'agent' },
+      });
+      return { success: true, data: created };
+    } catch (error: any) {
+      logger.error('Update customer memory failed', { error: error.message, params });
+      return { success: false, error: error.message };
+    }
+  }
+
   // 执行工具调用
   async execute(toolName: string, params: any): Promise<ToolResult> {
     logger.info('Executing tool', { toolName, params });
@@ -725,6 +770,10 @@ export class ToolExecutor {
         return this.listTags();
       case 'list_product_tags':
         return this.listProductTags();
+      case 'get_customer_memory':
+        return this.getCustomerMemory(params);
+      case 'update_customer_memory':
+        return this.updateCustomerMemory(params);
       case 'search_external_network':
         return this.searchExternalNetwork(params);
       default:

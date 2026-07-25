@@ -12,6 +12,7 @@ interface AIConfig {
   temperature: number;
   maxTokens: number;
   confidenceThreshold: number;
+  userPrompt?: string;
 }
 
 interface Message {
@@ -76,6 +77,7 @@ export class AIService {
       temperature: dbConfig?.temperature?.toNumber() ?? 0.7,
       maxTokens: dbConfig?.maxTokens ?? 1000,
       confidenceThreshold: dbConfig?.confidenceThreshold?.toNumber() ?? 0.7,
+      userPrompt: dbConfig?.userPrompt || undefined,
     };
 
     return this.config;

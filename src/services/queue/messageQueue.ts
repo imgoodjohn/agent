@@ -231,7 +231,11 @@ class WhatsAppQueue {
     const aiMessage = this.buildAiMessage(result);
     messages = [...messages, customerMessage, aiMessage];
 
-    if (result.content) {
+    if (result.messages && result.messages.length > 0) {
+      for (const part of result.messages) {
+        await this.sender.sendText(phone, part.content);
+      }
+    } else if (result.content) {
       await this.sender.sendText(phone, result.content);
     }
 

@@ -37,10 +37,35 @@ export class WhatsAppSenderService {
   }
 
   async sendText(phone: string, text: string) {
-    return this.sendRaw(phone, {
-      type: 'text',
-      text: { body: text },
-    });
+    const parts = text.split('__MSG_SPLIT__').map((s) => s.trim()).filter(Boolean);
+    const chunks: string[] = [];
+    for (const part of parts) {
+      if (part.length <= 1000) {
+        chunks.push(part);
+      } else {
+        chunks.push(...this.splitLongText(part, 1000));
+      }
+    }
+
+    const results: any[] = [];
+    for (const chunk of chunks) {
+      results.push(await this.sendRaw(phone, { type: 'text', text: { body: chunk } }));
+    }
+    return { sent: results.every((r) => r.sent), messageIds: results.map((r) => r.messageId).filter(Boolean) };
+  }
+
+  private splitLongText(text: string, maxLength: number): string[] {
+    const chunks: string[] = [];
+    let remaining = text;
+    while (remaining.length > maxLength) {
+      let cut = remaining.lastIndexOf('\n', maxLength);
+      if (cut < maxLength * 0.5) cut = remaining.lastIndexOf(' ', maxLength);
+      if (cut <= 0) cut = maxLength;
+      chunks.push(remaining.slice(0, cut).trim());
+      remaining = remaining.slice(cut).trim();
+    }
+    if (remaining) chunks.push(remaining);
+    return chunks;
   }
 
   private async sendRaw(phone: string, message: any) {
