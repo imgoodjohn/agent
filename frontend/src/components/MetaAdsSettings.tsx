@@ -1,8 +1,13 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { Card, Table, Button, Form, Input, Space, message, InputNumber, Select, Switch, Modal, Tag, Tabs, DatePicker, Statistic, Row, Col, Radio } from 'antd'
 import dayjs from 'dayjs'
-import { Line, Column } from '@ant-design/plots'
 import api from '../utils/api'
+import { Line, Column, Pie, Area, Funnel, DualAxes } from '@ant-design/plots'
+
+const AnyArea = Area as any
+const AnyPie = Pie as any
+const AnyFunnel = Funnel as any
+const AnyDualAxes = DualAxes as any
 
 interface AdAccount {
   id: string
@@ -101,6 +106,32 @@ export default function MetaAdsSettings() {
   const [insightsLoading, setInsightsLoading] = useState(false)
   const [chartMetric, setChartMetric] = useState('spend')
   const [chartGroupBy, setChartGroupBy] = useState<'day' | 'hour'>('day')
+  const [chartType, setChartType] = useState<'line' | 'area' | 'column' | 'dual' | 'pie' | 'funnel'>('line')
+
+  const pieData = useMemo(() => {
+    const map = new Map<string, number>()
+    insights.forEach((i: any) => {
+      const spend = Number(i.spend || 0)
+      if (spend > 0) map.set(i.account, (map.get(i.account) || 0) + spend)
+    })
+    return Array.from(map.entries()).map(([account, value]) => ({ account, value }))
+  }, [insights])
+
+  const funnelData = useMemo(() => {
+    const sums = { impressions: 0, clicks: 0, leads: 0, conversions: 0 }
+    insights.forEach((i: any) => {
+      sums.impressions += Number(i.impressions || 0)
+      sums.clicks += Number(i.clicks || 0)
+      sums.leads += Number(i.leads || 0)
+      sums.conversions += Number(i.conversions || 0)
+    })
+    return [
+      { stage: '展示', count: sums.impressions },
+      { stage: '点击', count: sums.clicks },
+      { stage: '线索', count: sums.leads },
+      { stage: '转化', count: sums.conversions },
+    ]
+  }, [insights])
 
   const [accountModalOpen, setAccountModalOpen] = useState(false)
   const [accountForm] = Form.useForm()
@@ -512,7 +543,7 @@ export default function MetaAdsSettings() {
             label: '趋势分析',
             children: (
               <>
-                <Space style={{ marginBottom: 16 }}>
+                <Space style={{ marginBottom: 16 }} wrap>
                   <DatePicker.RangePicker
                     value={comparisonDateRange}
                     onChange={(dates) => {
@@ -526,30 +557,49 @@ export default function MetaAdsSettings() {
                     <Radio.Button value="hour">按小时</Radio.Button>
                   </Radio.Group>
                   <Select value={chartMetric} onChange={setChartMetric} options={metricOptions} style={{ width: 160 }} />
+                  <Select
+                    value={chartType}
+                    onChange={setChartType}
+                    options={[
+                      { value: 'line', label: '折线图' },
+                      { value: 'area', label: '面积图' },
+                      { value: 'column', label: '柱状图' },
+                      { value: 'dual', label: '双轴（花费+ROAS）' },
+                      { value: 'pie', label: '花费占比' },
+                      { value: 'funnel', label: '转化漏斗' },
+                    ]}
+                    style={{ width: 160 }}
+                  />
                   <Button onClick={() => loadInsights(comparisonDateRange, chartGroupBy)}>刷新</Button>
                 </Space>
-                <Line
-                  data={insights}
-                  loading={insightsLoading}
-                  xField="date"
-                  yField={chartMetric}
-                  seriesField="account"
-                  yAxis={{ title: { text: metricLabelMap[chartMetric] || chartMetric } }}
-                  legend={{ position: 'top' }}
-                  smooth
-                  point={{ size: 3, shape: 'circle' }}
-                />
-                <h4 style={{ marginTop: 24 }}>账户对比</h4>
-                <Column
-                  data={insights}
-                  loading={insightsLoading}
-                  xField="date"
-                  yField={chartMetric}
-                  seriesField="account"
-                  isGroup
-                  yAxis={{ title: { text: metricLabelMap[chartMetric] || chartMetric } }}
-                  legend={{ position: 'top' }}
-                />
+                {(chartType === 'line' || chartType === 'area' || chartType === 'column') && (
+                  chartType === 'area' ? (
+                    <AnyArea data={insights} loading={insightsLoading} xField="date" yField={chartMetric} seriesField="account" yAxis={{ title: { text: metricLabelMap[chartMetric] || chartMetric } }} legend={{ position: 'top' }} />
+                  ) : chartType === 'column' ? (
+                    <Column data={insights} loading={insightsLoading} xField="date" yField={chartMetric} seriesField="account" isGroup yAxis={{ title: { text: metricLabelMap[chartMetric] || chartMetric } }} legend={{ position: 'top' }} />
+                  ) : (
+                    <Line data={insights} loading={insightsLoading} xField="date" yField={chartMetric} seriesField="account" yAxis={{ title: { text: metricLabelMap[chartMetric] || chartMetric } }} legend={{ position: 'top' }} smooth point={{ size: 3, shape: 'circle' }} />
+                  )
+                )}
+                {chartType === 'dual' && (
+                  <AnyDualAxes
+                    data={[insights, insights]}
+                    loading={insightsLoading}
+                    xField="date"
+                    yField={['spend', 'roas']}
+                    geometryOptions={[
+                      { geometry: 'column', color: '#5B8FF9', label: { content: '花费' } },
+                      { geometry: 'line', color: '#F6BD16', label: { content: 'ROAS' }, point: { size: 3 } },
+                    ]}
+                    legend={{ position: 'top' }}
+                  />
+                )}
+                {chartType === 'pie' && (
+                  <AnyPie data={pieData} loading={insightsLoading} angleField="value" colorField="account" radius={0.8} label={{ type: 'outer', content: '{name}: {value}' }} />
+                )}
+                {chartType === 'funnel' && (
+                  <AnyFunnel data={funnelData} loading={insightsLoading} xField="stage" yField="count" />
+                )}
               </>
             ),
           },
