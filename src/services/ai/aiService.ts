@@ -12,6 +12,7 @@ interface AIConfig {
   temperature: number;
   maxTokens: number;
   confidenceThreshold: number;
+  waitForCustomerMaxSeconds: number;
   userPrompt?: string;
 }
 
@@ -100,6 +101,7 @@ export class AIService {
       temperature: dbConfig?.temperature?.toNumber() ?? 0.7,
       maxTokens: dbConfig?.maxTokens ?? 1000,
       confidenceThreshold: dbConfig?.confidenceThreshold?.toNumber() ?? 0.7,
+      waitForCustomerMaxSeconds: dbConfig?.waitForCustomerMaxSeconds ?? 10,
       userPrompt: dbConfig?.userPrompt || undefined,
     };
 

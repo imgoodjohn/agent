@@ -63,6 +63,7 @@ export default function SettingsPage() {
               audioModel: cfg.audioModel || '',
               imageModel: cfg.imageModel || '',
               confidenceThreshold: cfg.confidenceThreshold,
+              waitForCustomerMaxSeconds: cfg.waitForCustomerMaxSeconds ?? 10,
               temperature: cfg.temperature ?? 0.7,
               maxTokens: cfg.maxTokens ?? 1000,
               userPrompt: cfg.userPrompt || '',
@@ -126,6 +127,7 @@ export default function SettingsPage() {
   const renderAiForm = (purpose: AiPurpose) => {
     const showAudioModel = purpose === 'voice'
     const showImageModel = purpose === 'image'
+    const showWait = purpose === 'chat'
 
     return (
       <Form form={aiForms[purpose]} layout="vertical" style={{ maxWidth: 600 }}>
@@ -199,6 +201,17 @@ export default function SettingsPage() {
             style={{ width: '100%' }}
           />
         </Form.Item>
+
+        {showWait && (
+          <Form.Item
+            name="waitForCustomerMaxSeconds"
+            label="等客户回复最长秒数"
+            rules={[{ required: true, message: '请输入最长等待秒数' }]}
+            tooltip="调用 wait_for_customer 后，超过此秒数未收到客户下一条消息视为等待结束；下次消息会重新生成回复而不是继续等待。"
+          >
+            <InputNumber min={1} max={60} step={1} style={{ width: '100%' }} />
+          </Form.Item>
+        )}
 
         <Form.Item name="temperature" label="Temperature" tooltip="采样温度，范围 0.0-2.0">
           <InputNumber

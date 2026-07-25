@@ -799,10 +799,10 @@ export class ToolExecutor {
     }
   }
 
-  // 等待客户继续输入（默认最多 1 次）
-  async waitForCustomer(params: { customerId: string; reason?: string; maxCount?: number }): Promise<ToolResult> {
+  // 等待客户继续输入（默认最多 1 次，超过最大等待秒数后重置）
+  async waitForCustomer(params: { customerId: string; reason?: string; maxCount?: number; maxSeconds?: number }): Promise<ToolResult> {
     try {
-      const { customerId, reason, maxCount } = params;
+      const { customerId, reason, maxCount, maxSeconds } = params;
       const customer = await prisma.customer.findUnique({ where: { id: customerId }, select: { phoneNumber: true } });
       if (!customer?.phoneNumber) {
         return { success: false, error: 'Customer not found' };
@@ -814,7 +814,14 @@ export class ToolExecutor {
       });
 
       const context = (conversation?.context as any) || {};
+      const now = Date.now();
       const limit = maxCount || 1;
+
+      // 如果上一次等待已超过最大等待秒数，说明客户没有继续，重置计数
+      if (context.waitForCustomerUntil && now > context.waitForCustomerUntil) {
+        context.waitForCustomerCount = 0;
+      }
+
       const count = (context.waitForCustomerCount || 0) + 1;
 
       if (count > limit) {
@@ -825,6 +832,7 @@ export class ToolExecutor {
       }
 
       context.waitForCustomerCount = count;
+      context.waitForCustomerUntil = now + (maxSeconds || 10) * 1000;
 
       if (!conversation) {
         conversation = await prisma.conversation.create({
@@ -839,7 +847,7 @@ export class ToolExecutor {
         await prisma.conversation.update({ where: { id: conversation.id }, data: { context } });
       }
 
-      return { success: true, data: { waitForCustomer: true, count, reason } };
+      return { success: true, data: { waitForCustomer: true, count, reason, maxSeconds: maxSeconds || 10 } };
     } catch (error: any) {
       logger.error('Wait for customer failed', { error: error.message, params });
       return { success: false, error: error.message };

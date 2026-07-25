@@ -29,7 +29,9 @@ const INTENT_NAME_MAP: Record<string, string> = {
 export class TagService {
   /**
    * 确保传入的 tag ids/原始名称在 Tag 表中都有记录。
-   * 如果是纯英文 id 已存在则跳过；否则按规则生成 slug id 并创建记录。
+   * 固定 DEFAULT_TAGS / INTENT_NAME_MAP 与数据库合并：
+   * - 数据库中已存在该 id 的标签，以数据库 name 为准，不再覆盖。
+   * - 不存在时，用固定 map 生成 name 并创建。
    * 返回规范后的 tag id 数组。
    */
   async ensureTags(values: string[]): Promise<string[]> {
@@ -56,20 +58,6 @@ export class TagService {
         });
       } catch (error: any) {
         logger.error('Create tags failed', { error: error.message });
-      }
-    }
-
-    // 如果已有标签的展示名称跟规则不一致，自动更新为最新的中文名
-    for (const { id } of values.map((v, i) => ({ id: normalized[i], original: v }))) {
-      const existingTag = existingMap.get(id);
-      if (!existingTag) continue;
-      const expectedName = DEFAULT_TAGS[id]?.name || this.formatTagName(existingTag.id);
-      if (expectedName !== existingTag.name) {
-        try {
-          await prisma.tag.update({ where: { id }, data: { name: expectedName } });
-        } catch (error: any) {
-          logger.error('Update tag name failed', { id, error: error.message });
-        }
       }
     }
 

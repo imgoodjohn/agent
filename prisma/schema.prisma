@@ -246,6 +246,7 @@ model AiConfig {
   maxTokens             Int?     @map("max_tokens")
   userPrompt            String?  @db.Text @map("user_prompt")
   confidenceThreshold   Decimal  @map("confidence_threshold") @db.Decimal(3, 2) @default(0.70)
+  waitForCustomerMaxSeconds Int @map("wait_for_customer_max_seconds") @default(10)
   isActive              Boolean  @default(true) @map("is_active")
   createdAt             DateTime @default(now()) @map("created_at")
   updatedAt             DateTime @updatedAt @map("updated_at")
