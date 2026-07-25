@@ -230,17 +230,19 @@ const TOOLS = [
 ];
 
 export class ChatService {
-  private aiService: AIService;
-  private translationService: AIService;
+  private chatService: AIService;
+  private voiceService: AIService;
+  private imageService: AIService;
   private mediaTranslationAgent: MediaTranslationAgent;
   private toolExecutor: ToolExecutor;
   private mediaService: WhatsAppMediaService;
   private maxIterations = 5;
 
   constructor() {
-    this.aiService = new AIService('chat');
-    this.translationService = new AIService('translation');
-    this.mediaTranslationAgent = new MediaTranslationAgent();
+    this.chatService = new AIService('chat');
+    this.voiceService = new AIService('voice');
+    this.imageService = new AIService('image');
+    this.mediaTranslationAgent = new MediaTranslationAgent(this.voiceService, this.imageService, this.chatService);
     this.toolExecutor = new ToolExecutor();
     this.mediaService = new WhatsAppMediaService();
   }
@@ -269,14 +271,14 @@ export class ChatService {
     manualLanguage?: string
   ): Promise<ChatResult> {
     try {
-      const { text, confidence, language: detectedLanguage } = await this.aiService.voiceToText(audioBuffer, mimeType);
+      const { text, confidence, language: detectedLanguage } = await this.voiceService.voiceToText(audioBuffer, mimeType);
       const language = manualLanguage || detectedLanguage;
 
-      const originalTextZh = language === 'zh' ? text : (await this.translationService.translateText(text, 'zh')).translatedText;
+      const originalTextZh = language === 'zh' ? text : (await this.chatService.translateText(text, 'zh')).translatedText;
       const voiceContent = `confidence ${confidence.toFixed(2)}: ${text}`;
       const result = await this.chat(customerId, [{ content: voiceContent, inputType: 'voice' }], conversationHistory, language);
 
-      const config = await this.aiService.getConfig();
+      const config = await this.chatService.getConfig();
       const confidenceThreshold = config.confidenceThreshold || 0.7;
       if ((confidence ?? 1) < confidenceThreshold) {
         result.requiresHuman = true;
@@ -320,7 +322,7 @@ export class ChatService {
       const originalTextZh =
         language === 'zh'
           ? imageDescription
-          : (await this.translationService.translateText(imageDescription, 'zh')).translatedText;
+          : (await this.chatService.translateText(imageDescription, 'zh')).translatedText;
 
       const result = await this.chat(customerId, [{ content: imageDescription, inputType: 'image' }], conversationHistory, language);
 
@@ -344,7 +346,7 @@ export class ChatService {
     manualLanguage?: string
   ): Promise<ChatResult> {
     try {
-      const { description, language: detectedLanguage, confidence } = await this.aiService.describeImage(
+      const { description, language: detectedLanguage, confidence } = await this.imageService.describeImage(
         imageBuffer,
         mimeType,
         caption || 'Describe this image in detail. If there is a product, identify the product and any visible brand/model.'
@@ -352,12 +354,12 @@ export class ChatService {
       const language = manualLanguage || detectedLanguage;
 
       const originalTextZh =
-        language === 'zh' ? description : (await this.translationService.translateText(description, 'zh')).translatedText;
+        language === 'zh' ? description : (await this.chatService.translateText(description, 'zh')).translatedText;
 
       const imageContent = `confidence ${confidence.toFixed(2)}: ${caption ? `[caption: ${caption}] ` : ''}${description}`;
       const result = await this.chat(customerId, [{ content: imageContent, inputType: 'image' }], conversationHistory, language);
 
-      const config = await this.aiService.getConfig();
+      const config = await this.chatService.getConfig();
       const confidenceThreshold = config.confidenceThreshold || 0.7;
       if ((confidence ?? 1) < confidenceThreshold) {
         result.requiresHuman = true;
@@ -446,7 +448,7 @@ export class ChatService {
 
       const result = await this.chat(customerId, userMessages, conversationHistory, language);
 
-      const config = await this.aiService.getConfig();
+      const config = await this.chatService.getConfig();
       const confidenceThreshold = config.confidenceThreshold || 0.7;
       if (hasMedia && minConfidence !== undefined && minConfidence < confidenceThreshold) {
         result.requiresHuman = true;
@@ -494,7 +496,7 @@ export class ChatService {
     tool_calls?: any[];
   }> {
     try {
-      return await this.aiService.chat(messages, tools);
+      return await this.chatService.chat(messages, tools);
     } catch (error: any) {
       if (this.isContentPolicyError(error)) {
         logger.warn('AI chat blocked by content policy', { error: error.message });
@@ -593,7 +595,7 @@ export class ChatService {
 
     const parsedResponse = this.parseResponse(response.content || '');
 
-    const config = await this.aiService.getConfig();
+    const config = await this.chatService.getConfig();
     const confidenceThreshold = config.confidenceThreshold || 0.7;
 
     let requiresHuman = parsedResponse.requires_human || false;
@@ -621,7 +623,7 @@ export class ChatService {
     const reply = parsedResponse.message || response.content || '';
     let replyZh = parsedResponse.message_zh || '';
     if (!replyZh) {
-      const translated = await this.translationService.translateText(reply, 'zh');
+      const translated = await this.chatService.translateText(reply, 'zh');
       replyZh = translated.translatedText;
     }
 
@@ -797,7 +799,7 @@ export class ChatService {
 
     const customerName = customer?.name || 'the customer';
 
-    const config = await this.aiService.getConfig();
+    const config = await this.chatService.getConfig();
     const userPrompt = config.userPrompt?.trim();
 
     const prompt = `You are a professional e-commerce customer service assistant.

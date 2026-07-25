@@ -21,16 +21,23 @@ export interface MediaTranslation {
 }
 
 /**
- * 独立的媒体转译 Agent：只负责把语音/图片/文档/文本转成原文+中文。
- * 它使用同一个 OpenAI-compatible endpoint 下配置的多模态/翻译模型，
- * 不处理客服逻辑，也不带工具调用。
+ * 独立的媒体识别 Agent：只负责把语音/图片/文档/文本转成原文。
+ * 中文翻译统一交给业务回复 Agent（chat purpose）完成，实现识别/翻译/回复解耦。
+ * 它不处理客服逻辑，也不带工具调用。
  */
 export class MediaTranslationAgent {
-  private aiService: AIService;
+  private voiceService: AIService;
+  private imageService: AIService;
+  private chatService: AIService;
 
-  constructor() {
-    // 使用 purpose='translation' 的配置；可独立配置转译模型
-    this.aiService = new AIService('translation');
+  constructor(
+    voiceService: AIService = new AIService('voice'),
+    imageService: AIService = new AIService('image'),
+    chatService: AIService = new AIService('chat')
+  ) {
+    this.voiceService = voiceService;
+    this.imageService = imageService;
+    this.chatService = chatService;
   }
 
   async translateParts(parts: MediaPart[]): Promise<MediaTranslation[]> {
@@ -47,6 +54,8 @@ export class MediaTranslationAgent {
           originalText: part.type === 'text' ? part.content || '' : `[${part.type} translation failed]`,
           originalTextZh: part.type === 'text' ? part.content || '' : `[${part.type} 转译失败]`,
           confidence: 0.1,
+          audioUrl: part.audioUrl,
+          imageUrl: part.imageUrl,
         });
       }
     }
@@ -66,7 +75,7 @@ export class MediaTranslationAgent {
     }
 
     if (part.type === 'voice' && part.buffer) {
-      const { text, confidence, language } = await this.aiService.voiceToText(part.buffer, part.mimeType || 'audio/ogg');
+      const { text, confidence, language } = await this.voiceService.voiceToText(part.buffer, part.mimeType || 'audio/ogg');
       const originalText = text.trim();
       const originalTextZh = language === 'zh' ? originalText : await this.translateToZh(originalText);
       return {
@@ -86,7 +95,7 @@ export class MediaTranslationAgent {
       const prompt = part.caption
         ? `Describe this image. The user provided this caption: "${part.caption}".`
         : 'Describe this image in detail, including any visible product, brand, or model.';
-      const { description, confidence } = await this.aiService.describeImage(
+      const { description, confidence } = await this.imageService.describeImage(
         part.buffer,
         part.mimeType || 'image/jpeg',
         prompt,
@@ -126,7 +135,7 @@ export class MediaTranslationAgent {
     if (!text || /^[\u4e00-\u9fa5]/.test(text.trim())) {
       return text;
     }
-    const result = await this.aiService.translateText(text, 'zh');
+    const result = await this.chatService.translateText(text, 'zh');
     return result.translatedText || text;
   }
 }

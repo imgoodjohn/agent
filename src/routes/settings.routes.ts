@@ -4,6 +4,7 @@ import prisma from '../config/database';
 import { asyncHandler } from '../middleware/errorHandler';
 import { t } from '../utils/i18n';
 import { serializeDecimals } from '../utils/serialize';
+import { AIService } from '../services/ai/aiService';
 
 const router = Router();
 
@@ -16,6 +17,36 @@ function getWebhookUrl(req: Request): string {
   return `${proto}://${host}/api/whatsapp/webhook`;
 }
 
+function maskApiKey(value: string | null | undefined): string {
+  if (!value || value.length <= 12) return '';
+  return `${value.slice(0, 7)}...${value.slice(-4)}`;
+}
+
+function isMaskedKey(value: string | undefined): boolean {
+  return typeof value === 'string' && (value.includes('...') || value.includes('***'));
+}
+
+function serializeAiConfig(config: any) {
+  return serializeDecimals({
+    purpose: config.purpose,
+    provider: config.provider || 'openai',
+    hasApiKey: !!(config.apiKey || config.openaiApiKey),
+    apiKey: '',
+    maskedApiKey: maskApiKey(config.apiKey || config.openaiApiKey),
+    apiUrl: config.apiUrl || config.customEndpoint || '',
+    modelName: config.modelName || config.openaiModel || '',
+    openaiApiKey: '',
+    openaiModel: config.modelName || config.openaiModel || '',
+    customEndpoint: config.apiUrl || config.customEndpoint || '',
+    audioModel: config.audioModel || '',
+    imageModel: config.imageModel || '',
+    confidenceThreshold: config.confidenceThreshold?.toNumber() || 0.7,
+    temperature: config.temperature?.toNumber() ?? 0.7,
+    maxTokens: config.maxTokens ?? 1000,
+    userPrompt: config.userPrompt || '',
+  });
+}
+
 // 所有路由需要认证
 router.use(authenticate);
 
@@ -23,28 +54,25 @@ router.use(authenticate);
 router.get(
   '/config',
   asyncHandler(async (req, res) => {
-    // 获取 AI 配置
-    const aiConfig = await prisma.aiConfig.findFirst({
-      where: { purpose: 'chat' },
+    // 获取 AI 配置（按用途拆分：业务回复 / 语音识别 / 图像识别）
+    const aiConfigs = await prisma.aiConfig.findMany({
+      where: { purpose: { in: ['chat', 'voice', 'image'] } },
     });
+
+    const aiConfigMap = aiConfigs.reduce<Record<string, ReturnType<typeof serializeAiConfig>>>(
+      (acc, config) => {
+        acc[config.purpose] = serializeAiConfig(config);
+        return acc;
+      },
+      {}
+    );
 
     // 获取集成配置
     const integrationConfig = await prisma.integrationConfig.findFirst();
 
     return res.json({
-      aiConfig: aiConfig
-        ? {
-            provider: aiConfig.provider,
-            apiKey: aiConfig.apiKey ? `${aiConfig.apiKey.slice(0, 7)}...${aiConfig.apiKey.slice(-4)}` : aiConfig.openaiApiKey ? `${aiConfig.openaiApiKey.slice(0, 7)}...${aiConfig.openaiApiKey.slice(-4)}` : '',
-            apiUrl: aiConfig.apiUrl || aiConfig.customEndpoint,
-            modelName: aiConfig.modelName || aiConfig.openaiModel,
-            openaiApiKey: aiConfig.apiKey || aiConfig.openaiApiKey,
-            openaiModel: aiConfig.modelName || aiConfig.openaiModel,
-            customEndpoint: aiConfig.apiUrl || aiConfig.customEndpoint,
-            confidenceThreshold: aiConfig.confidenceThreshold?.toNumber() || 0.7,
-            userPrompt: aiConfig.userPrompt || '',
-          }
-        : null,
+      aiConfigs: aiConfigMap,
+      aiConfig: aiConfigMap.chat || null,
       integrationConfig: integrationConfig
         ? {
             whatsappAccessToken: integrationConfig.whatsappAccessToken,
@@ -62,11 +90,12 @@ router.get(
   })
 );
 
-// 更新 AI 配置
+// 更新 AI 配置（支持 chat / voice / image 多用途）
 router.put(
   '/ai-config',
   asyncHandler(async (req, res) => {
     const {
+      purpose = 'chat',
       provider,
       apiKey,
       apiUrl,
@@ -74,60 +103,65 @@ router.put(
       openaiApiKey,
       openaiModel,
       customEndpoint,
+      audioModel,
+      imageModel,
       confidenceThreshold,
       temperature,
       maxTokens,
       userPrompt,
     } = req.body;
 
-    const finalApiKey = apiKey || openaiApiKey;
+    const finalPurpose = purpose || 'chat';
+    const inputApiKey = apiKey || openaiApiKey;
     const finalApiUrl = apiUrl || customEndpoint;
     const finalModelName = modelName || openaiModel;
 
-    if (!finalApiKey || !finalModelName || confidenceThreshold === undefined) {
+    if (confidenceThreshold === undefined || !finalModelName) {
       return res.status(400).json({ message: t('errors.missing_required_fields') });
     }
 
-    // 查找或创建 chat 配置
-    let config = await prisma.aiConfig.findFirst({
-      where: { purpose: 'chat' },
+    // 查找或创建当前用途的配置
+    let existing = await prisma.aiConfig.findFirst({
+      where: { purpose: finalPurpose },
     });
 
-    const data = {
+    // 没有现有配置且没有提供新 key，则不允许创建
+    if (!existing && (!inputApiKey || isMaskedKey(inputApiKey))) {
+      return res.status(400).json({ message: t('errors.missing_required_fields') });
+    }
+
+    const data: any = {
       provider: provider || 'openai',
-      apiKey: finalApiKey,
       apiUrl: finalApiUrl || null,
       modelName: finalModelName,
-      openaiApiKey: finalApiKey,
       openaiModel: finalModelName,
       customEndpoint: finalApiUrl || null,
+      audioModel: audioModel || null,
+      imageModel: imageModel || null,
       confidenceThreshold,
       temperature: temperature ?? null,
       maxTokens: maxTokens ?? null,
       userPrompt: userPrompt || null,
     };
 
-    if (config) {
-      config = await prisma.aiConfig.update({ where: { id: config.id }, data });
-    } else {
-      config = await prisma.aiConfig.create({ data: { purpose: 'chat', ...data } });
+    // 只有真正提供新 key 时才覆盖，避免前端把脱敏值存进去
+    if (inputApiKey && !isMaskedKey(inputApiKey)) {
+      data.apiKey = inputApiKey;
+      data.openaiApiKey = inputApiKey;
     }
+
+    if (existing) {
+      existing = await prisma.aiConfig.update({ where: { id: existing.id }, data });
+    } else {
+      existing = await prisma.aiConfig.create({ data: { purpose: finalPurpose, isActive: true, ...data } });
+    }
+
+    // 配置变更后清空缓存，让运行中的服务立即生效
+    AIService.invalidateAll();
 
     return res.json({
       status: 'success',
-      aiConfig: config
-        ? serializeDecimals({
-            provider: config.provider,
-            apiKey: config.apiKey,
-            apiUrl: config.apiUrl,
-            modelName: config.modelName,
-            openaiApiKey: config.openaiApiKey,
-            openaiModel: config.openaiModel,
-            customEndpoint: config.customEndpoint,
-            confidenceThreshold: config.confidenceThreshold,
-            userPrompt: config.userPrompt || '',
-          })
-        : null,
+      aiConfig: existing ? serializeAiConfig(existing) : null,
     });
   })
 );

@@ -37,27 +37,50 @@ interface ChatResponse {
 }
 
 export class AIService {
-  private config: AIConfig | null = null;
+  private static cache = new Map<string, AIConfig>();
+  private static cacheTimestamp = new Map<string, number>();
+  private static readonly CACHE_TTL_MS = 5000;
 
-  constructor(private purpose: 'chat' | 'translation' | 'voice' = 'chat') {}
+  constructor(private purpose: 'chat' | 'translation' | 'voice' | 'image' = 'chat') {}
 
-  // 强制刷新配置缓存
+  // 强制刷新当前 purpose 的配置缓存
   invalidateConfig() {
-    this.config = null;
+    AIService.cache.delete(this.purpose);
+    AIService.cacheTimestamp.delete(this.purpose);
+  }
+
+  // 强制刷新所有用途的配置缓存
+  static invalidateAll() {
+    AIService.cache.clear();
+    AIService.cacheTimestamp.clear();
   }
 
   // 获取 AI 配置（后台数据库配置优先，兼容旧环境变量字段）
+  // 如果当前 purpose 没有独立配置，自动回退到 chat 配置，实现业务互相搭配
   async getConfig(): Promise<AIConfig> {
-    if (this.config) {
-      return this.config;
+    const now = Date.now();
+    const cached = AIService.cache.get(this.purpose);
+    const cachedAt = AIService.cacheTimestamp.get(this.purpose);
+    if (cached && cachedAt && now - cachedAt < AIService.CACHE_TTL_MS) {
+      return cached;
     }
 
-    const dbConfig = await prisma.aiConfig.findFirst({
+    let dbConfig = await prisma.aiConfig.findFirst({
       where: {
         isActive: true,
         purpose: this.purpose,
       },
     });
+
+    // 语音/图像/翻译等未单独配置时，回退到业务回复（chat）配置
+    if (!dbConfig && this.purpose !== 'chat') {
+      dbConfig = await prisma.aiConfig.findFirst({
+        where: {
+          isActive: true,
+          purpose: 'chat',
+        },
+      });
+    }
 
     const isCustom = (dbConfig?.provider || 'openai') === 'custom' || !!dbConfig?.customEndpoint;
 
@@ -65,9 +88,9 @@ export class AIService {
     const apiUrl = dbConfig?.apiUrl || dbConfig?.customEndpoint || process.env.OPENAI_BASE_URL || undefined;
     const modelName = dbConfig?.modelName || dbConfig?.openaiModel || process.env.OPENAI_MODEL || 'gpt-4';
     const audioModel = dbConfig?.audioModel || process.env.OPENAI_AUDIO_MODEL || 'whisper-1';
-    const imageModel = dbConfig?.imageModel || modelName;
+    const imageModel = dbConfig?.imageModel || process.env.OPENAI_IMAGE_MODEL || modelName;
 
-    this.config = {
+    const config: AIConfig = {
       provider: isCustom ? 'custom' : 'openai',
       apiUrl,
       apiKey,
@@ -80,7 +103,9 @@ export class AIService {
       userPrompt: dbConfig?.userPrompt || undefined,
     };
 
-    return this.config;
+    AIService.cache.set(this.purpose, config);
+    AIService.cacheTimestamp.set(this.purpose, now);
+    return config;
   }
 
   private async getClient(): Promise<OpenAI> {
