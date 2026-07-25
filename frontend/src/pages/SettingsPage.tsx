@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Card, Form, Input, InputNumber, Button, message, Tabs, Divider } from 'antd'
+import { Card, Form, Input, InputNumber, Button, message, Tabs, Divider, Switch, Typography } from 'antd'
 import { SaveOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import MetaAdsSettings from '../components/MetaAdsSettings'
@@ -13,6 +13,7 @@ export default function SettingsPage() {
   const [integrationForm] = Form.useForm()
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [webhookUrl, setWebhookUrl] = useState('')
 
   // 加载配置
   const loadConfig = async () => {
@@ -37,8 +38,10 @@ export default function SettingsPage() {
           whatsappVerifyToken: response.integrationConfig.whatsappVerifyToken,
           metaAppId: response.integrationConfig.metaAppId,
           metaAppSecret: response.integrationConfig.metaAppSecret,
+          testMode: response.integrationConfig.testMode,
         })
       }
+      setWebhookUrl(response.integrationConfig?.webhookUrl || '')
     } catch (error) {
       message.error('加载配置失败')
     } finally {
@@ -183,6 +186,12 @@ export default function SettingsPage() {
               <Form form={integrationForm} layout="vertical" style={{ maxWidth: 600 }}>
                 <Divider orientation="left">WhatsApp 配置</Divider>
 
+                {webhookUrl && (
+                  <Form.Item label="Webhook URL">
+                    <Typography.Text copyable>{webhookUrl}</Typography.Text>
+                  </Form.Item>
+                )}
+
                 <Form.Item
                   name="whatsappAccessToken"
                   label="Access Token"
@@ -222,6 +231,15 @@ export default function SettingsPage() {
                   label="App Secret"
                 >
                   <Input.Password placeholder="Meta App Secret" />
+                </Form.Item>
+
+                <Form.Item
+                  name="testMode"
+                  label="TEST 模式"
+                  valuePropName="checked"
+                  tooltip="开启后 AI 只生成回复，不会真正发送 WhatsApp 消息，用于测试回复质量"
+                >
+                  <Switch checkedChildren="开" unCheckedChildren="关" />
                 </Form.Item>
 
                 <Form.Item>

@@ -609,6 +609,7 @@ model IntegrationConfig {
   whatsappVerifyToken   String?  @map("whatsapp_verify_token") @db.VarChar(255)
   metaAppId             String?  @map("meta_app_id") @db.VarChar(100)
   metaAppSecret         String?  @map("meta_app_secret") @db.VarChar(255)
+  testMode              Boolean  @default(false) @map("test_mode")
   isActive              Boolean  @default(true) @map("is_active")
   createdAt             DateTime @default(now()) @map("created_at")
   updatedAt             DateTime @updatedAt @map("updated_at")
