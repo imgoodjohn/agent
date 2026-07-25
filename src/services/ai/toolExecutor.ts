@@ -488,6 +488,10 @@ export class ToolExecutor {
     try {
       const { customerId, tag } = params;
 
+      if (/^intent[:：]/i.test(tag)) {
+        return { success: false, error: 'Intent tags are extracted automatically. Use add_customer_tag for SKU or custom tags only.' };
+      }
+
       logger.debug('Adding customer tag', { customerId, tag });
 
       const customer = await prisma.customer.findUnique({
