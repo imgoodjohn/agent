@@ -253,7 +253,7 @@ export class ChatService {
     manualLanguage?: string
   ): Promise<ChatResult> {
     try {
-      const language = manualLanguage || (await this.aiService.detectLanguage(text));
+      const language = manualLanguage || 'auto';
       return await this.chat(customerId, [{ content: text, inputType: 'text' }], conversationHistory, language);
     } catch (error: any) {
       return this.handleAIFallback(error, text);
@@ -315,7 +315,7 @@ export class ChatService {
     manualLanguage?: string
   ): Promise<ChatResult> {
     try {
-      const language = manualLanguage || (await this.aiService.detectLanguage(imageDescription));
+      const language = manualLanguage || 'auto';
 
       const originalTextZh =
         language === 'zh'
@@ -442,8 +442,7 @@ export class ChatService {
       const originalText = userMessages.map((m) => m.content).join('\n');
       const originalTextZh = originalTextZhLines.join('\n');
 
-      const combinedForLanguageDetection = translations.map((t) => t.originalText).join('\n');
-      const language = manualLanguage || (await this.aiService.detectLanguage(combinedForLanguageDetection));
+      const language = manualLanguage || 'auto';
 
       const result = await this.chat(customerId, userMessages, conversationHistory, language);
 
@@ -804,7 +803,7 @@ export class ChatService {
     const prompt = `You are a professional e-commerce customer service assistant.
 
 Customer name: ${customerName}
-Detected customer language: ${language}
+Detected customer language: ${language === 'auto' ? 'auto (infer from the user message)' : language}
 Recent product interests: ${recentCategories.join(', ') || 'None'} (inferred from the customer's recent order product categories)
 
 Rules:
