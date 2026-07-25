@@ -206,6 +206,15 @@ class WhatsAppQueue {
       },
       orderBy: { lastMessageAt: 'desc' },
     });
+    if (!conversation) {
+      conversation = await prisma.conversation.create({
+        data: {
+          customerId: customer.id,
+          messages: [],
+          status: 'unread',
+        },
+      });
+    }
 
     const batchSize = batch.length;
 
@@ -228,15 +237,22 @@ class WhatsAppQueue {
 
     const messageType = (firstMessage?.type || 'text') as string;
     const customerMessage = this.buildCustomerMessage(firstMessage?.id, messageType, result, batchSize);
-    const aiMessage = this.buildAiMessage(result);
-    messages = [...messages, customerMessage, aiMessage];
 
-    if (result.messages && result.messages.length > 0) {
-      for (const part of result.messages) {
-        await this.sender.sendText(phone, part.content);
+    // 如果 AI 判断客户还没说完，只保存客户消息，不回复，等下一条消息
+    if (result.waitForCustomer) {
+      logger.info('AI waiting for more customer input', { customerId: customer.id, phone });
+      messages = [...messages, customerMessage];
+    } else {
+      const aiMessage = this.buildAiMessage(result);
+      messages = [...messages, customerMessage, aiMessage];
+
+      if (result.messages && result.messages.length > 0) {
+        for (const part of result.messages) {
+          await this.sender.sendText(phone, part.content);
+        }
+      } else if (result.content) {
+        await this.sender.sendText(phone, result.content);
       }
-    } else if (result.content) {
-      await this.sender.sendText(phone, result.content);
     }
 
     // 4. 保存会话（只保存转录/描述文本，不保留原始媒体 token）
@@ -296,7 +312,7 @@ class WhatsAppQueue {
     }
 
     if (messageType === 'image') {
-      const caption = message.image?.caption || '[图片]';
+      const caption = message.image?.caption;
       const imageId = message.image?.id;
       if (imageId) {
         try {
@@ -304,10 +320,10 @@ class WhatsAppQueue {
           return { type: 'image', buffer, mimeType, caption, imageUrl };
         } catch (error: any) {
           logger.error('Failed to process WhatsApp image', { error: error.message, imageId });
-          return { type: 'text', content: `[图片] ${caption}` };
+          return { type: 'text', content: caption ? `[图片] ${caption}` : '[图片]' };
         }
       }
-      return { type: 'text', content: `[图片] ${caption}` };
+      return { type: 'text', content: caption ? `[图片] ${caption}` : '[图片]' };
     }
 
     if (messageType === 'document') {
@@ -341,6 +357,7 @@ class WhatsAppQueue {
       imageUrl: result.imageUrl,
       audioUrls: Array.isArray(result.audioUrls) ? result.audioUrls : undefined,
       imageUrls: Array.isArray(result.imageUrls) ? result.imageUrls : undefined,
+      parts: result.parts,
       timestamp: new Date().toISOString(),
       metadata: { ...metadata, confidence: result.confidence },
     };
@@ -364,11 +381,28 @@ class WhatsAppQueue {
   private buildHistory(messages: any[]): any[] {
     if (!Array.isArray(messages)) return [];
     return messages
-      .filter((m) => m.content || m.contentZh)
-      .map((m) => ({
-        role: m.from === 'customer' ? 'user' : 'assistant',
-        content: m.content || m.contentZh || '',
-      }));
+      .filter((m) => m.content || m.contentZh || m.parts?.length)
+      .map((m) => {
+        let content = m.content || m.contentZh || '';
+        if (m.parts && m.parts.length > 0) {
+          content = m.parts
+            .map((p: any) => {
+              if (p.type === 'text') return p.content;
+              if (p.type === 'voice') return `[voice] ${p.content || ''}`;
+              if (p.type === 'image') {
+                const caption = p.caption ? `[caption: ${p.caption}] ` : '';
+                return `[image] ${caption}${p.content || ''}`;
+              }
+              if (p.type === 'document') return `[document] ${p.content || ''}`;
+              return p.content || '';
+            })
+            .join('\n');
+        }
+        return {
+          role: m.from === 'customer' ? 'user' : 'assistant',
+          content,
+        };
+      });
   }
 }
 

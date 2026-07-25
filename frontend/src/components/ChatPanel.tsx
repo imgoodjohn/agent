@@ -4,6 +4,16 @@ import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlin
 import api from '../utils/api'
 import dayjs from 'dayjs'
 
+interface MessagePart {
+  type: 'text' | 'voice' | 'image' | 'document'
+  content: string
+  contentZh?: string
+  confidence?: number
+  audioUrl?: string
+  imageUrl?: string
+  caption?: string
+}
+
 interface Message {
   id: string
   from: 'customer' | 'ai' | 'agent'
@@ -14,6 +24,7 @@ interface Message {
   audioUrls?: string[]
   imageUrl?: string
   imageUrls?: string[]
+  parts?: MessagePart[]
   language?: string
   timestamp: string
   metadata?: any
@@ -167,43 +178,74 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                 border: isAgent ? '1px solid #ffd591' : 'none',
               }}
             >
-              {(msg.audioUrl || msg.audioUrls?.length) && (
-                <div style={{ marginBottom: 8 }}>
-                  {(msg.audioUrls || (msg.audioUrl ? [msg.audioUrl] : [])).map((url, idx) => (
-                    <audio key={idx} controls src={url} style={{ maxWidth: '100%', display: 'block', marginBottom: 4 }} />
+              {msg.parts && msg.parts.length > 0 ? (
+                <div>
+                  {msg.parts.map((part, idx) => (
+                    <div key={idx} style={{ marginBottom: 8 }}>
+                      {part.type === 'voice' && part.audioUrl && (
+                        <audio controls src={part.audioUrl} style={{ maxWidth: '100%', display: 'block', marginBottom: 4 }} />
+                      )}
+                      {part.type === 'image' && part.imageUrl && (
+                        <Image
+                          src={part.imageUrl}
+                          alt="图片"
+                          width={200}
+                          style={{ maxWidth: '100%', borderRadius: 4 }}
+                          preview={{ mask: '查看' }}
+                        />
+                      )}
+                      {part.type === 'image' && part.caption && (
+                        <div style={{ fontSize: 12, color: '#666', marginTop: 4 }}>{part.caption}</div>
+                      )}
+                      <div>{part.content}</div>
+                      {part.contentZh && part.contentZh !== part.content && (
+                        <Popover
+                          content={<div style={{ maxWidth: 300, whiteSpace: 'pre-wrap' }}>{part.contentZh}</div>}
+                          title="中文翻译"
+                        >
+                          <Button type="link" size="small" icon={<GlobalOutlined />} style={{ padding: 0, height: 'auto' }}>
+                            翻译
+                          </Button>
+                        </Popover>
+                      )}
+                    </div>
                   ))}
                 </div>
-              )}
+              ) : (
+                <div>
+                  {(msg.audioUrl || msg.audioUrls?.length) && (
+                    <div style={{ marginBottom: 8 }}>
+                      {(msg.audioUrls || (msg.audioUrl ? [msg.audioUrl] : [])).map((url, idx) => (
+                        <audio key={idx} controls src={url} style={{ maxWidth: '100%', display: 'block', marginBottom: 4 }} />
+                      ))}
+                    </div>
+                  )}
 
-              {(msg.imageUrls || (msg.imageUrl ? [msg.imageUrl] : [])).map((url, idx) => (
-                <div key={idx} style={{ marginBottom: 8 }}>
-                  <Image
-                    src={url}
-                    alt="图片"
-                    width={200}
-                    style={{ maxWidth: '100%', borderRadius: 4 }}
-                    preview={{ mask: '查看' }}
-                  />
+                  {(msg.imageUrls || (msg.imageUrl ? [msg.imageUrl] : [])).map((url, idx) => (
+                    <div key={idx} style={{ marginBottom: 8 }}>
+                      <Image
+                        src={url}
+                        alt="图片"
+                        width={200}
+                        style={{ maxWidth: '100%', borderRadius: 4 }}
+                        preview={{ mask: '查看' }}
+                      />
+                    </div>
+                  ))}
+
+                  <div>{msg.content}</div>
+
+                  {msg.contentZh && msg.contentZh !== msg.content && (
+                    <Popover
+                      content={<div style={{ maxWidth: 300, whiteSpace: 'pre-wrap' }}>{msg.contentZh}</div>}
+                      title="中文翻译"
+                    >
+                      <Button type="link" size="small" icon={<GlobalOutlined />} style={{ padding: 0, height: 'auto' }}>
+                        翻译
+                      </Button>
+                    </Popover>
+                  )}
                 </div>
-              ))}
-
-              <div>{msg.content}</div>
-
-              {msg.contentZh && msg.contentZh !== msg.content && (
-                <Popover
-                  content={<div style={{ maxWidth: 300, whiteSpace: 'pre-wrap' }}>{msg.contentZh}</div>}
-                  title="中文翻译"
-                >
-                  <Tag icon={<GlobalOutlined />} color="blue" style={{ marginTop: 8, cursor: 'pointer' }}>
-                    {msg.language ? msg.language.toUpperCase() : '翻译'}
-                  </Tag>
-                </Popover>
-              )}
-
-              {msg.language && (!msg.contentZh || msg.contentZh === msg.content) && (
-                <Tag style={{ marginTop: 8 }} color="geekblue">
-                  {msg.language.toUpperCase()}
-                </Tag>
               )}
             </div>
 

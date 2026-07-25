@@ -799,6 +799,99 @@ export class ToolExecutor {
     }
   }
 
+  // 等待客户继续输入（最大 2 次兜底）
+  async waitForCustomer(params: { customerId: string; reason?: string; maxCount?: number }): Promise<ToolResult> {
+    try {
+      const { customerId, reason, maxCount } = params;
+      const customer = await prisma.customer.findUnique({ where: { id: customerId }, select: { phoneNumber: true } });
+      if (!customer?.phoneNumber) {
+        return { success: false, error: 'Customer not found' };
+      }
+
+      let conversation = await prisma.conversation.findFirst({
+        where: { customerId },
+        orderBy: { lastMessageAt: 'desc' },
+      });
+
+      const context = (conversation?.context as any) || {};
+      const limit = maxCount || 2;
+      const count = (context.waitForCustomerCount || 0) + 1;
+
+      if (count > limit) {
+        return {
+          success: false,
+          error: `You have already waited ${limit} time(s). You must provide a final reply or ask a clarifying question now.`,
+        };
+      }
+
+      context.waitForCustomerCount = count;
+
+      if (!conversation) {
+        conversation = await prisma.conversation.create({
+          data: {
+            customerId,
+            messages: [],
+            context,
+            status: 'unread',
+          },
+        });
+      } else {
+        await prisma.conversation.update({ where: { id: conversation.id }, data: { context } });
+      }
+
+      return { success: true, data: { waitForCustomer: true, count, reason } };
+    } catch (error: any) {
+      logger.error('Wait for customer failed', { error: error.message, params });
+      return { success: false, error: error.message };
+    }
+  }
+
+  // 更新客户信息（电话/姓名/邮箱/备注）
+  async updateCustomerInfo(params: {
+    customerId: string;
+    name?: string;
+    email?: string;
+    phoneNumber?: string;
+    notes?: string;
+  }): Promise<ToolResult> {
+    try {
+      const { customerId, name, email, phoneNumber, notes } = params;
+      const data: any = {};
+      if (name !== undefined && name.trim()) data.name = name.trim();
+      if (email !== undefined && email.trim()) data.email = email.trim();
+      if (notes !== undefined) data.notes = notes.trim();
+
+      if (phoneNumber !== undefined && phoneNumber.trim()) {
+        const normalized = phoneNumber.trim();
+        const digits = normalized.replace(/\D/g, '');
+        if (digits.length >= 7 && digits.length <= 15) {
+          const existing = await prisma.customer.findFirst({
+            where: { phoneNumber: normalized, id: { not: customerId } },
+          });
+          if (existing) {
+            data.notes = data.notes ? `${data.notes}\n备用电话: ${normalized}` : `备用电话: ${normalized}`;
+          } else {
+            data.phoneNumber = normalized;
+          }
+        }
+      }
+
+      if (Object.keys(data).length === 0) {
+        return { success: true, data: { message: 'No fields to update' } };
+      }
+
+      const updated = await prisma.customer.update({
+        where: { id: customerId },
+        data,
+        select: { id: true, name: true, phoneNumber: true, email: true, notes: true },
+      });
+      return { success: true, data: updated };
+    } catch (error: any) {
+      logger.error('Update customer info failed', { error: error.message, params });
+      return { success: false, error: error.message };
+    }
+  }
+
   // 执行工具调用
   async execute(toolName: string, params: any): Promise<ToolResult> {
     logger.info('Executing tool', { toolName, params });
@@ -832,6 +925,10 @@ export class ToolExecutor {
         return this.searchExternalNetwork(params);
       case 'send_product_image':
         return this.sendProductImage(params);
+      case 'wait_for_customer':
+        return this.waitForCustomer(params);
+      case 'update_customer_info':
+        return this.updateCustomerInfo(params);
       default:
         return {
           success: false,

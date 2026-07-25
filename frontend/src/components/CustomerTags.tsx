@@ -44,13 +44,6 @@ function getPrefixMeta(tagId: string) {
   return null
 }
 
-function stripPrefix(name: string): string {
-  // 兼容中英文前缀和全角/半角冒号
-  const idx = name.search(/[:：]/)
-  if (idx >= 0) return name.slice(idx + 1).trim()
-  return name.trim()
-}
-
 export default function CustomerTags({ tags = [], size = 'default', showIcon = false }: CustomerTagsProps) {
   const [tagMap, setTagMap] = useState<Record<string, TagDef>>({})
 
@@ -73,20 +66,26 @@ export default function CustomerTags({ tags = [], size = 'default', showIcon = f
       <Space size={[0, 8]} wrap>
         {tags.map((tagId) => {
           const def = tagMap[tagId]
+          // 如果有标签定义，只展示中文 name；没有定义时按 id 推断前缀显示
+          if (def) {
+            return (
+              <Tag key={tagId} color={def.color || getTagColor(tagId)} style={{ fontSize: size === 'small' ? 11 : undefined }}>
+                {def.name}
+              </Tag>
+            )
+          }
+
           const meta = getPrefixMeta(tagId)
-          let display = def?.name || tagId
+          let display = tagId
           let label = ''
 
           if (meta) {
             label = meta.meta.label
-            display = stripPrefix(display)
-            if (!display) display = meta.value
+            display = meta.value
           }
 
-          const color = def?.color || getTagColor(tagId)
-
           return (
-            <Tag key={tagId} color={color} style={{ fontSize: size === 'small' ? 11 : undefined }}>
+            <Tag key={tagId} color={getTagColor(tagId)} style={{ fontSize: size === 'small' ? 11 : undefined }}>
               {label ? `${label}: ${display}` : display}
             </Tag>
           )

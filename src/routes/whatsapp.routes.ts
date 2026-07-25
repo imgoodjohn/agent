@@ -141,6 +141,15 @@ router.post(
         where: { customerId: customer.id },
         orderBy: { lastMessageAt: 'desc' },
       });
+      if (!conversation) {
+        conversation = await prisma.conversation.create({
+          data: {
+            customerId: customer.id,
+            messages: [],
+            status: 'unread',
+          },
+        });
+      }
 
       const mediaService = new WhatsAppMediaService();
       const parts: MediaPart[] = [];
@@ -189,26 +198,30 @@ router.post(
         imageUrl: result.imageUrl,
         audioUrls: result.audioUrls,
         imageUrls: result.imageUrls,
+        parts: result.parts,
         timestamp: new Date().toISOString(),
         metadata: { confidence: result.confidence, messageType: customerType },
       };
 
-      const aiMessage = {
-        id: `msg_${Date.now()}_reply`,
-        from: 'ai',
-        content: result.content,
-        contentZh: result.contentZh,
-        timestamp: new Date().toISOString(),
-        metadata: {
-          intent: result.intent,
-          confidence: result.confidence,
-          toolCallCount: result.toolCallCount,
-          replies: result.replies,
-          repliesZh: result.repliesZh,
-        },
-      };
+      let allMessages = [...((conversation?.messages as any[]) || []), customerMessage];
 
-      const allMessages = [...((conversation?.messages as any[]) || []), customerMessage, aiMessage];
+      if (!result.waitForCustomer) {
+        const aiMessage = {
+          id: `msg_${Date.now()}_reply`,
+          from: 'ai',
+          content: result.content,
+          contentZh: result.contentZh,
+          timestamp: new Date().toISOString(),
+          metadata: {
+            intent: result.intent,
+            confidence: result.confidence,
+            toolCallCount: result.toolCallCount,
+            replies: result.replies,
+            repliesZh: result.repliesZh,
+          },
+        };
+        allMessages = [...allMessages, aiMessage];
+      }
       if (conversation) {
         conversation = await prisma.conversation.update({
           where: { id: conversation.id },

@@ -92,13 +92,15 @@ async function main() {
   await seedAiConfig();
   await seedProduct();
 
-  const phone = '+5511999999999';
+  const phone = process.env.SIM_PHONE || '+5511999999999';
+  const { tagService } = await import('../src/services/tag.service');
+  const tagIds = await tagService.ensureTags(['simulated', 'whatsapp']);
   const customer = await prisma.customer.upsert({
     where: { phoneNumber: phone },
     update: {},
     create: {
       phoneNumber: phone,
-      tags: ['simulated', 'whatsapp'],
+      tags: tagIds,
     },
   });
 
@@ -123,6 +125,15 @@ async function main() {
   ];
 
   const chatService = new ChatService();
+  let conversation = await prisma.conversation.findFirst({
+    where: { customerId: customer.id },
+    orderBy: { lastMessageAt: 'desc' },
+  });
+  if (!conversation) {
+    conversation = await prisma.conversation.create({
+      data: { customerId: customer.id, messages: [], status: 'unread' },
+    });
+  }
   const result = await chatService.processMessage(customer.id, parts, [], 'auto');
 
   const customerMessage = {
@@ -135,31 +146,31 @@ async function main() {
     imageUrl: result.imageUrl,
     audioUrls: result.audioUrls,
     imageUrls: result.imageUrls,
+    parts: result.parts,
     timestamp: new Date().toISOString(),
     metadata: { confidence: result.confidence, messageType: 'mixed' },
   };
 
-  const aiMessage = {
-    id: `msg_${Date.now()}_reply`,
-    from: 'ai',
-    content: result.content,
-    contentZh: result.contentZh,
-    timestamp: new Date().toISOString(),
-    metadata: {
-      intent: result.intent,
-      confidence: result.confidence,
-      toolCallCount: result.toolCallCount,
-      replies: result.replies,
-      repliesZh: result.repliesZh,
-    },
-  };
+  let messages: any[] = [...((conversation.messages as any[]) || []), customerMessage];
 
-  let conversation = await prisma.conversation.findFirst({
-    where: { customerId: customer.id },
-    orderBy: { lastMessageAt: 'desc' },
-  });
+  if (!result.waitForCustomer) {
+    const aiMessage = {
+      id: `msg_${Date.now()}_reply`,
+      from: 'ai',
+      content: result.content,
+      contentZh: result.contentZh,
+      timestamp: new Date().toISOString(),
+      metadata: {
+        intent: result.intent,
+        confidence: result.confidence,
+        toolCallCount: result.toolCallCount,
+        replies: result.replies,
+        repliesZh: result.repliesZh,
+      },
+    };
+    messages = [...messages, aiMessage];
+  }
 
-  const messages = [...((conversation?.messages as any[]) || []), customerMessage, aiMessage];
   if (conversation) {
     conversation = await prisma.conversation.update({
       where: { id: conversation.id },
