@@ -318,6 +318,12 @@ class WhatsAppQueue {
     return { type: 'text', content: `[${messageType}消息]` };
   }
 
+  private normalizeCustomerMessageType(messageType: string): 'text' | 'voice' | 'image' {
+    if (messageType === 'audio' || messageType === 'voice') return 'voice';
+    if (messageType === 'image') return 'image';
+    return 'text';
+  }
+
   private buildCustomerMessage(messageId: string, messageType: string, result: any, batchSize: number): any {
     const metadata: any = { messageType, batchSize };
     if (result.audioUrl) metadata.audioUrl = result.audioUrl;
@@ -328,9 +334,13 @@ class WhatsAppQueue {
     return {
       id: messageId || this.generateId(),
       from: 'customer',
-      type: messageType,
+      type: this.normalizeCustomerMessageType(messageType),
       content: result.originalText || '[消息]',
       contentZh: result.originalTextZh,
+      audioUrl: result.audioUrl,
+      imageUrl: result.imageUrl,
+      audioUrls: Array.isArray(result.audioUrls) ? result.audioUrls : undefined,
+      imageUrls: Array.isArray(result.imageUrls) ? result.imageUrls : undefined,
       timestamp: new Date().toISOString(),
       metadata: { ...metadata, confidence: result.confidence },
     };

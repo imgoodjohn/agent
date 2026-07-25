@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { Card, Input, Button, Space, Tag, Avatar, message, Modal, Popover } from 'antd'
+import { Card, Input, Button, Space, Tag, Avatar, message, Modal, Popover, Image } from 'antd'
 import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined, GlobalOutlined, SearchOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import dayjs from 'dayjs'
@@ -9,8 +9,11 @@ interface Message {
   from: 'customer' | 'ai' | 'agent'
   content: string
   contentZh?: string
-  type?: 'text' | 'voice'
+  type?: 'text' | 'voice' | 'image' | 'mixed'
   audioUrl?: string
+  audioUrls?: string[]
+  imageUrl?: string
+  imageUrls?: string[]
   language?: string
   timestamp: string
   metadata?: any
@@ -164,11 +167,25 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                 border: isAgent ? '1px solid #ffd591' : 'none',
               }}
             >
-              {msg.type === 'voice' && msg.audioUrl && (
+              {(msg.audioUrl || msg.audioUrls?.length) && (
                 <div style={{ marginBottom: 8 }}>
-                  <audio controls src={msg.audioUrl} style={{ maxWidth: '100%' }} />
+                  {(msg.audioUrls || (msg.audioUrl ? [msg.audioUrl] : [])).map((url, idx) => (
+                    <audio key={idx} controls src={url} style={{ maxWidth: '100%', display: 'block', marginBottom: 4 }} />
+                  ))}
                 </div>
               )}
+
+              {(msg.imageUrls || (msg.imageUrl ? [msg.imageUrl] : [])).map((url, idx) => (
+                <div key={idx} style={{ marginBottom: 8 }}>
+                  <Image
+                    src={url}
+                    alt="图片"
+                    width={200}
+                    style={{ maxWidth: '100%', borderRadius: 4 }}
+                    preview={{ mask: '查看' }}
+                  />
+                </div>
+              ))}
 
               <div>{msg.content}</div>
 

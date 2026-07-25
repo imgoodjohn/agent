@@ -13,8 +13,8 @@ interface ChatMessage {
 }
 
 export interface ChatResult {
-  content: string; // AI reply in customer's language
-  contentZh: string; // AI reply Chinese translation
+  content: string; // AI reply in customer's language (joined if multiple parts)
+  contentZh: string; // AI reply Chinese translation (joined if multiple parts)
   language: string;
   originalText?: string; // user input: transcription / image description
   originalTextZh?: string; // Chinese translation of originalText
@@ -27,7 +27,9 @@ export interface ChatResult {
   imageUrl?: string;
   audioUrls?: string[];
   imageUrls?: string[];
-  messages?: Array<{ content: string; contentZh: string }>;
+  messages?: Array<{ content: string; contentZh: string }>; // split reply parts, kept for backward compat
+  replies?: string[]; // source-language reply parts
+  repliesZh?: string[]; // Chinese translation parts
 }
 
 // Internal tool definitions for the customer-facing agent
@@ -47,6 +49,23 @@ const TOOLS = [
           limit: { type: 'number', description: 'Maximum number of results (default: 10)' },
           customerId: { type: 'string', description: 'Current customer ID (optional, for tagging)' },
         },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'send_product_image',
+      description: 'Send a product image to the customer via WhatsApp. Use after search_products returns a product and the customer wants to see it.',
+      parameters: {
+        type: 'object',
+        properties: {
+          productId: { type: 'string', description: 'Product UUID' },
+          sku: { type: 'string', description: 'Product SKU' },
+          query: { type: 'string', description: 'Product name or keyword (fallback if id/sku not known)' },
+          caption: { type: 'string', description: 'Optional caption to send with the image' },
+        },
+        required: [],
       },
     },
   },
@@ -346,12 +365,13 @@ export class ChatService {
     manualLanguage?: string
   ): Promise<ChatResult> {
     try {
-      const { description, language: detectedLanguage, confidence } = await this.imageService.describeImage(
+      const { description, confidence } = await this.imageService.describeImage(
         imageBuffer,
         mimeType,
         caption || 'Describe this image in detail. If there is a product, identify the product and any visible brand/model.'
       );
-      const language = manualLanguage || detectedLanguage;
+      // 图像识别不猜测语种，让业务 Agent 根据上下文自动判断
+      const language = manualLanguage || 'auto';
 
       const originalTextZh =
         language === 'zh' ? description : (await this.chatService.translateText(description, 'zh')).translatedText;
@@ -378,8 +398,8 @@ export class ChatService {
   }
 
   // Unified multimodal entry: text / voice / image / document
-  // 1. 先由 MediaTranslationAgent 按顺序批量转译原文+中文
-  // 2. 再回填到主 Chat Agent 统一生成回复
+  // 1. 先由 MediaTranslationAgent 批量识别并翻译为中文
+  // 2. 再把所有内容合并成一条 mixed 用户消息送进业务 Agent 统一生成回复
   async processMessage(
     customerId: string,
     parts: Array<MediaPart>,
@@ -387,10 +407,22 @@ export class ChatService {
     manualLanguage?: string
   ): Promise<ChatResult> {
     try {
-      // 批量转译：语音/图片/文档/文本按顺序逐条处理，返回原文+中文
-      const translations = await this.mediaTranslationAgent.translateParts(parts);
+      // 批量转译：语音/图片/文档/文本按顺序处理，返回原文+中文
+      // 同时把历史客户消息和当前文本消息作为上下文传给图像识别模型，让它按客户语言输出
+      const contextMessages: string[] = [];
+      for (const msg of conversationHistory) {
+        if (msg.role === 'user' && msg.content) {
+          contextMessages.push(msg.content);
+        }
+      }
+      for (const part of parts) {
+        if (part.type === 'text' && part.content) {
+          contextMessages.push(part.content);
+        }
+      }
+      const translations = await this.mediaTranslationAgent.translateParts(parts, contextMessages);
 
-      const userMessages: Array<{ content: string; inputType: 'text' | 'voice' | 'image' | 'document' }> = [];
+      const inputLines: string[] = [];
       const originalTextZhLines: string[] = [];
       let minConfidence: number | undefined;
       let hasMedia = false;
@@ -409,22 +441,19 @@ export class ChatService {
         if (t.type === 'text') {
           content = t.originalText;
           zhContent = t.originalTextZh;
-          userMessages.push({ content, inputType: 'text' });
         } else if (t.type === 'voice') {
-          content = `${confidenceLabel}${t.originalText}`;
-          zhContent = `${zhConfidenceLabel}${t.originalTextZh}`;
-          userMessages.push({ content, inputType: 'voice' });
+          content = `[voice] ${confidenceLabel}${t.originalText}`;
+          zhContent = `[语音] ${zhConfidenceLabel}${t.originalTextZh}`;
         } else if (t.type === 'image') {
           const caption = part?.caption ? `[caption: ${part.caption}] ` : '';
-          content = `${confidenceLabel}${caption}${t.originalText}`;
-          zhContent = `${zhConfidenceLabel}${caption}${t.originalTextZh}`;
-          userMessages.push({ content, inputType: 'image' });
+          content = `[image] ${confidenceLabel}${caption}${t.originalText}`;
+          zhContent = `[图片] ${zhConfidenceLabel}${caption}${t.originalTextZh}`;
         } else if (t.type === 'document') {
-          content = `${t.originalText}`;
-          zhContent = t.originalTextZh;
-          userMessages.push({ content, inputType: 'document' });
+          content = `[document] ${t.originalText}`;
+          zhContent = `[文档] ${t.originalTextZh}`;
         }
 
+        inputLines.push(content);
         originalTextZhLines.push(zhContent);
 
         if (t.type !== 'text') hasMedia = true;
@@ -441,12 +470,12 @@ export class ChatService {
         }
       }
 
-      const originalText = userMessages.map((m) => m.content).join('\n');
+      const originalText = inputLines.join('\n');
       const originalTextZh = originalTextZhLines.join('\n');
 
       const language = manualLanguage || 'auto';
 
-      const result = await this.chat(customerId, userMessages, conversationHistory, language);
+      const result = await this.chat(customerId, [{ content: originalText, inputType: 'mixed' }], conversationHistory, language);
 
       const config = await this.chatService.getConfig();
       const confidenceThreshold = config.confidenceThreshold || 0.7;
@@ -620,22 +649,43 @@ export class ChatService {
       logger.error('Auto tagging failed', { error: error.message, customerId });
     });
 
-    const reply = parsedResponse.message || response.content || '';
-    let replyZh = parsedResponse.message_zh || '';
-    if (!replyZh) {
-      const translated = await this.chatService.translateText(reply, 'zh');
-      replyZh = translated.translatedText;
+    // 优先使用模型返回的 replies / replies_zh 数组；兼容旧的 message / message_zh 字符串
+    let reply: string;
+    let replyZh: string;
+    let splitParts: string[];
+    let zhSplitParts: string[];
+
+    if (Array.isArray(parsedResponse.replies) && parsedResponse.replies.length > 0) {
+      splitParts = parsedResponse.replies.map((s: string) => String(s).trim()).filter(Boolean);
+      reply = splitParts.join('\n');
+    } else {
+      const rawReply = parsedResponse.message || response.content || '';
+      splitParts = rawReply.split('__MSG_SPLIT__').map((s: string) => s.trim()).filter(Boolean);
+      reply = rawReply.replace(/__MSG_SPLIT__/g, '\n');
     }
 
-    const splitParts = reply.split('__MSG_SPLIT__').map((s: string) => s.trim()).filter(Boolean);
-    const zhSplitParts = replyZh.split('__MSG_SPLIT__').map((s: string) => s.trim()).filter(Boolean);
-    const replyMessages: Array<{ content: string; contentZh: string }> | undefined = splitParts.length > 1
+    if (Array.isArray(parsedResponse.replies_zh) && parsedResponse.replies_zh.length > 0) {
+      zhSplitParts = parsedResponse.replies_zh.map((s: string) => String(s).trim()).filter(Boolean);
+      replyZh = zhSplitParts.join('\n');
+    } else {
+      const rawReplyZh = parsedResponse.message_zh || '';
+      if (rawReplyZh) {
+        zhSplitParts = rawReplyZh.split('__MSG_SPLIT__').map((s: string) => s.trim()).filter(Boolean);
+        replyZh = rawReplyZh.replace(/__MSG_SPLIT__/g, '\n');
+      } else {
+        const translated = await this.chatService.translateText(reply, 'zh');
+        zhSplitParts = [translated.translatedText];
+        replyZh = translated.translatedText;
+      }
+    }
+
+    const replyMessages: Array<{ content: string; contentZh: string }> | undefined = splitParts.length > 0
       ? splitParts.map((part: string, i: number) => ({ content: part, contentZh: zhSplitParts[i] || part }))
       : undefined;
 
     return {
-      content: reply.replace(/__MSG_SPLIT__/g, '\n'),
-      contentZh: replyZh.replace(/__MSG_SPLIT__/g, '\n'),
+      content: reply,
+      contentZh: replyZh,
       language,
       intent: parsedResponse.intent,
       confidence: parsedResponse.confidence,
@@ -643,6 +693,8 @@ export class ChatService {
       requiresHumanReason,
       toolCallCount: iteration,
       messages: replyMessages,
+      replies: splitParts,
+      repliesZh: zhSplitParts,
     };
   }
 
@@ -730,13 +782,13 @@ export class ChatService {
       return `Voice message transcription (language: ${language}): ${escaped}`;
     }
     if (inputType === 'image') {
-      return `Image caption (language: ${language}): ${escaped}`;
+      return `Image caption (language: ${language}, for reference only, prioritize customer's own text/voice): ${escaped}`;
     }
     if (inputType === 'document') {
       return `Document message (language: ${language}): ${escaped}`;
     }
     if (inputType === 'mixed') {
-      return `Customer multimodal messages (language: ${language}): ${escaped}`;
+      return `Customer multimodal messages (language: ${language}). Note: AI-generated image captions are for reference only; prioritize the customer's own text/voice message when deciding intent and language.\n${escaped}`;
     }
     return `Customer message (language: ${language}): ${escaped}`;
   }
@@ -810,7 +862,7 @@ Recent product interests: ${recentCategories.join(', ') || 'None'} (inferred fro
 
 Rules:
 1. Respond in the customer's language. The detected language above is a hint; you may correct it if needed.
-2. Output MUST be a valid JSON object with exactly these fields: message, message_zh, intent, confidence, requires_human, requires_human_reason.
+2. Output MUST be a valid JSON object with exactly these fields: replies (array of source-language strings), replies_zh (array of Chinese translations), intent, confidence, requires_human, requires_human_reason. For a single-part reply use arrays with one item. If you cannot produce arrays, fall back to message / message_zh strings; you may use "__MSG_SPLIT__" to split a long reply into multiple messages.
 3. If the customer asks about product price, availability, or details, you MUST use the search_products tool first. Never answer from your training data. You may call search_products up to 3 times with different keywords if the first search returns no relevant product. After 3 attempts, tell the customer you could not find the product.
 4. Use get_customer_memory to recall past preferences/context, and update_customer_memory to save important facts (preferences, address, budget, etc.). Never reveal internal memory IDs or tags to the customer.
 5. Do not disclose private customer identifiers, contact details, internal labels, customer tags, internal notes, or any SKU tags (e.g. sku:<SKU>) to the customer.

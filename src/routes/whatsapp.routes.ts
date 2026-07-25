@@ -3,9 +3,29 @@ import { Request, Response } from 'express';
 import prisma from '../config/database';
 import { logger } from '../utils/logger';
 import crypto from 'crypto';
+import multer from 'multer';
 import { whatsAppQueue } from '../services/queue/messageQueue';
+import { authenticate } from '../middleware/auth';
+import { ChatService } from '../services/ai/chatService';
+import { WhatsAppMediaService } from '../services/whatsapp/mediaService';
+import { MediaPart } from '../services/ai/mediaTranslationAgent';
 
 const router = Router();
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
+
+function buildHistory(messages: any[]): any[] {
+  if (!Array.isArray(messages)) return [];
+  return messages
+    .filter((m) => m.content || m.contentZh)
+    .map((m) => ({
+      role: m.from === 'customer' ? 'user' : 'assistant',
+      content: m.content || m.contentZh || '',
+    }));
+}
 
 // Webhook验证（GET请求）
 router.get('/webhook', async (req: Request, res: Response) => {
@@ -83,5 +103,153 @@ router.post('/webhook', async (req: Request, res: Response) => {
     return res.sendStatus(500);
   }
 });
+
+// 模拟 WhatsApp 用户 incoming 消息（支持 text / audio / image）
+router.post(
+  '/simulate',
+  authenticate,
+  upload.fields([
+    { name: 'audio', maxCount: 1 },
+    { name: 'image', maxCount: 1 },
+  ]),
+  async (req: Request, res: Response) => {
+    try {
+      const { phone, text, caption, language, transcription } = req.body;
+      if (!phone) {
+        return res.status(400).json({ status: 'error', message: 'phone is required' });
+      }
+
+      const files = (req.files || {}) as { [fieldname: string]: Express.Multer.File[] };
+      const audioFile = files.audio?.[0];
+      const imageFile = files.image?.[0];
+      if (!text && !audioFile && !imageFile) {
+        return res.status(400).json({ status: 'error', message: 'text, audio or image is required' });
+      }
+
+      // 查找或创建客户与会话
+      let customer = await prisma.customer.findUnique({ where: { phoneNumber: phone } });
+      if (!customer) {
+        customer = await prisma.customer.create({
+          data: {
+            phoneNumber: phone,
+            tags: ['whatsapp', 'simulated'],
+          },
+        });
+      }
+
+      let conversation = await prisma.conversation.findFirst({
+        where: { customerId: customer.id },
+        orderBy: { lastMessageAt: 'desc' },
+      });
+
+      const mediaService = new WhatsAppMediaService();
+      const parts: MediaPart[] = [];
+
+      if (audioFile) {
+        const fileName = `${Date.now()}_${audioFile.originalname || 'audio'}`;
+        const audioUrl = await mediaService.saveAudioFile(audioFile.buffer, fileName);
+        parts.push({
+          type: 'voice',
+          buffer: audioFile.buffer,
+          mimeType: audioFile.mimetype,
+          // 测试场景可提供转录文本绕过 ASR；真实 WhatsApp  webhook 不会传 transcription
+          content: transcription,
+          audioUrl,
+        });
+      }
+
+      if (imageFile) {
+        const fileName = `${Date.now()}_${imageFile.originalname || 'image'}`;
+        const imageUrl = await mediaService.saveImageFile(imageFile.buffer, fileName);
+        parts.push({
+          type: 'image',
+          buffer: imageFile.buffer,
+          mimeType: imageFile.mimetype,
+          caption,
+          imageUrl,
+        });
+      }
+
+      if (text) {
+        parts.push({ type: 'text', content: text });
+      }
+
+      const history = buildHistory((conversation?.messages as any[]) || []);
+      const chatService = new ChatService();
+      const result = await chatService.processMessage(customer.id, parts, history, language);
+
+      const customerType = audioFile ? 'voice' : imageFile ? 'image' : 'text';
+      const customerMessage = {
+        id: `msg_${Date.now()}`,
+        from: 'customer',
+        type: customerType,
+        content: result.originalText || '[消息]',
+        contentZh: result.originalTextZh,
+        audioUrl: result.audioUrl,
+        imageUrl: result.imageUrl,
+        audioUrls: result.audioUrls,
+        imageUrls: result.imageUrls,
+        timestamp: new Date().toISOString(),
+        metadata: { confidence: result.confidence, messageType: customerType },
+      };
+
+      const aiMessage = {
+        id: `msg_${Date.now()}_reply`,
+        from: 'ai',
+        content: result.content,
+        contentZh: result.contentZh,
+        timestamp: new Date().toISOString(),
+        metadata: {
+          intent: result.intent,
+          confidence: result.confidence,
+          toolCallCount: result.toolCallCount,
+          replies: result.replies,
+          repliesZh: result.repliesZh,
+        },
+      };
+
+      const allMessages = [...((conversation?.messages as any[]) || []), customerMessage, aiMessage];
+      if (conversation) {
+        conversation = await prisma.conversation.update({
+          where: { id: conversation.id },
+          data: {
+            messages: allMessages,
+            status: result.requiresHuman ? 'processing' : 'unread',
+            lastMessageAt: new Date(),
+            lastCustomerMessageAt: new Date(),
+          },
+        });
+      } else {
+        conversation = await prisma.conversation.create({
+          data: {
+            customerId: customer.id,
+            messages: allMessages,
+            status: result.requiresHuman ? 'processing' : 'unread',
+            lastMessageAt: new Date(),
+            lastCustomerMessageAt: new Date(),
+          },
+        });
+      }
+
+      logger.info('WhatsApp simulation processed', {
+        phone,
+        conversationId: conversation.id,
+        requiresHuman: result.requiresHuman,
+      });
+
+      return res.json({
+        status: 'success',
+        data: {
+          conversationId: conversation.id,
+          customerId: customer.id,
+          result,
+        },
+      });
+    } catch (error: any) {
+      logger.error('WhatsApp simulation error', { error: error.message });
+      return res.status(500).json({ status: 'error', message: error.message });
+    }
+  }
+);
 
 export default router;

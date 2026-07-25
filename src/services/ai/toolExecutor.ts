@@ -4,6 +4,7 @@ import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { tagService } from '../tag.service';
 import { WorkflowService } from '../workflow.service';
+import { WhatsAppSenderService } from '../whatsappSender.service';
 
 const workflowService = new WorkflowService();
 
@@ -751,6 +752,53 @@ export class ToolExecutor {
     }
   }
 
+  // 发送产品图片到客户 WhatsApp
+  async sendProductImage(params: {
+    customerId: string;
+    productId?: string;
+    sku?: string;
+    query?: string;
+    caption?: string;
+  }): Promise<ToolResult> {
+    try {
+      const { customerId, productId, sku, query, caption } = params;
+      let product: any = null;
+      if (productId) {
+        product = await prisma.product.findUnique({ where: { id: productId } });
+      }
+      if (!product && sku) {
+        product = await prisma.product.findFirst({ where: { sku } });
+      }
+      if (!product && query) {
+        product = await prisma.product.findFirst({
+          where: { name: { contains: query, mode: Prisma.QueryMode.insensitive } },
+        });
+      }
+      if (!product) {
+        return { success: false, error: 'Product not found' };
+      }
+      if (!product.imageUrl) {
+        return { success: false, error: 'Product has no image' };
+      }
+
+      const customer = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { phoneNumber: true },
+      });
+      if (!customer?.phoneNumber) {
+        return { success: false, error: 'Customer phone number not found' };
+      }
+
+      const sender = new WhatsAppSenderService();
+      const result = await sender.sendImage(customer.phoneNumber, product.imageUrl, caption || product.name);
+      const isTestMode = (result as any).testMode === true;
+      return { success: result.sent || isTestMode, data: { productId: product.id, imageUrl: product.imageUrl, ...result } };
+    } catch (error: any) {
+      logger.error('Send product image failed', { error: error.message, params });
+      return { success: false, error: error.message };
+    }
+  }
+
   // 执行工具调用
   async execute(toolName: string, params: any): Promise<ToolResult> {
     logger.info('Executing tool', { toolName, params });
@@ -782,6 +830,8 @@ export class ToolExecutor {
         return this.updateCustomerMemory(params);
       case 'search_external_network':
         return this.searchExternalNetwork(params);
+      case 'send_product_image':
+        return this.sendProductImage(params);
       default:
         return {
           success: false,

@@ -54,6 +54,18 @@ export class WhatsAppSenderService {
     return { sent: results.every((r) => r.sent), messageIds: results.map((r) => r.messageId).filter(Boolean) };
   }
 
+  async sendImage(phone: string, imageUrl: string, caption?: string) {
+    let link = imageUrl;
+    if (link.startsWith('/')) {
+      const base = getEnv('PUBLIC_HOST') || getEnv('API_BASE_URL') || '';
+      link = `${base.replace(/\/$/, '')}${link}`;
+    }
+    if (!link.startsWith('http')) {
+      return { sent: false, error: `Invalid image URL: ${imageUrl}` };
+    }
+    return this.sendRaw(phone, { type: 'image', image: { link, caption } });
+  }
+
   private splitLongText(text: string, maxLength: number): string[] {
     const chunks: string[] = [];
     let remaining = text;
