@@ -73,6 +73,7 @@ describe('Meta Ad Synchronization', () => {
       });
 
     nock('https://graph.facebook.com')
+      .persist()
       .get(/\/v18\.0\/camp_001\/insights/)
       .query(true)
       .reply(200, {
@@ -102,6 +103,7 @@ describe('Meta Ad Synchronization', () => {
       });
 
     nock('https://graph.facebook.com')
+      .persist()
       .get(/\/v18\.0\/adset_001\/insights/)
       .query(true)
       .reply(200, {

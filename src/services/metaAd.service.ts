@@ -57,8 +57,13 @@ export class MetaAdService {
   }
 
   private async apiPost(path: string, token: string, data: Record<string, any>) {
-    const response = await axios.post(`${getMetaBaseUrl()}${path}`, data, {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(data)) {
+      params.append(key, String(value));
+    }
+    const response = await axios.post(`${getMetaBaseUrl()}${path}`, params.toString(), {
       params: { access_token: token },
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       timeout: 30000,
     });
     return response.data;
@@ -121,8 +126,8 @@ export class MetaAdService {
           await this.syncAdsets(campaignRecord, account.accessToken, result);
 
           const latest = await prisma.metaAdCampaignInsight.findFirst({
-            where: { campaignId: campaignRecord.id },
-            orderBy: [{ date: 'desc' }, { hour: 'desc' }],
+            where: { campaignId: campaignRecord.id, hour: null },
+            orderBy: { date: 'desc' },
           });
 
           if (latest) {
@@ -167,15 +172,29 @@ export class MetaAdService {
     return result;
   }
 
+  private toDateStr(date: Date | string): string {
+    const d = typeof date === 'string' ? new Date(date) : date;
+    return d.toISOString().split('T')[0];
+  }
+
+  private getLastNDaysRange(n: number): { since: string; until: string } {
+    const today = new Date();
+    const since = new Date(today);
+    since.setDate(today.getDate() - n + 1);
+    return { since: this.toDateStr(since), until: this.toDateStr(today) };
+  }
+
   private async syncCampaignInsights(
     campaign: { id: string; accountId: string; externalId: string },
     token: string,
     syncedDates: Set<string>
   ): Promise<void> {
+    // Daily slices for the last 2 days (today + yesterday) to handle attribution delay
+    const { since, until } = this.getLastNDaysRange(2);
     const insightsData = await this.apiGet(`/${campaign.externalId}/insights`, token, {
-      fields: 'spend,impressions,clicks,actions,action_values',
-      date_preset: 'last_2_days',
-      time_increment: 'all_days',
+      fields: 'spend,impressions,clicks,actions,action_values,date_start,date_stop',
+      time_range: JSON.stringify({ since, until }),
+      time_increment: 1,
     });
 
     const rows = insightsData.data || [];
@@ -207,22 +226,21 @@ export class MetaAdService {
 
     // Attempt hourly breakdown for today; gracefully fall back if API rejects
     try {
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = this.toDateStr(new Date());
       const hourlyData = await this.apiGet(`/${campaign.externalId}/insights`, token, {
-        fields: 'spend,impressions,clicks,actions,action_values',
+        fields: 'spend,impressions,clicks,actions,action_values,date_start,date_stop',
         time_range: JSON.stringify({ since: todayStr, until: todayStr }),
-        time_increment: 1,
+        breakdowns: 'hourly_stats_aggregated_by_advertiser_time_zone',
       });
       const hourlyRows = hourlyData.data || [];
       for (const row of hourlyRows) {
         const hour = row.hourly_stats_aggregated_by_advertiser_time_zone
           ? parseInt(String(row.hourly_stats_aggregated_by_advertiser_time_zone).split(':')[0], 10)
           : undefined;
-        if (Number.isNaN(hour as number)) continue;
+        if (hour === undefined || Number.isNaN(hour)) continue;
         const values = parseInsight(row);
         const date = this.toDateOnly(row.date_start || todayStr);
         const metrics = calculateMetrics(values);
-        if (hour === undefined) continue;
         const existingHourly = await prisma.metaAdCampaignInsight.findFirst({
           where: { campaignId: campaign.id, date, hour },
         });
@@ -264,13 +282,17 @@ export class MetaAdService {
 
     for (const adset of adsets) {
       try {
+        const { since, until } = this.getLastNDaysRange(2);
         const insights = await this.apiGet(`/${adset.id}/insights`, token, {
-          fields: 'spend,impressions,clicks,actions,action_values',
-          date_preset: 'last_2_days',
-          time_increment: 'all_days',
+          fields: 'spend,impressions,clicks,actions,action_values,date_start,date_stop',
+          time_range: JSON.stringify({ since, until }),
+          time_increment: 1,
         });
 
-        const latest = (insights.data || [])[0] || {};
+        const sorted = (insights.data || []).slice().sort(
+          (a: any, b: any) => new Date(b.date_start || b.date_stop).getTime() - new Date(a.date_start || a.date_stop).getTime()
+        );
+        const latest = sorted[0] || {};
         const values = parseInsight(latest);
         const metrics = calculateMetrics(values);
 
