@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react'
-import { Layout, List, Input, Button, Tag, Space, Avatar, Empty, Spin, message, Select } from 'antd'
-import { SearchOutlined, UserOutlined } from '@ant-design/icons'
+import { useSearchParams } from 'react-router-dom'
+import { Layout, List, Input, Button, Tag, Space, Avatar, Empty, Spin, message, Select, DatePicker } from 'antd'
+import { SearchOutlined, UserOutlined, FilterOutlined } from '@ant-design/icons'
+import type { Dayjs } from 'dayjs'
 import api from '../utils/api'
 import { useWebSocketStore } from '../store/websocketStore'
 import ChatPanel from '../components/ChatPanel'
@@ -46,7 +48,22 @@ export default function InboxPage() {
   const [searchText, setSearchText] = useState('')
   const [tagFilter, setTagFilter] = useState<string[]>([])
   const [tagDefs, setTagDefs] = useState<TagDef[]>([])
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [phoneFilter, setPhoneFilter] = useState('')
+  const [skuFilter, setSkuFilter] = useState('')
+  const [intentFilter, setIntentFilter] = useState('')
+  const [timeFilter, setTimeFilter] = useState('')
+  const [dateRange, setDateRange] = useState<[Dayjs | null, Dayjs | null]>([null, null])
   const { socket } = useWebSocketStore()
+  const [searchParams] = useSearchParams()
+
+  useEffect(() => {
+    const convId = searchParams.get('conversationId')
+    if (convId && conversations.length > 0) {
+      const conv = conversations.find((c) => c.id === convId)
+      if (conv) setSelectedConversation(conv)
+    }
+  }, [searchParams, conversations])
 
   const loadTagDefs = async () => {
     try {
@@ -61,11 +78,18 @@ export default function InboxPage() {
   const loadConversations = async () => {
     setLoading(true)
     try {
+      const [startDate, endDate] = dateRange
       const response = await api.get('/inbox/conversations', {
         params: {
           status: filter === 'all' ? undefined : filter,
           search: searchText || undefined,
           tags: tagFilter.length ? tagFilter.join(',') : undefined,
+          phone: phoneFilter || undefined,
+          sku: skuFilter || undefined,
+          intent: intentFilter || undefined,
+          time: timeFilter || undefined,
+          startDate: startDate ? startDate.toISOString() : undefined,
+          endDate: endDate ? endDate.toISOString() : undefined,
         },
       })
       setConversations(response.data.conversations)
@@ -76,9 +100,36 @@ export default function InboxPage() {
     }
   }
 
+  // 全站搜索会话与消息
+  const handleGlobalSearch = async () => {
+    setLoading(true)
+    try {
+      const [startDate, endDate] = dateRange
+      const response = await api.get('/inbox/search', {
+        params: {
+          q: searchText || undefined,
+          phone: phoneFilter || undefined,
+          sku: skuFilter || undefined,
+          intent: intentFilter || undefined,
+          time: timeFilter || undefined,
+          tags: tagFilter.length ? tagFilter.join(',') : undefined,
+          status: filter === 'all' ? undefined : filter,
+          startDate: startDate ? startDate.toISOString() : undefined,
+          endDate: endDate ? endDate.toISOString() : undefined,
+        },
+      })
+      setConversations(response.data.conversations)
+    } catch (error) {
+      message.error('搜索失败')
+    } finally {
+      setLoading(false)
+    }
+  }
+
   useEffect(() => {
     loadTagDefs()
     loadConversations()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filter, tagFilter])
 
   const handleSearch = () => {
@@ -159,30 +210,92 @@ export default function InboxPage() {
   return (
     <Layout style={{ height: '100%', background: '#fff' }}>
       {/* 左侧：会话列表 */}
-      <Sider width={360} theme="light" style={{ borderRight: '1px solid #f0f0f0' }}>
-        <div style={{ padding: 16 }}>
-          <Space.Compact style={{ marginBottom: 12, width: '100%' }}>
+      <Sider width={380} theme="light" style={{ borderRight: '1px solid #f0f0f0' }}>
+        <div style={{ padding: 12 }}>
+          <Space.Compact style={{ marginBottom: 8, width: '100%' }}>
             <Input
-              placeholder="搜索会话（客户/消息）"
+              placeholder="搜索客户/消息内容"
               prefix={<SearchOutlined />}
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
-              onPressEnter={handleSearch}
+              onPressEnter={handleGlobalSearch}
             />
-            <Button type="primary" onClick={handleSearch}>搜索</Button>
+            <Button type="primary" onClick={handleGlobalSearch}>搜索</Button>
           </Space.Compact>
-          <Select
-            mode="multiple"
-            placeholder="按客户标签筛选"
-            value={tagFilter}
-            onChange={setTagFilter}
-            options={tagDefs.map((t) => ({ label: t.name, value: t.id }))}
-            style={{ width: '100%', marginBottom: 12 }}
-            allowClear
-            showSearch
-            optionFilterProp="label"
-          />
-          <Space style={{ marginBottom: 16 }}>
+          <Button
+            size="small"
+            icon={<FilterOutlined />}
+            style={{ marginBottom: 8 }}
+            onClick={() => setAdvancedOpen((v) => !v)}
+          >
+            高级筛选
+          </Button>
+          {advancedOpen && (
+            <Space direction="vertical" size="small" style={{ width: '100%', marginBottom: 12 }}>
+              <Select
+                mode="multiple"
+                placeholder="按客户标签筛选"
+                value={tagFilter}
+                onChange={setTagFilter}
+                options={tagDefs.map((t) => ({ label: t.name, value: t.id }))}
+                style={{ width: '100%' }}
+                allowClear
+                showSearch
+                optionFilterProp="label"
+              />
+              <Input
+                placeholder="手机号"
+                value={phoneFilter}
+                onChange={(e) => setPhoneFilter(e.target.value)}
+                allowClear
+              />
+              <Input
+                placeholder="SKU"
+                value={skuFilter}
+                onChange={(e) => setSkuFilter(e.target.value)}
+                allowClear
+              />
+              <Input
+                placeholder="意向等级"
+                value={intentFilter}
+                onChange={(e) => setIntentFilter(e.target.value)}
+                allowClear
+              />
+              <Input
+                placeholder="时间区间（如下周一、3天后）"
+                value={timeFilter}
+                onChange={(e) => setTimeFilter(e.target.value)}
+                allowClear
+              />
+              <DatePicker.RangePicker
+                placeholder={['开始时间', '结束时间']}
+                value={dateRange}
+                onChange={(dates) => setDateRange(dates as [Dayjs | null, Dayjs | null])}
+                showTime
+                style={{ width: '100%' }}
+              />
+              <Space>
+                <Button onClick={handleSearch}>筛选当前</Button>
+                <Button type="primary" onClick={handleGlobalSearch}>全站搜索</Button>
+                <Button
+                  onClick={() => {
+                    setSearchText('')
+                    setPhoneFilter('')
+                    setSkuFilter('')
+                    setIntentFilter('')
+                    setTimeFilter('')
+                    setTagFilter([])
+                    setDateRange([null, null])
+                    setFilter('all')
+                    loadConversations()
+                  }}
+                >
+                  重置
+                </Button>
+              </Space>
+            </Space>
+          )}
+          <Space style={{ marginBottom: 12 }}>
             <Button
               type={filter === 'all' ? 'primary' : 'default'}
               onClick={() => setFilter('all')}

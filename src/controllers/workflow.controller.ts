@@ -16,10 +16,15 @@ const ruleSchema = z.object({
     'no_interaction_12h',
     'window_expiring_24h',
     'abandoned',
+    'message_received',
+    'customer_created',
   ]),
   delayMinutes: z.number().int().min(0).default(0),
-  action: z.enum(['send_message', 'add_tag']),
-  payload: z.record(z.any()),
+  condition: z.record(z.any()).optional(),
+  actions: z.array(z.record(z.any())).min(1).optional(),
+  action: z.enum(['send_message', 'add_tag', 'remove_tag', 'assign_to_user', 'request_takeover', 'update_status', 'close_conversation', 'set_priority', 'notify_webhook', 'wait', 'parallel', 'set_customer_field']).optional(),
+  payload: z.record(z.any()).optional(),
+  layout: z.record(z.any()).optional(),
   isActive: z.boolean().optional().default(true),
 });
 
@@ -29,11 +34,13 @@ const triggerSchema = z.object({
   trigger: z.string(),
   customerId: z.string().uuid(),
   orderId: z.string().uuid().optional(),
+  conversationId: z.string().uuid().optional(),
   status: z.string().optional(),
 });
 
 const triggerRuleSchema = z.object({
   customerId: z.string().uuid(),
+  conversationId: z.string().uuid().optional(),
 });
 
 const service = new WorkflowService();
@@ -45,7 +52,14 @@ export const createRule = async (
 ) => {
   try {
     const data = ruleSchema.parse(req.body);
-    const rule = await prisma.workflowRule.create({ data });
+    const fallbackAction = Array.isArray(data.actions) && data.actions.length > 0 ? data.actions[0] : undefined;
+    const rule = await prisma.workflowRule.create({
+      data: {
+        ...data,
+        action: data.action || fallbackAction?.type || 'send_message',
+        payload: data.payload || fallbackAction?.payload || {},
+      } as any,
+    });
     logger.info('Workflow rule created', { ruleId: rule.id, userId: req.userId });
     res.status(201).json({ status: 'success', data: { rule: serializeDecimals(rule) } });
   } catch (error) {
@@ -74,7 +88,15 @@ export const updateRule = async (
   try {
     const { id } = req.params;
     const data = updateRuleSchema.parse(req.body);
-    const rule = await prisma.workflowRule.update({ where: { id }, data });
+    const fallbackAction = Array.isArray(data.actions) && data.actions.length > 0 ? data.actions[0] : undefined;
+    const rule = await prisma.workflowRule.update({
+      where: { id },
+      data: {
+        ...data,
+        action: data.action || fallbackAction?.type || undefined,
+        payload: data.payload || fallbackAction?.payload || undefined,
+      } as any,
+    });
     res.json({ status: 'success', data: { rule: serializeDecimals(rule) } });
   } catch (error) {
     return next(error);
@@ -105,6 +127,7 @@ export const triggerWorkflow = async (
     await service.trigger(data.trigger, {
       customerId: data.customerId,
       orderId: data.orderId,
+      conversationId: data.conversationId,
       status: data.status,
     });
     res.json({ status: 'success', message: 'Workflow triggered' });
@@ -157,21 +180,26 @@ export const runFollowUps = async (
 };
 
 export const listExecutions = async (
-  _req: AuthRequest,
+  req: AuthRequest,
   res: Response,
   next: NextFunction
 ) => {
   try {
-    const [scheduledMessages, followUpLogs] = await Promise.all([
+    const limit = Math.min(parseInt((req.query.limit as string) || '200'), 500);
+    const [scheduledMessages, followUpLogs, workflowExecutions] = await Promise.all([
       prisma.scheduledMessage.findMany({
         include: { customer: { select: { phoneNumber: true, name: true } } },
         orderBy: { createdAt: 'desc' },
-        take: 200,
+        take: limit,
       }),
       prisma.followUpLog.findMany({
         include: { customer: { select: { phoneNumber: true, name: true } } },
         orderBy: { sentAt: 'desc' },
-        take: 200,
+        take: limit,
+      }),
+      prisma.workflowExecution.findMany({
+        orderBy: { startedAt: 'desc' },
+        take: limit,
       }),
     ]);
     res.json({
@@ -179,6 +207,7 @@ export const listExecutions = async (
       data: {
         scheduledMessages: serializeDecimals(scheduledMessages),
         followUpLogs: serializeDecimals(followUpLogs),
+        workflowExecutions: serializeDecimals(workflowExecutions),
       },
     });
   } catch (error) {

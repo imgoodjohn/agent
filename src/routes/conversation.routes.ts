@@ -16,4 +16,7 @@ router.get('/:id', conversationController.getConversationById);
 // GET /api/conversations - List conversations with pagination
 router.get('/', conversationController.listConversations);
 
+// GET /api/conversations/:id/messages/search - Search messages within a conversation
+router.get('/:id/messages/search', conversationController.searchMessages);
+
 export default router;

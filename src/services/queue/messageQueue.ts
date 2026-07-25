@@ -4,6 +4,7 @@ import { tagService } from '../tag.service';
 import { ChatService } from '../ai/chatService';
 import { WhatsAppSenderService } from '../whatsappSender.service';
 import { WhatsAppMediaService } from '../whatsapp/mediaService';
+import { WorkflowService } from '../workflow.service';
 
 type WhatsAppJob =
   | {
@@ -41,6 +42,7 @@ class WhatsAppQueue {
   private sender = new WhatsAppSenderService();
   private chat = new ChatService();
   private media = new WhatsAppMediaService();
+  private workflow = new WorkflowService();
 
   private stats = {
     processed: 0,
@@ -229,11 +231,16 @@ class WhatsAppQueue {
     const aiMessage = this.buildAiMessage(result);
     messages = [...messages, customerMessage, aiMessage];
 
-    if (result.content) {
+    if (result.messages && result.messages.length > 0) {
+      for (const part of result.messages) {
+        await this.sender.sendText(phone, part.content);
+      }
+    } else if (result.content) {
       await this.sender.sendText(phone, result.content);
     }
 
     // 4. 保存会话（只保存转录/描述文本，不保留原始媒体 token）
+    let updatedConversationId = conversation?.id;
     if (conversation) {
       await prisma.conversation.update({
         where: { id: conversation.id },
@@ -245,7 +252,7 @@ class WhatsAppQueue {
         },
       });
     } else {
-      await prisma.conversation.create({
+      const created = await prisma.conversation.create({
         data: {
           customerId: customer.id,
           messages,
@@ -254,7 +261,13 @@ class WhatsAppQueue {
           lastCustomerMessageAt,
         },
       });
+      updatedConversationId = created.id;
     }
+
+    this.workflow.trigger('message_received', {
+      customerId: customer.id,
+      conversationId: updatedConversationId,
+    }).catch((error: any) => logger.error('Workflow trigger failed', { error: error.message }));
   }
 
   private async buildMessagePart(

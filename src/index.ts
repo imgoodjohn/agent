@@ -10,7 +10,7 @@ import { rateLimiter } from './middleware/rateLimiter';
 import { logger } from './utils/logger';
 import { initializeI18n } from './utils/i18n';
 import { initializeWebSocket } from './services/websocket.service';
-import { CronService } from './services/cron.service';
+import { getCronService } from './services/cron.service';
 import { loadSystemConfig } from './config/system';
 import cluster from 'cluster';
 
@@ -32,6 +32,7 @@ import metaRoutes from './routes/meta.routes';
 import workflowRoutes from './routes/workflow.routes';
 import tagRoutes from './routes/tag.routes';
 import cronRoutes from './routes/cron.routes';
+import userRoutes from './routes/user.routes';
 
 dotenv.config();
 
@@ -111,6 +112,7 @@ app.use('/api/meta', metaRoutes);
 app.use('/api/workflows', workflowRoutes);
 app.use('/api/tags', tagRoutes);
 app.use('/api/cron', cronRoutes);
+app.use('/api/users', userRoutes);
 
 // Serve frontend static files (single app, no CORS needed)
 const frontendDist = join(process.cwd(), 'frontend', 'dist');
@@ -132,11 +134,11 @@ if (process.env.NODE_ENV !== 'test') {
     await loadSystemConfig();
     initializeWebSocket(server);
 
-    const cronService = new CronService();
+    const cronService = getCronService();
 
     if (process.env.CLUSTER_WORKERS && cluster.isPrimary) {
       const workers = parseInt(process.env.CLUSTER_WORKERS || '1');
-      cronService.start();
+      await cronService.start();
       logger.info('Cron jobs started on primary');
       logger.info(`Primary ${process.pid} starting ${workers} workers`);
       for (let i = 0; i < workers; i++) {
@@ -151,7 +153,7 @@ if (process.env.NODE_ENV !== 'test') {
         logger.info(`Worker ${process.pid} running on port ${PORT}`);
       });
     } else {
-      cronService.start();
+      await cronService.start();
       logger.info('Cron jobs started');
       server.listen(PORT, () => {
         logger.info(`Server running on port ${PORT} in ${process.env.NODE_ENV} mode`);

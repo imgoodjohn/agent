@@ -10,6 +10,7 @@ import OrdersPage from './pages/OrdersPage'
 import KnowledgePage from './pages/KnowledgePage'
 import WorkflowsPage from './pages/WorkflowsPage'
 import SettingsPage from './pages/SettingsPage'
+import UsersPage from './pages/UsersPage'
 
 function AuthenticatedRoutes() {
   return (
@@ -22,6 +23,7 @@ function AuthenticatedRoutes() {
         <Route path="orders" element={<OrdersPage />} />
         <Route path="knowledge" element={<KnowledgePage />} />
         <Route path="workflows" element={<WorkflowsPage />} />
+        <Route path="users" element={<UsersPage />} />
         <Route path="settings" element={<SettingsPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/inbox" replace />} />

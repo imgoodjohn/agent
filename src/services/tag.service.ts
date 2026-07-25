@@ -1,5 +1,6 @@
 import prisma from '../config/database';
 import { logger } from '../utils/logger';
+import { pinyin } from 'pinyin';
 
 const DEFAULT_TAGS: Record<string, { name: string; color?: string }> = {
   whatsapp: { name: 'WhatsApp', color: 'green' },
@@ -30,7 +31,7 @@ export class TagService {
         await prisma.tag.createMany({
           data: toCreate.map((t) => ({
             id: t.id,
-            name: DEFAULT_TAGS[t.id]?.name || this.toName(t.original),
+            name: DEFAULT_TAGS[t.id]?.name || this.formatTagName(t.original),
             color: DEFAULT_TAGS[t.id]?.color || undefined,
           })),
           skipDuplicates: true,
@@ -75,14 +76,39 @@ export class TagService {
   }
 
   private toId(value: string): string {
-    const asciiSlug = value
+    const trimmed = value.trim();
+    const asciiSlug = trimmed
       .toLowerCase()
-      .trim()
       .replace(/\s+/g, '_')
-      .replace(/[^a-z0-9_\-:]/g, '')
-      .slice(0, 50);
-    if (asciiSlug) return asciiSlug;
-    return value.trim().toLowerCase().replace(/\s+/g, '_').slice(0, 50);
+      .replace(/[^a-z0-9_\-:+]/g, '');
+    if (asciiSlug) return asciiSlug.slice(0, 50);
+    const py = this.pinyinSlug(trimmed);
+    if (py) return py.slice(0, 50);
+    return trimmed.toLowerCase().replace(/\s+/g, '_').slice(0, 50);
+  }
+
+  private formatTagName(original: string): string {
+    const trimmed = original.trim();
+    const lower = trimmed.toLowerCase();
+    if (lower.startsWith('phone:')) return `电话: ${trimmed.slice(6).trim()}`;
+    if (lower.startsWith('sku:')) return `SKU: ${trimmed.slice(4).trim().toUpperCase()}`;
+    if (lower.startsWith('intent:')) return `意向: ${trimmed.slice(7).trim()}`;
+    if (lower.startsWith('time:')) return `时间: ${trimmed.slice(5).trim()}`;
+    return this.toName(trimmed);
+  }
+
+  private pinyinSlug(value: string): string {
+    try {
+      const result = pinyin(value, { style: 'normal' });
+      return result
+        .map((item: any) => (Array.isArray(item) ? item[0] : String(item)))
+        .join('')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+    } catch {
+      return '';
+    }
   }
 
   private toName(value: string): string {

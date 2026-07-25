@@ -3,19 +3,26 @@ const http = require('http');
 const TARGET = process.env.LOAD_TEST_TARGET || 'http://localhost:3000';
 const CONCURRENCY = parseInt(process.env.LOAD_TEST_CONCURRENCY || '100', 10);
 const REQUESTS = parseInt(process.env.LOAD_TEST_REQUESTS || '1000', 10);
+const PATH = process.env.LOAD_TEST_PATH || '/health';
+const TOKEN = process.env.LOAD_TEST_TOKEN || '';
 
-const url = new URL(TARGET);
+const url = new URL(TARGET + PATH);
 const agent = new http.Agent({ keepAlive: true, maxSockets: CONCURRENCY });
 
 function requestOnce() {
   return new Promise((resolve, reject) => {
+    const headers = { Connection: 'keep-alive' };
+    if (TOKEN) {
+      headers['Authorization'] = `Bearer ${TOKEN}`;
+    }
     const req = http.request(
       {
         hostname: url.hostname,
         port: url.port || 80,
-        path: '/health',
+        path: url.pathname + url.search,
         method: 'GET',
         agent,
+        headers,
       },
       (res) => {
         let data = '';
@@ -53,6 +60,7 @@ async function run() {
 
   agent.destroy();
 
+  console.log(`Target: ${TARGET}${PATH}`);
   console.log(`Requests: ${REQUESTS}`);
   console.log(`Concurrency: ${CONCURRENCY}`);
   console.log(`Duration: ${duration}ms`);

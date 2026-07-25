@@ -23,7 +23,17 @@ router.put('/budget-rules/:id', metaController.updateBudgetRule);
 router.delete('/budget-rules/:id', metaController.deleteBudgetRule);
 router.post('/apply-budget-rules', metaController.applyBudgetRules);
 
+// Campaigns
+router.get('/campaigns', metaController.listCampaigns);
+
 // Reports
 router.get('/reports/daily', metaController.getDailyReport);
+router.get('/insights', metaController.getInsights);
+
+// Adsets
+router.get('/adsets', metaController.listAdsets);
+
+// Multi-account comparison
+router.get('/comparison', metaController.getComparison);
 
 export default router;

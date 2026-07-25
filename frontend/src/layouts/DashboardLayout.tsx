@@ -11,6 +11,7 @@ import {
   BellOutlined,
   NodeIndexOutlined,
   RobotOutlined,
+  TeamOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '../store/authStore'
 import { useWebSocketStore } from '../store/websocketStore'
@@ -113,6 +114,9 @@ export default function DashboardLayout() {
     { key: '/orders', icon: <ShoppingCartOutlined />, label: '订单管理' },
     { key: '/knowledge', icon: <BookOutlined />, label: '知识库' },
     { key: '/workflows', icon: <NodeIndexOutlined />, label: '工作流' },
+    ...(user?.role === 'admin'
+      ? [{ key: '/users', icon: <TeamOutlined />, label: '用户管理' }]
+      : []),
     { key: '/settings', icon: <SettingOutlined />, label: '系统设置' },
   ]
 

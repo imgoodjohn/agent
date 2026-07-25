@@ -44,6 +44,7 @@
     "node-cron": "^3.0.3",
     "nodemailer": "^6.9.13",
     "openai": "^6.48.0",
+    "pinyin": "^4.0.0",
     "qrcode": "^1.5.3",
     "socket.io": "^4.8.3",
     "speakeasy": "^2.0.0",

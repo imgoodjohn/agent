@@ -5,6 +5,8 @@ import api from '../utils/api'
 import MetaAdsSettings from '../components/MetaAdsSettings'
 import CronLogs from '../components/CronLogs'
 import SystemConfigSettings from '../components/SystemConfigSettings'
+import BackupSettings from '../components/BackupSettings'
+import CronSettings from '../components/CronSettings'
 
 export default function SettingsPage() {
   const [aiForm] = Form.useForm()
@@ -24,6 +26,7 @@ export default function SettingsPage() {
           openaiModel: response.aiConfig.openaiModel,
           customEndpoint: response.aiConfig.customEndpoint,
           confidenceThreshold: response.aiConfig.confidenceThreshold,
+          userPrompt: response.aiConfig.userPrompt || '',
         })
       }
 
@@ -124,6 +127,17 @@ export default function SettingsPage() {
                   />
                 </Form.Item>
 
+                <Form.Item
+                  name="userPrompt"
+                  label="用户自定义提示词"
+                  tooltip="追加在系统提示词之后，可设定语气、风格、额外规则等"
+                >
+                  <Input.TextArea
+                    rows={4}
+                    placeholder="例如：语气亲切活泼，优先推荐库存充足的商品，遇到价格问题请转人工。"
+                  />
+                </Form.Item>
+
                 <Form.Item>
                   <Button
                     type="primary"
@@ -151,6 +165,16 @@ export default function SettingsPage() {
             key: 'system',
             label: '系统环境变量',
             children: <SystemConfigSettings />,
+          },
+          {
+            key: 'cron',
+            label: '定时任务',
+            children: <CronSettings />,
+          },
+          {
+            key: 'backup',
+            label: '备份与导出',
+            children: <BackupSettings />,
           },
           {
             key: 'integration',

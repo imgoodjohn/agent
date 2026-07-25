@@ -1,27 +1,22 @@
 import NodeCache from 'node-cache';
 
-class CacheService {
-  private cache: NodeCache;
+export const appCache = new NodeCache({
+  stdTTL: 60,
+  checkperiod: 120,
+  useClones: false,
+});
 
-  constructor() {
-    this.cache = new NodeCache({ stdTTL: 300, checkperiod: 60 });
-  }
+export const cache = appCache;
 
-  get<T>(key: string): T | undefined {
-    return this.cache.get<T>(key);
-  }
-
-  set<T>(key: string, value: T, ttl?: number): boolean {
-    return this.cache.set(key, value, ttl || 300);
-  }
-
-  del(key: string): number {
-    return this.cache.del(key);
-  }
-
-  flush(): void {
-    this.cache.flushAll();
-  }
+export function cached<T>(key: string, ttl: number, factory: () => Promise<T>): Promise<T> {
+  const cached = appCache.get<T>(key);
+  if (cached !== undefined) return Promise.resolve(cached);
+  return factory().then((result) => {
+    appCache.set(key, result, ttl);
+    return result;
+  });
 }
 
-export const cache = new CacheService();
+export function cacheKey(prefix: string, params: Record<string, any>): string {
+  return `${prefix}:${JSON.stringify(params)}`;
+}

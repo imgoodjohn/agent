@@ -17,6 +17,10 @@ import {
   BookOutlined,
   EditOutlined,
   SaveOutlined,
+  UserOutlined,
+  ClockCircleOutlined,
+  IdcardOutlined,
+  TagsOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../utils/api'
@@ -88,19 +92,24 @@ export default function CustomerInfo({ customerId }: { customerId: string }) {
 
   return (
     <div style={{ padding: 16, height: '100%', overflowY: 'auto' }}>
-      <Card title="客户信息" size="small" style={{ marginBottom: 16 }} loading={loading}>
-        <Descriptions column={1} size="small">
-          <Descriptions.Item label={<><PhoneOutlined /> 手机号</>}>
+      <Card title={<Space><UserOutlined />客户信息</Space>} size="small" style={{ marginBottom: 16 }} loading={loading}>
+        <Descriptions column={1} size="small" colon>
+          <Descriptions.Item label={<Space size={4}><IdcardOutlined />客户 ID</Space>}>
+            {customer.id}
+          </Descriptions.Item>
+          <Descriptions.Item label={<Space size={4}><PhoneOutlined />手机号</Space>}>
             {customer.phoneNumber}
           </Descriptions.Item>
-          {customer.name && <Descriptions.Item label="姓名">{customer.name}</Descriptions.Item>}
+          {customer.name && (
+            <Descriptions.Item label={<Space size={4}><UserOutlined />姓名</Space>}>{customer.name}</Descriptions.Item>
+          )}
           {customer.email && (
-            <Descriptions.Item label={<><MailOutlined /> 邮箱</>}>
+            <Descriptions.Item label={<Space size={4}><MailOutlined />邮箱</Space>}>
               {customer.email}
             </Descriptions.Item>
           )}
           {customer.createdAt && (
-            <Descriptions.Item label="注册时间">
+            <Descriptions.Item label={<Space size={4}><ClockCircleOutlined />注册时间</Space>}>
               {dayjs(customer.createdAt).format('YYYY-MM-DD HH:mm')}
             </Descriptions.Item>
           )}
@@ -109,12 +118,13 @@ export default function CustomerInfo({ customerId }: { customerId: string }) {
         {customer.tags && customer.tags.length > 0 && (
           <>
             <Divider style={{ margin: '12px 0' }} />
-            <CustomerTags tags={customer.tags} showIcon />
+            <Space size={4}><TagsOutlined />标签</Space>
+            <div style={{ marginTop: 8 }}><CustomerTags tags={customer.tags} showIcon /></div>
           </>
         )}
       </Card>
 
-      <Card title="客户备注" size="small" style={{ marginBottom: 16 }}>
+      <Card title={<Space><EditOutlined />客户备注</Space>} size="small" style={{ marginBottom: 16 }}>
         {editingNotes ? (
           <>
             <Input.TextArea
