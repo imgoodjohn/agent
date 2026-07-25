@@ -202,6 +202,7 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                         <Popover
                           content={<div style={{ maxWidth: 300, whiteSpace: 'pre-wrap' }}>{part.contentZh}</div>}
                           title="中文翻译"
+                          trigger="click"
                         >
                           <Button type="link" size="small" icon={<GlobalOutlined />} style={{ padding: 0, height: 'auto' }}>
                             翻译
@@ -214,6 +215,7 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                     <Popover
                       content={<div style={{ maxWidth: 300, whiteSpace: 'pre-wrap' }}>{msg.contentZh}</div>}
                       title="中文翻译"
+                      trigger="click"
                     >
                       <Button type="link" size="small" icon={<GlobalOutlined />} style={{ padding: 0, height: 'auto' }}>
                         翻译
@@ -249,6 +251,7 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                     <Popover
                       content={<div style={{ maxWidth: 300, whiteSpace: 'pre-wrap' }}>{msg.contentZh}</div>}
                       title="中文翻译"
+                      trigger="click"
                     >
                       <Button type="link" size="small" icon={<GlobalOutlined />} style={{ padding: 0, height: 'auto' }}>
                         翻译
