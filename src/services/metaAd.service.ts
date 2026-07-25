@@ -70,9 +70,8 @@ export class MetaAdService {
   }
 
   private toDateOnly(input: string | Date): Date {
-    const d = typeof input === 'string' ? new Date(input) : new Date(input.getTime());
-    d.setHours(0, 0, 0, 0);
-    return d;
+    const str = typeof input === 'string' ? input : input.toISOString().split('T')[0];
+    return new Date(`${str}T00:00:00.000Z`);
   }
 
   async syncAccount(id: string): Promise<SyncResult> {
@@ -189,8 +188,8 @@ export class MetaAdService {
     token: string,
     syncedDates: Set<string>
   ): Promise<void> {
-    // Daily slices for the last 2 days (today + yesterday) to handle attribution delay
-    const { since, until } = this.getLastNDaysRange(2);
+    // Daily slices for the last 3 days (today + 2 prior days) to handle attribution delay and retroactive updates
+    const { since, until } = this.getLastNDaysRange(3);
     const insightsData = await this.apiGet(`/${campaign.externalId}/insights`, token, {
       fields: 'spend,impressions,clicks,actions,action_values,date_start,date_stop',
       time_range: JSON.stringify({ since, until }),
@@ -282,7 +281,7 @@ export class MetaAdService {
 
     for (const adset of adsets) {
       try {
-        const { since, until } = this.getLastNDaysRange(2);
+        const { since, until } = this.getLastNDaysRange(3);
         const insights = await this.apiGet(`/${adset.id}/insights`, token, {
           fields: 'spend,impressions,clicks,actions,action_values,date_start,date_stop',
           time_range: JSON.stringify({ since, until }),
@@ -364,7 +363,7 @@ export class MetaAdService {
 
   async aggregateDailyReport(accountId: string, date?: Date): Promise<void> {
     const targetDate = date ? new Date(date) : new Date();
-    targetDate.setHours(0, 0, 0, 0);
+    targetDate.setUTCHours(0, 0, 0, 0);
 
     const insights = await prisma.metaAdCampaignInsight.findMany({
       where: { accountId, date: targetDate, hour: null },
@@ -419,9 +418,9 @@ export class MetaAdService {
 
   async getInsights(accountIds?: string[], startDate?: Date, endDate?: Date, groupBy: 'day' | 'hour' = 'day') {
     const start = startDate || new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-    start.setHours(0, 0, 0, 0);
+    start.setUTCHours(0, 0, 0, 0);
     const end = endDate || new Date();
-    end.setHours(23, 59, 59, 999);
+    end.setUTCHours(23, 59, 59, 999);
 
     const where: any = {
       date: { gte: start, lte: end },
@@ -618,8 +617,16 @@ export class MetaAdService {
   }
 
   async getDailyReport(accountId?: string, date?: Date) {
-    const targetDate = date ? new Date(date) : new Date();
-    targetDate.setHours(0, 0, 0, 0);
+    let targetDate = date ? new Date(date) : undefined;
+    if (!targetDate) {
+      const latest = await prisma.metaAdReport.findFirst({
+        where: accountId ? { accountId } : undefined,
+        orderBy: { reportDate: 'desc' },
+        select: { reportDate: true },
+      });
+      targetDate = latest?.reportDate ? new Date(latest.reportDate) : new Date();
+    }
+    targetDate.setUTCHours(0, 0, 0, 0);
 
     const where: any = { reportDate: targetDate };
     if (accountId) where.accountId = accountId;

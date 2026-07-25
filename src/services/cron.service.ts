@@ -70,9 +70,11 @@ export class CronService {
       case 'meta-report':
         return schedule(cron, async () => {
           try {
+            // Sync last 3 days first so retroactive updates are reflected in the report
+            await this.metaAdService.syncAllAccounts();
             const yesterday = new Date();
             yesterday.setDate(yesterday.getDate() - 1);
-            await this.reportService.generateDailyMetaReport(yesterday, adminEmail());
+            await this.reportService.generateDailyMetaReport(yesterday, adminEmail(), 3);
             logger.info('Scheduled Meta daily report generated and emailed');
           } catch (error: any) {
             logger.error('Scheduled Meta daily report failed', { error: error.message });
@@ -135,8 +137,8 @@ export class CronService {
     return this.exportService.exportLeads(range, email || adminEmail());
   }
 
-  async runMetaReport(date?: Date, email?: string) {
-    return this.reportService.generateDailyMetaReport(date, email || adminEmail());
+  async runMetaReport(date?: Date, email?: string, rangeDays = 3) {
+    return this.reportService.generateDailyMetaReport(date, email || adminEmail(), rangeDays);
   }
 
   async runBackup() {

@@ -234,10 +234,10 @@ export const getComparison = async (
       end = new Date(req.query.endDate as string);
     } else {
       end = new Date();
-      end.setHours(23, 59, 59, 999);
+      end.setUTCHours(23, 59, 59, 999);
       start = new Date();
-      start.setDate(start.getDate() - 7);
-      start.setHours(0, 0, 0, 0);
+      start.setUTCDate(start.getUTCDate() - 7);
+      start.setUTCHours(0, 0, 0, 0);
     }
 
     const where = { reportDate: { gte: start, lte: end } };

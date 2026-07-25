@@ -116,8 +116,8 @@ router.get('/export-leads/:id/download', async (req, res, next) => {
 // Meta report
 router.post('/meta-report', async (req, res, next) => {
   try {
-    const { date, email } = req.body;
-    const result = await cronService.runMetaReport(date ? new Date(date) : undefined, email);
+    const { date, email, rangeDays } = req.body;
+    const result = await cronService.runMetaReport(date ? new Date(date) : undefined, email, rangeDays ? parseInt(rangeDays, 10) : undefined);
     res.json({ status: 'success', data: result });
   } catch (error) {
     return next(error);

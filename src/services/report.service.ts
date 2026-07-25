@@ -17,14 +17,16 @@ function rowsToCsv(header: string[], rows: Record<string, any>[]): string {
 export class ReportService {
   private emailService = new EmailService();
 
-  async generateDailyMetaReport(date?: Date, adminEmail?: string): Promise<{ filePath: string; recordCount: number; emailed: boolean }> {
-    const targetDate = date ? new Date(date) : new Date();
-    targetDate.setHours(0, 0, 0, 0);
+  async generateDailyMetaReport(date?: Date, adminEmail?: string, rangeDays = 3): Promise<{ filePath: string; recordCount: number; emailed: boolean }> {
+    const endDate = date ? new Date(date) : new Date();
+    endDate.setUTCHours(0, 0, 0, 0);
+    const startDate = new Date(endDate);
+    startDate.setUTCDate(endDate.getUTCDate() - rangeDays + 1);
 
     const reports = await prisma.metaAdReport.findMany({
-      where: { reportDate: targetDate },
+      where: { reportDate: { gte: startDate, lte: endDate } },
       include: { account: { select: { name: true, accountId: true } } },
-      orderBy: { accountId: 'asc' },
+      orderBy: [{ reportDate: 'asc' }, { accountId: 'asc' }],
     });
 
     const header = [
@@ -61,7 +63,7 @@ export class ReportService {
 
     const dir = join(process.cwd(), 'exports');
     await mkdir(dir, { recursive: true });
-    const fileDate = targetDate.toISOString().split('T')[0];
+    const fileDate = endDate.toISOString().split('T')[0];
     const fileName = `meta-daily-${fileDate}.csv`;
     const filePath = join(dir, fileName);
 
@@ -77,16 +79,17 @@ export class ReportService {
 
     let emailed = false;
     if (adminEmail && rows.length > 0) {
+      const startStr = startDate.toISOString().split('T')[0];
       const result = await this.emailService.sendMail(
         adminEmail,
-        `Meta 广告日报 ${fileDate}`,
-        `附件为 ${fileDate} 的 Meta 广告日报，共 ${rows.length} 个账户。`,
+        `Meta 广告日报 ${startStr} ~ ${fileDate}`,
+        `附件为 ${startStr} 至 ${fileDate} 的 Meta 广告日报，共 ${rows.length} 条记录（含可能更新的历史数据）。`,
         [{ filename: fileName, path: filePath }]
       );
       emailed = result.sent;
     }
 
-    logger.info('Meta daily report generated', { filePath, recordCount: rows.length, emailed });
+    logger.info('Meta daily report generated', { filePath, recordCount: rows.length, emailed, rangeDays });
     return { filePath, recordCount: rows.length, emailed };
   }
 }
