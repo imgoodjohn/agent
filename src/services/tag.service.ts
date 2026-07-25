@@ -11,6 +11,9 @@ const DEFAULT_TAGS: Record<string, { name: string; color?: string }> = {
 
 const INTENT_NAME_MAP: Record<string, string> = {
   purchase_request: '购买意向',
+  product_purchase: '购买意向',
+  purchase_intent: '购买意向',
+  create_order: '创建订单',
   product_inquiry: '产品咨询',
   price_inquiry: '价格咨询',
   stock_inquiry: '库存咨询',
