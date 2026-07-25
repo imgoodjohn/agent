@@ -210,6 +210,16 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                       )}
                     </div>
                   ))}
+                  {msg.from === 'customer' && msg.contentZh && msg.contentZh !== msg.content && (
+                    <Popover
+                      content={<div style={{ maxWidth: 300, whiteSpace: 'pre-wrap' }}>{msg.contentZh}</div>}
+                      title="中文翻译"
+                    >
+                      <Button type="link" size="small" icon={<GlobalOutlined />} style={{ padding: 0, height: 'auto' }}>
+                        翻译
+                      </Button>
+                    </Popover>
+                  )}
                 </div>
               ) : (
                 <div>

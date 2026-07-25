@@ -14,7 +14,6 @@ export interface MediaPart {
 export interface MediaTranslation {
   type: MediaPart['type'];
   originalText: string;
-  originalTextZh: string;
   confidence?: number;
   audioUrl?: string;
   imageUrl?: string;
@@ -31,26 +30,23 @@ interface RecognitionResult {
 
 /**
  * 独立的媒体识别 Agent：只负责把语音/图片/文档/文本转成原文。
- * 中文翻译统一交给业务回复 Agent（chat purpose）批量完成，实现识别/翻译/回复解耦。
+ * 中文翻译统一交给业务回复 Agent 在生成回复时一并完成，不需要单独的翻译模型。
  * 它不处理客服逻辑，也不带工具调用。
  */
 export class MediaTranslationAgent {
   private voiceService: AIService;
   private imageService: AIService;
-  private chatService: AIService;
 
   constructor(
     voiceService: AIService = new AIService('voice'),
-    imageService: AIService = new AIService('image'),
-    chatService: AIService = new AIService('chat')
+    imageService: AIService = new AIService('image')
   ) {
     this.voiceService = voiceService;
     this.imageService = imageService;
-    this.chatService = chatService;
   }
 
   async translateParts(parts: MediaPart[], contextMessages: string[] = []): Promise<MediaTranslation[]> {
-    // 1. 先批量识别（保留顺序），语音/图片/文档并行处理
+    // 1. 批量识别（保留顺序），语音/图片/文档并行处理
     const recognitionPromises = parts.map((part, index) =>
       this.recognizePart(part, index, contextMessages).catch((error: any) => {
         logger.error('Media recognition failed', { type: part.type, index, error: error.message });
@@ -59,36 +55,9 @@ export class MediaTranslationAgent {
     );
     const recognized = await Promise.all(recognitionPromises);
 
-    // 2. 批量翻译非中文原文：收集后一次性调用业务翻译模型，保证顺序
-    const toTranslate: { index: number; text: string }[] = [];
-    for (let i = 0; i < recognized.length; i++) {
-      const r = recognized[i];
-      if (r.originalText && !this.isChineseText(r.originalText, r.language)) {
-        toTranslate.push({ index: i, text: r.originalText });
-      }
-    }
-
-    let translations: Array<{ translatedText: string; confidence: number }> = [];
-    if (toTranslate.length > 0) {
-      try {
-        translations = await this.chatService.translateBatch(
-          toTranslate.map((t) => t.text),
-          'zh'
-        );
-      } catch (error: any) {
-        logger.error('Batch translation failed', { error: error.message });
-      }
-    }
-
-    const translationMap = new Map<number, string>();
-    for (let i = 0; i < toTranslate.length; i++) {
-      translationMap.set(toTranslate[i].index, translations[i]?.translatedText || toTranslate[i].text);
-    }
-
-    // 3. 组装结果，顺序与输入一致
-    return recognized.map((r, i) => ({
+    // 2. 保持原顺序返回；中文翻译由业务回复 Agent 统一输出
+    return recognized.map((r) => ({
       ...r,
-      originalTextZh: translationMap.get(i) || r.originalText,
     }));
   }
 
@@ -176,11 +145,5 @@ ${contextBlock}`;
       audioUrl: part.audioUrl,
       imageUrl: part.imageUrl,
     };
-  }
-
-  private isChineseText(text: string, language?: string): boolean {
-    if (language === 'zh') return true;
-    if (!text) return false;
-    return /^[\u4e00-\u9fa5]/.test(text.trim());
   }
 }

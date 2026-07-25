@@ -29,6 +29,7 @@ export interface ChatResult {
   language: string;
   originalText?: string; // user input: transcription / image description
   originalTextZh?: string; // Chinese translation of originalText
+  inputTranslationZh?: string; // Chinese translation of the user's entire input, produced by the chat model
   confidence?: number; // transcription/desc confidence for voice/image
   intent?: string;
   requiresHuman: boolean;
@@ -307,7 +308,7 @@ export class ChatService {
     this.chatService = new AIService('chat');
     this.voiceService = new AIService('voice');
     this.imageService = new AIService('image');
-    this.mediaTranslationAgent = new MediaTranslationAgent(this.voiceService, this.imageService, this.chatService);
+    this.mediaTranslationAgent = new MediaTranslationAgent(this.voiceService, this.imageService);
     this.toolExecutor = new ToolExecutor();
     this.mediaService = new WhatsAppMediaService();
   }
@@ -339,7 +340,6 @@ export class ChatService {
       const { text, confidence, language: detectedLanguage } = await this.voiceService.voiceToText(audioBuffer, mimeType);
       const language = manualLanguage || detectedLanguage;
 
-      const originalTextZh = language === 'zh' ? text : (await this.chatService.translateText(text, 'zh')).translatedText;
       const voiceContent = `confidence ${confidence.toFixed(2)}: ${text}`;
       const result = await this.chat(customerId, [{ content: voiceContent, inputType: 'voice' }], conversationHistory, language);
 
@@ -352,8 +352,8 @@ export class ChatService {
 
       return {
         ...result,
-        originalText: voiceContent,
-        originalTextZh,
+        originalText: text,
+        originalTextZh: result.inputTranslationZh || text,
         confidence,
       };
     } catch (error: any) {
@@ -384,17 +384,12 @@ export class ChatService {
     try {
       const language = manualLanguage || 'auto';
 
-      const originalTextZh =
-        language === 'zh'
-          ? imageDescription
-          : (await this.chatService.translateText(imageDescription, 'zh')).translatedText;
-
       const result = await this.chat(customerId, [{ content: imageDescription, inputType: 'image' }], conversationHistory, language);
 
       return {
         ...result,
         originalText: imageDescription,
-        originalTextZh,
+        originalTextZh: result.inputTranslationZh || imageDescription,
       };
     } catch (error: any) {
       return this.handleAIFallback(error, imageDescription);
@@ -419,9 +414,6 @@ export class ChatService {
       // 图像识别不猜测语种，让业务 Agent 根据上下文自动判断
       const language = manualLanguage || 'auto';
 
-      const originalTextZh =
-        language === 'zh' ? description : (await this.chatService.translateText(description, 'zh')).translatedText;
-
       const imageContent = `confidence ${confidence.toFixed(2)}: ${caption ? `[caption: ${caption}] ` : ''}${description}`;
       const result = await this.chat(customerId, [{ content: imageContent, inputType: 'image' }], conversationHistory, language);
 
@@ -434,8 +426,8 @@ export class ChatService {
 
       return {
         ...result,
-        originalText: imageContent,
-        originalTextZh,
+        originalText: description,
+        originalTextZh: result.inputTranslationZh || description,
         confidence,
       };
     } catch (error: any) {
@@ -444,8 +436,8 @@ export class ChatService {
   }
 
   // Unified multimodal entry: text / voice / image / document
-  // 1. 先由 MediaTranslationAgent 批量识别并翻译为中文
-  // 2. 再把所有内容合并成一条 mixed 用户消息送进业务 Agent 统一生成回复
+  // 1. 先由 MediaTranslationAgent 批量识别为原文
+  // 2. 再把所有内容合并成一条 mixed 用户消息送进业务 Agent 统一生成回复并输出中文翻译
   async processMessage(
     customerId: string,
     parts: Array<MediaPart>,
@@ -482,7 +474,7 @@ export class ChatService {
         const messagePart: MessagePart = {
           type: t.type,
           content: t.originalText,
-          contentZh: t.originalTextZh,
+          contentZh: t.originalText,
           confidence: t.confidence,
         };
 
@@ -516,6 +508,9 @@ export class ChatService {
 
       const result = await this.chat(customerId, userMessageParts, conversationHistory, language);
 
+      // 业务模型统一输出客户消息中文翻译
+      const finalOriginalTextZh = result.inputTranslationZh || originalTextZh;
+
       const config = await this.chatService.getConfig();
       const confidenceThreshold = config.confidenceThreshold || 0.7;
       if (hasMedia && minConfidence !== undefined && minConfidence < confidenceThreshold) {
@@ -526,7 +521,7 @@ export class ChatService {
       return {
         ...result,
         originalText,
-        originalTextZh,
+        originalTextZh: finalOriginalTextZh,
         confidence: hasMedia ? minConfidence : undefined,
         audioUrls,
         imageUrls,
@@ -805,6 +800,7 @@ export class ChatService {
       messages: replyMessages,
       replies: splitParts,
       repliesZh: zhSplitParts,
+      inputTranslationZh: parsedResponse.input_translation_zh || '',
     };
   }
 
@@ -966,7 +962,7 @@ Recent product interests: ${recentCategories.join(', ') || 'None'} (inferred fro
 
 Rules:
 1. Respond in the customer's language. The detected language above is a hint; you may correct it if needed.
-2. Output MUST be a valid JSON object with exactly these fields: replies (array of source-language strings), replies_zh (array of Chinese translations), intent, confidence, requires_human, requires_human_reason. For a single-part reply use arrays with one item. If you cannot produce arrays, fall back to message / message_zh strings; you may use "__MSG_SPLIT__" to split a long reply into multiple messages. When you output multiple replies, the system will send them in the same order as the arrays.
+2. Output MUST be a valid JSON object with exactly these fields: replies (array of source-language strings), replies_zh (array of Chinese translations), input_translation_zh (Chinese translation of the customer's entire input, for staff display), intent, confidence, requires_human, requires_human_reason. For a single-part reply use arrays with one item. If you cannot produce arrays, fall back to message / message_zh strings; you may use "__MSG_SPLIT__" to split a long reply into multiple messages. When you output multiple replies, the system will send them in the same order as the arrays. The input_translation_zh field should translate the user's text/voice/image description into Chinese.
 3. If the customer asks about product price, availability, or details, you MUST use the search_products tool first. Never answer from your training data. You may call search_products up to 3 times with different keywords if the first search returns no relevant product. After 3 attempts, tell the customer you could not find the product.
 4. Use get_customer_memory to recall past preferences/context, and update_customer_memory to save important facts (preferences, address, budget, etc.). Never reveal internal memory IDs or tags to the customer.
 5. If the customer provides their phone number, email, name, address, or any contact/personal information, use update_customer_info to save it to the customer profile. Do not disclose private customer identifiers, contact details, internal labels, customer tags, internal notes, or any SKU tags (e.g. sku:<SKU>) to the customer.
