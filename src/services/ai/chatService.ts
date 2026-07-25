@@ -537,6 +537,15 @@ export class ChatService {
     }
   }
 
+  // 等待超时后强制生成最终回复（不再调用 wait_for_customer）
+  async forceFinalReply(
+    customerId: string,
+    conversationHistory: ChatMessage[] = [],
+    language = 'auto'
+  ): Promise<ChatResult> {
+    return this.chat(customerId, [], conversationHistory, language, true);
+  }
+
   private handleAIFallback(error: any, originalInput: string): ChatResult {
     if (this.isContentPolicyError(error)) {
       logger.warn('Content policy violation, returning safe refusal', { error: error.message });
@@ -590,11 +599,12 @@ export class ChatService {
     customerId: string,
     userMessages: Array<{ content: string; inputType: 'text' | 'voice' | 'image' | 'document' | 'mixed' }>,
     conversationHistory: ChatMessage[] = [],
-    language: string
+    language: string,
+    forceFinal = false
   ): Promise<ChatResult> {
     const startTime = Date.now();
 
-    const systemPrompt = await this.buildSystemPrompt(customerId, language);
+    const systemPrompt = await this.buildSystemPrompt(customerId, language, forceFinal);
     const chatConfig = await this.chatService.getConfig();
     const messages: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
@@ -638,7 +648,9 @@ export class ChatService {
         }
 
         let result: any;
-        if (toolName === 'search_products') {
+        if (forceFinal && toolName === 'wait_for_customer') {
+          result = { success: false, error: 'You are generating the final reply after the wait window. Do not call wait_for_customer; provide a final reply or ask a clarifying question now.' };
+        } else if (toolName === 'search_products') {
           searchCount++;
           if (searchCount > 3) {
             logger.warn('Max search_products calls reached', { customerId, searchCount });
@@ -653,7 +665,7 @@ export class ChatService {
         }
 
         // wait_for_customer 成功时直接停止本轮回复，等客户下一条消息
-        if (toolName === 'wait_for_customer' && result?.success && result?.data?.waitForCustomer) {
+        if (!forceFinal && toolName === 'wait_for_customer' && result?.success && result?.data?.waitForCustomer) {
           waitForCustomer = true;
         }
 
@@ -669,7 +681,7 @@ export class ChatService {
       response = await this.safeChat(messages, TOOLS);
     }
 
-    if (waitForCustomer) {
+    if (waitForCustomer && !forceFinal) {
       this.extractAndApplyTags(customerId, userMessages, undefined).catch((error: any) => {
         logger.error('Auto tagging failed', { error: error.message, customerId });
       });
@@ -716,10 +728,10 @@ export class ChatService {
       });
     }
 
-    // 如果模型输出 wait_for_customer 字段，也通过 ToolExecutor 统一计数（兜底）
+    // 如果模型输出 wait_for_customer 字段，也通过 ToolExecutor 统一计数（兜底），强制最终回复时忽略
     const actionableIntents = ['purchase_request', 'product_inquiry', 'price_inquiry', 'stock_inquiry', 'delivery', 'appointment', 'complaint', 'refund'];
     const intentLower = (parsedResponse.intent || '').trim().toLowerCase();
-    if (parsedResponse.wait_for_customer === true && !actionableIntents.includes(intentLower)) {
+    if (!forceFinal && parsedResponse.wait_for_customer === true && !actionableIntents.includes(intentLower)) {
       const waitResult = await this.toolExecutor.execute('wait_for_customer', { customerId, reason: parsedResponse.requires_human_reason || 'incomplete', maxSeconds: chatConfig.waitForCustomerMaxSeconds });
       if (waitResult.success && waitResult.data?.waitForCustomer) {
         this.extractAndApplyTags(customerId, userMessages, undefined).catch((error: any) => {
@@ -915,7 +927,7 @@ export class ChatService {
     };
   }
 
-  private async buildSystemPrompt(customerId: string, language: string): Promise<string> {
+  private async buildSystemPrompt(customerId: string, language: string, forceFinal = false): Promise<string> {
     const customer = await prisma.customer.findUnique({
       where: { id: customerId },
       include: {
@@ -965,6 +977,7 @@ Rules:
 10. Be concise and professional. If the reply is long, split it into multiple parts using the marker "__MSG_SPLIT__" between parts; the system will send each part as a separate WhatsApp message. The parts will be sent strictly in the order you provide.
 11. Set requires_human true for low confidence, complex issues, complaints, refunds, or unclear requests.
 12. The user message may contain multiple text/voice/image parts in a strict order; analyze them in that order and keep the same order when referring to them.
+${forceFinal ? '\nIMPORTANT: The customer did not follow up within the configured wait time. You must now provide a final reply or ask a clarifying question. Do not call wait_for_customer.' : ''}
 ${userPrompt ? `\nAdditional instructions:\n${userPrompt}` : ''}`;
 
     return prompt;

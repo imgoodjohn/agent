@@ -43,6 +43,7 @@ class WhatsAppQueue {
   private chat = new ChatService();
   private media = new WhatsAppMediaService();
   private workflow = new WorkflowService();
+  private pendingWaits = new Map<string, NodeJS.Timeout>();
 
   private stats = {
     processed: 0,
@@ -222,6 +223,13 @@ class WhatsAppQueue {
     let requiresHuman = false;
     let lastCustomerMessageAt = new Date();
 
+    // 清除该客户之前挂起的等待超时定时器
+    const existingWait = this.pendingWaits.get(customer.id);
+    if (existingWait) {
+      clearTimeout(existingWait);
+      this.pendingWaits.delete(customer.id);
+    }
+
     // 3. 合并窗口内所有消息，转译后作为多个 role=user 消息一次性进入主 Chat Agent
     const parts: any[] = [];
     for (const job of batch) {
@@ -238,10 +246,11 @@ class WhatsAppQueue {
     const messageType = (firstMessage?.type || 'text') as string;
     const customerMessage = this.buildCustomerMessage(firstMessage?.id, messageType, result, batchSize);
 
-    // 如果 AI 判断客户还没说完，只保存客户消息，不回复，等下一条消息
+    // 如果 AI 判断客户还没说完，只保存客户消息，不回复，等超时后自动生成最终回复
     if (result.waitForCustomer) {
       logger.info('AI waiting for more customer input', { customerId: customer.id, phone });
       messages = [...messages, customerMessage];
+      this.scheduleWaitTimeout(phone, customer.id, conversation.id);
     } else {
       const aiMessage = this.buildAiMessage(result);
       messages = [...messages, customerMessage, aiMessage];
@@ -265,6 +274,7 @@ class WhatsAppQueue {
           status: requiresHuman ? 'processing' : 'unread',
           lastMessageAt: new Date(),
           lastCustomerMessageAt,
+          context: result.waitForCustomer ? undefined : { set: {} },
         },
       });
     } else {
@@ -284,6 +294,66 @@ class WhatsAppQueue {
       customerId: customer.id,
       conversationId: updatedConversationId,
     }).catch((error: any) => logger.error('Workflow trigger failed', { error: error.message }));
+  }
+
+  private async scheduleWaitTimeout(phone: string, customerId: string, conversationId: string): Promise<void> {
+    const cfg = await prisma.aiConfig.findFirst({
+      where: { purpose: 'chat', isActive: true },
+      select: { waitForCustomerMaxSeconds: true },
+    });
+    const waitSeconds = cfg?.waitForCustomerMaxSeconds ?? 10;
+
+    const timeout = setTimeout(() => {
+      this.pendingWaits.delete(customerId);
+      this.sendWaitFinalReply(phone, customerId, conversationId).catch((error: any) => {
+        logger.error('Send wait final reply failed', { error: error.message, customerId, phone });
+      });
+    }, waitSeconds * 1000);
+
+    this.pendingWaits.set(customerId, timeout);
+  }
+
+  private async sendWaitFinalReply(phone: string, customerId: string, conversationId: string): Promise<void> {
+    const conversation = await prisma.conversation.findUnique({ where: { id: conversationId } });
+    if (!conversation) return;
+
+    // 如果这段时间里客户已经发了新消息，就不再发兜底回复
+    const context = (conversation.context as any) || {};
+    if (context.waitForCustomerUntil && Date.now() < context.waitForCustomerUntil) {
+      logger.info('Customer followed up before wait timeout, skipping final reply', { customerId, phone });
+      return;
+    }
+
+    const messages = (conversation.messages as any[]) || [];
+    const history = this.buildHistory(messages);
+
+    logger.info('Generating final reply after wait timeout', { customerId, phone });
+    const result = await this.chat.forceFinalReply(customerId, history, 'auto');
+
+    if (result.waitForCustomer) {
+      logger.warn('forceFinalReply still returned waitForCustomer, ignoring', { customerId, phone });
+      return;
+    }
+
+    const aiMessage = this.buildAiMessage(result);
+    const updatedMessages = [...messages, aiMessage];
+
+    await prisma.conversation.update({
+      where: { id: conversationId },
+      data: {
+        messages: { set: updatedMessages },
+        lastMessageAt: new Date(),
+        context: { set: {} },
+      },
+    });
+
+    if (result.messages && result.messages.length > 0) {
+      for (const part of result.messages) {
+        await this.sender.sendText(phone, part.content);
+      }
+    } else if (result.content) {
+      await this.sender.sendText(phone, result.content);
+    }
   }
 
   private async buildMessagePart(
