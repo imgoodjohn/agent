@@ -484,12 +484,14 @@ export class ToolExecutor {
   async addCustomerTag(params: {
     customerId: string;
     tag: string;
+    allowInternal?: boolean;
   }): Promise<ToolResult> {
     try {
-      const { customerId, tag } = params;
+      const { customerId, tag, allowInternal } = params;
 
-      if (/^intent[:：]/i.test(tag)) {
-        return { success: false, error: 'Intent tags are extracted automatically. Use add_customer_tag for SKU or custom tags only.' };
+      const internalPrefixes = ['intent:', '意向：', 'sku:', 'sku：', 'phone:', '电话：', 'time:', '时间：'];
+      if (!allowInternal && internalPrefixes.some((p) => tag.toLowerCase().startsWith(p.toLowerCase()))) {
+        return { success: false, error: `Tags like ${internalPrefixes.join('/')} are extracted automatically. Use add_customer_tag for custom tags only.` };
       }
 
       logger.debug('Adding customer tag', { customerId, tag });

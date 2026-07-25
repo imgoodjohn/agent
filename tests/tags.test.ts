@@ -86,9 +86,13 @@ describe('Tagging System', () => {
     const updated = await prisma.customer.findUnique({ where: { id: customer.id } });
     expect(updated?.tags).not.toContain(`sku:${product.sku}`);
 
-    // The agent can still call add_customer_tag explicitly
-    const add = await executor.addCustomerTag({ customerId: customer.id, tag: `sku:${product.sku}` });
+    // The agent can still call add_customer_tag for custom business tags
+    const add = await executor.addCustomerTag({ customerId: customer.id, tag: 'interested' });
     expect(add.success).toBe(true);
+
+    // Internal tags like sku: are extracted automatically; manual add is rejected
+    const skuAdd = await executor.addCustomerTag({ customerId: customer.id, tag: `sku:${product.sku}` });
+    expect(skuAdd.success).toBe(false);
 
     await prisma.product.delete({ where: { id: product.id } });
     await prisma.customer.delete({ where: { id: customer.id } });
