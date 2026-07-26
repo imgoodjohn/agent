@@ -700,3 +700,13 @@
 
 - 2026-07-26（继续）: 修复工作流触发上下文缺失 `orderId`/`status` 后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
 
+### 104. `/api/whatsapp/simulate` 历史记录未优先使用 `customerContent`
+- **位置**: `src/routes/whatsapp.routes.ts` `buildHistory`
+- **现象**: WhatsApp 模拟入口构建对话历史时，直接取 `m.content || m.contentZh`，没有优先使用 `m.customerContent`。如果历史中有客服回复（`from === 'agent'`），`content` 是客服源语言，`customerContent` 才是翻译后的客户语言版本；模拟时把客服原文喂给 AI，会导致多语言上下文混乱。
+- **修复**: 过滤条件增加 `m.customerContent`，内容选取顺序改为 `m.customerContent || m.content || m.contentZh`，与 `messageQueue.buildHistory` / `ai.controller.buildChatHistory` 保持一致。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复 WhatsApp 模拟入口历史记录语言版本后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
