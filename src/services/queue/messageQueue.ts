@@ -653,7 +653,7 @@ class WhatsAppQueue {
   private buildHistory(messages: any[]): any[] {
     if (!Array.isArray(messages)) return [];
     return messages
-      .filter((m) => (m.from === 'customer' || m.from === 'ai') && (m.content || m.contentZh || m.parts?.length))
+      .filter((m) => (m.from === 'customer' || m.from === 'ai' || m.from === 'agent') && (m.content || m.contentZh || m.parts?.length))
       .map((m) => {
         let content = m.content || m.contentZh || '';
         if (m.parts && m.parts.length > 0) {

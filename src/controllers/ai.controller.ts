@@ -30,6 +30,34 @@ function extractOrderContext(toolCalls: any[] = []): { orderId?: string; orderSt
   return orderContext;
 }
 
+function buildChatHistory(messages: any[]): any[] {
+  if (!Array.isArray(messages)) return [];
+  return messages
+    .filter((m) => (m.from === 'customer' || m.from === 'ai' || m.from === 'agent') && (m.content || m.contentZh || m.parts?.length))
+    .slice(-10)
+    .map((m) => {
+      let content = m.content || m.contentZh || '';
+      if (m.parts && m.parts.length > 0) {
+        content = m.parts
+          .map((p: any) => {
+            if (p.type === 'text') return p.content;
+            if (p.type === 'voice') return `[voice] ${p.content || ''}`;
+            if (p.type === 'image') {
+              const caption = p.caption ? `[caption: ${p.caption}] ` : '';
+              return `[image] ${caption}${p.content || ''}`;
+            }
+            if (p.type === 'document') return `[document] ${p.content || ''}`;
+            return p.content || '';
+          })
+          .join('\n');
+      }
+      return {
+        role: m.from === 'customer' ? 'user' : 'assistant',
+        content,
+      };
+    });
+}
+
 const chatSchema = z.object({
   customerId: z.string(),
   message: z.string().min(1),
@@ -78,7 +106,7 @@ class AIController {
             orderBy: { lastMessageAt: 'desc' },
           });
 
-      const conversationHistory: any[] = (conversation?.messages as any[] || []).slice(-10);
+      const conversationHistory: any[] = buildChatHistory(conversation?.messages as any[] || []);
 
       // 处理消息（支持手动指定语言）
       const result = await this.chatService.processText(customerId, message, conversationHistory, language);
@@ -263,7 +291,7 @@ class AIController {
             where: { customerId },
             orderBy: { lastMessageAt: 'desc' },
           });
-      const conversationHistory: any[] = (conversation?.messages as any[] || []).slice(-10);
+      const conversationHistory: any[] = buildChatHistory(conversation?.messages as any[] || []);
 
       // 处理语音消息
       const result = await this.chatService.handleVoiceMessage(
@@ -410,7 +438,7 @@ class AIController {
             where: { customerId },
             orderBy: { lastMessageAt: 'desc' },
           });
-      const conversationHistory: any[] = (conversation?.messages as any[] || []).slice(-10);
+      const conversationHistory: any[] = buildChatHistory(conversation?.messages as any[] || []);
 
       // 处理 WhatsApp 语音消息
       const result = await this.chatService.handleVoiceMessageFromWebhook(
