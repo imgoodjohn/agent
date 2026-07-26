@@ -469,7 +469,20 @@
 - **修复**: 增加 `authorize('admin')`。
 - **状态**: 已修复
 
+### 77. WhatsApp 媒体保存接口存在路径遍历风险
+- **位置**: `src/services/whatsapp/mediaService.ts` `saveAudioFile` / `saveImageFile`
+- **现象**: 文件名直接来自用户上传的 `originalname` / 模拟接口构造值，未做归一化；若文件名包含 `../` 可写出到 `uploads/audio` 或 `uploads/images` 目录之外。
+- **修复**: 使用 `path.basename` 并过滤掉路径分隔符/特殊字符，再拼接到目标目录；返回的 URL 也使用安全文件名。
+- **状态**: 已修复
+
+### 78. WhatsApp 队列与模拟入口传入模型的对话历史未做长度限制
+- **位置**: `src/services/queue/messageQueue.ts` `buildHistory`、`src/routes/whatsapp.routes.ts` `buildHistory`
+- **现象**: 两个 `buildHistory` 把客户/AI/客服的全部历史消息无截断地传进 `chatService`，消息多时会超出模型上下文窗口、降低命中率并可能把较早的内部上下文/客户信息挤进长对话。
+- **修复**: 两个 `buildHistory` 在过滤后只取最近 20 条消息传给模型，与 `ai.controller` 的 10 条策略保持一致方向。
+- **状态**: 已修复
+
 ## 验证记录
 
 - 2026-07-26: `npx tsc --noEmit` 通过；`npm test` 89/89 通过；`frontend npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+- 2026-07-26（新一轮）: 修复 WhatsApp 媒体路径遍历与消息历史无截断问题后，`npx tsc --noEmit`、`npm test` 89/89、`frontend npm run build`、后端 `npm run build` + 重启 + `/health`、`api-crud-qa.js` 19/19、`ui-smoke/inbox/orders/settings` 9/9 全部通过。
 

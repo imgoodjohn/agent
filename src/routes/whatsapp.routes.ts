@@ -22,6 +22,7 @@ function buildHistory(messages: any[]): any[] {
   if (!Array.isArray(messages)) return [];
   return messages
     .filter((m) => m.content || m.contentZh)
+    .slice(-20)
     .map((m) => ({
       role: m.from === 'customer' ? 'user' : 'assistant',
       content: m.content || m.contentZh || '',
