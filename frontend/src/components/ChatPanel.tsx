@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { Card, Input, Button, Space, Tag, Avatar, message, Modal, Popover, Image } from 'antd'
+import { Card, Input, Button, Space, Tag, Avatar, message, Modal, Popover, Image, Slider } from 'antd'
 import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined, GlobalOutlined, SearchOutlined, PlayCircleOutlined, PauseCircleOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import dayjs from 'dayjs'
@@ -53,6 +53,8 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
   const [messageSearch, setMessageSearch] = useState('')
   const [expandedMessageIds, setExpandedMessageIds] = useState<Set<string>>(new Set())
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null)
+  const [audioCurrentTime, setAudioCurrentTime] = useState(0)
+  const [audioDuration, setAudioDuration] = useState(0)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
@@ -62,6 +64,8 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
       audioRef.current = null
     }
     setPlayingAudioId(null)
+    setAudioCurrentTime(0)
+    setAudioDuration(0)
   }
 
   const playAudio = (id: string, url: string) => {
@@ -69,6 +73,9 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
     const a = new Audio(url)
     a.onended = () => setPlayingAudioId(null)
     a.onerror = () => setPlayingAudioId(null)
+    a.ontimeupdate = () => setAudioCurrentTime(a.currentTime || 0)
+    a.onloadedmetadata = () => setAudioDuration(a.duration || 0)
+    a.onpause = () => setPlayingAudioId((prev) => (prev === id ? null : prev))
     a.play().catch(() => setPlayingAudioId(null))
     audioRef.current = a
     setPlayingAudioId(id)
@@ -237,7 +244,6 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
 
     return (
       <div
-        key={msg.id}
         style={{
           display: 'flex',
           justifyContent: isCustomer ? 'flex-start' : 'flex-end',
@@ -271,15 +277,37 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                 return (
                   <div key={idx} style={{ marginBottom: 8 }}>
                     {part.type === 'voice' && part.audioUrl && (
-                      <Button
-                        type="link"
-                        size="small"
-                        icon={isPlaying ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
-                        onClick={() => toggleAudio(audioId, part.audioUrl)}
-                        style={{ padding: 0, height: 'auto', marginBottom: 4 }}
-                      >
-                        {isPlaying ? '播放中...' : '播放语音'}
-                      </Button>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Button
+                          type="link"
+                          size="small"
+                          icon={isPlaying ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
+                          onClick={() => toggleAudio(audioId, part.audioUrl)}
+                          style={{ padding: 0, height: 'auto' }}
+                        />
+                        {isPlaying ? (
+                          <div style={{ width: 160 }}>
+                            <Slider
+                              min={0}
+                              max={audioDuration || 1}
+                              step={0.1}
+                              value={audioCurrentTime}
+                              onChange={(v) => {
+                                if (audioRef.current) {
+                                  audioRef.current.currentTime = v
+                                }
+                                setAudioCurrentTime(v)
+                              }}
+                              tooltip={{ formatter: (v) => `${(v || 0).toFixed(1)}s` }}
+                            />
+                            <div style={{ fontSize: 11, color: '#999', textAlign: 'right' }}>
+                              {audioCurrentTime.toFixed(1)}s / {audioDuration.toFixed(1)}s
+                            </div>
+                          </div>
+                        ) : (
+                          <span style={{ fontSize: 12, color: '#1890ff' }}>播放语音</span>
+                        )}
+                      </div>
                     )}
                     {part.type === 'image' && part.imageUrl && (
                       <Image
@@ -326,13 +354,18 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
             </div>
 
             <div style={{ fontSize: 12, color: '#999', marginTop: 4, textAlign: isCustomer ? 'left' : 'right' }}>
-              {dayjs(msg.timestamp).format('HH:mm:ss')}
+              {dayjs(msg.timestamp).format('MM-DD HH:mm:ss')}
               {isCustomer && (
-                <Tag color={msg.read !== false ? 'blue' : 'orange'} style={{ marginLeft: 8 }}>
+                <Tag color={msg.read !== false ? 'blue' : 'red'} style={{ marginLeft: 8 }}>
                   {msg.read !== false ? '已读' : '未读'}
                 </Tag>
               )}
-              {isAI && <Tag color="green" style={{ marginLeft: 8 }}>AI</Tag>}
+              {isAI && (
+                <>
+                  {' '}
+                  <Tag color="green" style={{ marginLeft: 4 }}>AI</Tag>
+                </>
+              )}
               {isAgent && <Tag color="orange" style={{ marginLeft: 8 }}>真人客服</Tag>}
               {msg.metadata?.confidence ? (
                 <Tag color={msg.metadata.confidence > 0.7 ? 'green' : 'orange'} style={{ marginLeft: 8 }}>
@@ -390,7 +423,20 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
           style={{ marginBottom: 12 }}
           allowClear
         />
-        {filteredMessages.map(renderMessage)}
+        {filteredMessages.map((msg, idx) => {
+          const date = dayjs(msg.timestamp).format('YYYY-MM-DD')
+          const prevDate = idx > 0 ? dayjs(filteredMessages[idx - 1].timestamp).format('YYYY-MM-DD') : null
+          return (
+            <div key={msg.id}>
+              {(!prevDate || prevDate !== date) && (
+                <div style={{ textAlign: 'center', margin: '12px 0' }}>
+                  <Tag color="default">{date}</Tag>
+                </div>
+              )}
+              {renderMessage(msg)}
+            </div>
+          )
+        })}
         <div ref={messagesEndRef} />
       </div>
 

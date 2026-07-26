@@ -204,7 +204,7 @@ export default function InboxPage() {
     if (conv.status === 'read') return '已读'
     if (conv.status === 'processing') return conv.assignedTo ? '人工中' : '待接手'
     if (conv.status === 'resolved') return null
-    if (conv.status === 'closed') return null
+    if (conv.status === 'closed') return '已超时'
     return conv.status
   }
 
@@ -217,7 +217,7 @@ export default function InboxPage() {
         : 'AI 处理中或需要真人客服接管'
     }
     if (conv.status === 'resolved') return '订单/需求已处理完成'
-    if (conv.status === 'closed') return '会话已手动关闭或结束'
+    if (conv.status === 'closed') return '会话已关闭或超过24小时未互动'
     return `会话状态：${conv.status}`
   }
 
