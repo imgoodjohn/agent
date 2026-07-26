@@ -33,6 +33,26 @@ interface Message {
   metadata?: any
 }
 
+const TOOL_NAME_MAP: Record<string, string> = {
+  search_products: '商品检索',
+  search_knowledge: '知识库检索',
+  send_product_image: '发送商品图片',
+  get_customer_info: '读取客户信息',
+  update_customer_info: '更新客户信息',
+  wait_for_customer: '等待客户继续',
+  check_order_status: '查询订单状态',
+  create_order: '创建订单',
+  add_customer_tag: '添加客户标签',
+  update_customer_tag: '修改客户标签',
+  delete_customer_tag: '删除客户标签',
+  list_customer_tags: '列出客户标签',
+  create_tag: '创建标签定义',
+  list_tags: '列出标签定义',
+  list_product_tags: '列出商品标签',
+  get_customer_memory: '读取客户记忆',
+  update_customer_memory: '更新客户记忆',
+}
+
 interface Conversation {
   id: string
   customer: {
@@ -398,7 +418,7 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                       key: String(i),
                       label: (
                         <span style={{ fontSize: 12, color: success ? '#52c41a' : '#ff4d4f' }}>
-                          <strong>{tc.name}</strong>
+                          <strong>{TOOL_NAME_MAP[tc.name] || tc.name}</strong>
                           {success ? '' : ' (失败)'}
                         </span>
                       ),
