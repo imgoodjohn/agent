@@ -350,9 +350,21 @@ export const assignConversation = async (
       }
     }
 
+    const existing = await prisma.conversation.findUnique({
+      where: { id },
+      select: { context: true },
+    });
+    const prevContext = (existing?.context as any) || {};
+
     const conversation = await prisma.conversation.update({
       where: { id },
-      data: { assignedTo },
+      data: {
+        assignedTo,
+        status: assignedTo ? 'unread' : prevContext.status || 'unread',
+        context: assignedTo
+          ? { ...prevContext, aiHandling: false, requiresHuman: false, assignedBy: 'manual' }
+          : prevContext,
+      },
       include: {
         customer: {
           select: {
@@ -379,8 +391,16 @@ export const assignConversation = async (
     });
 
     const ws = getWebSocketService();
-    if (ws && assignedTo) {
-      ws.notifyAssignment(assignedTo, conversation);
+    if (ws) {
+      if (assignedTo) {
+        ws.notifyAssignment(assignedTo, conversation);
+      }
+      ws.broadcastConversationUpdate(id, {
+        assignedTo,
+        status: conversation.status,
+        aiHandling: false,
+        requiresHuman: false,
+      });
     }
 
     res.json({
@@ -497,7 +517,7 @@ export const batchUpdateConversations = async (
     if (action === 'status') {
       updateData = { status: z.enum(['unread', 'read', 'processing']).parse(value) };
     } else if (action === 'assignedTo') {
-      updateData = { assignedTo: value === null ? null : z.string().uuid().parse(value) };
+      updateData = { assignedTo: value === null ? null : z.string().uuid().parse(value), status: 'unread' };
     } else if (action === 'priority') {
       updateData = { priority: z.number().min(0).max(5).parse(value) };
     }

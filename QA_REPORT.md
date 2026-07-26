@@ -105,3 +105,9 @@
 - **现象**: 管理员更新用户邮箱时，没有检查是否与其他用户重复，可能触发 Prisma 唯一约束 500。
 - **修复**: 在更新前用 `findFirst` 查重，重复返回 409 `Email already exists`。
 - **状态**: 已修复
+
+### 18. 手动分配会话后状态/上下文未同步
+- **位置**: `src/controllers/inbox.controller.ts` `assignConversation` / `batchUpdateConversations`
+- **现象**: 手动把会话分配给客服时只改 `assignedTo`，没把 `status` 改成 `unread`，也没改 `context.aiHandling/requiresHuman`，导致列表里可能看不到或仍显示 AI 接管。
+- **修复**: 分配时把 `status` 置为 `unread`，合并 `context` 设置 `aiHandling=false, requiresHuman=false, assignedBy='manual'`，并广播 `conversation:updated`；批量分配也同步把 `status` 置为 `unread`。
+- **状态**: 已修复
