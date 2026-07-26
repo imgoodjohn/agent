@@ -265,6 +265,77 @@ class WhatsAppQueue {
 
     if (parts.length === 0) return;
 
+    const prevContext = (conversation?.context as any) || {};
+    // 如果会话已经由人工接管或明确要求人工处理，不再走 AI 自动回复
+    const isHumanHandling = !!conversation?.assignedTo || prevContext.aiHandling === false;
+    if (isHumanHandling) {
+      const humanCustomerMessages: any[] = [];
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        const messageId = partToMessageId.get(i) || this.generateId();
+        humanCustomerMessages.push(this.buildCustomerMessageFromPart(part, messageId, batchSize));
+      }
+      const lastTs = humanCustomerMessages[humanCustomerMessages.length - 1]?.timestamp;
+      const lastCustomerMessageAt2 = lastTs ? new Date(lastTs) : new Date();
+      const requiresHuman2 = !conversation?.assignedTo;
+      const context2 = {
+        ...prevContext,
+        aiHandling: false,
+        requiresHuman: requiresHuman2,
+        reason: requiresHuman2 ? (prevContext.reason || 'human_required') : '',
+        language: prevContext.language || 'auto',
+        waitForCustomerUntil: undefined,
+      };
+      const allMessages = [...messages, ...humanCustomerMessages];
+      let updatedConversation2: any;
+      if (conversation) {
+        updatedConversation2 = await prisma.conversation.update({
+          where: { id: conversation.id },
+          data: {
+            messages: allMessages as any,
+            status: 'unread',
+            lastMessageAt: new Date(),
+            lastCustomerMessageAt: lastCustomerMessageAt2,
+            context: context2,
+          },
+        });
+      } else {
+        updatedConversation2 = await prisma.conversation.create({
+          data: {
+            customerId: customer.id,
+            messages: allMessages,
+            status: 'unread',
+            lastMessageAt: new Date(),
+            lastCustomerMessageAt: lastCustomerMessageAt2,
+            context: context2,
+          },
+        });
+      }
+      const wsService = getWebSocketService();
+      if (wsService) {
+        wsService.broadcastConversationUpdate(updatedConversation2.id, {
+          status: 'unread',
+          aiHandling: false,
+          requiresHuman: requiresHuman2,
+          language: context2.language,
+        });
+        for (const m of humanCustomerMessages) {
+          wsService.broadcastNewMessage(updatedConversation2.id, m);
+        }
+        if (requiresHuman2) {
+          wsService.broadcastToAllAgents('conversation:needsHuman', {
+            conversation: updatedConversation2,
+            conversationId: updatedConversation2.id,
+            customerId: customer.id,
+            customerPhone: customer.phoneNumber,
+            customerName: customer.name,
+            reason: prevContext.reason || 'human_required',
+          });
+        }
+      }
+      return;
+    }
+
     const history = this.buildHistory(messages);
     const result = await this.chat.processMessage(customer.id, parts, history);
     requiresHuman = result.requiresHuman;
@@ -287,7 +358,6 @@ class WhatsAppQueue {
       if (lastTs) lastCustomerMessageAt = new Date(lastTs);
     }
 
-    const prevContext = (conversation?.context as any) || {};
     const orderContext = this.extractOrderContext(result.toolCalls);
 
     // 如果 AI 判断客户还没说完，只保存客户消息，不回复，等超时后自动生成最终回复
@@ -598,6 +668,25 @@ class WhatsAppQueue {
       timestamp: new Date().toISOString(),
       read: false,
       metadata: { batchSize, confidence: part.confidence },
+    };
+  }
+
+  private buildCustomerMessageFromPart(part: any, messageId: string, batchSize: number): any {
+    const type = this.normalizeCustomerMessageType(part.type);
+    let content = part.content || '';
+    if (type === 'voice') content = part.content || '[语音消息]';
+    if (type === 'image') content = part.caption ? `[图片] ${part.caption}` : '[图片]';
+    return {
+      id: messageId || this.generateId(),
+      from: 'customer',
+      type,
+      content,
+      contentZh: content,
+      audioUrl: part.audioUrl,
+      imageUrl: part.imageUrl,
+      timestamp: new Date().toISOString(),
+      read: false,
+      metadata: { batchSize },
     };
   }
 
