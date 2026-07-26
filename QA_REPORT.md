@@ -247,3 +247,9 @@
 - **现象**: 更新 cron 配置时如果传入无效 schedule，`CronConfigService.update` 直接写库；随后 `cronService.reload()` 调用 `validate()` 发现表达式非法，只 skip 该任务，没有任何错误提示，管理员以为任务正常运行。
 - **修复**: 在路由层用 `node-cron` 的 `validate()` 校验 schedule，非法时直接返回 400。
 - **状态**: 已修复
+
+### 41. Meta 广告账户 API 把 `accessToken` 明文返回给前端，且更新可能被脱敏值覆盖
+- **位置**: `src/controllers/meta.controller.ts`
+- **现象**: `createAccount` / `listAccounts` / `updateAccount` 直接使用 Prisma 返回的完整对象，把 `accessToken` 原样暴露；`updateAccount` 也可能把前端传回的 `EAAxxx...xxx` 这类脱敏值写进数据库，导致真实 token 丢失。
+- **修复**: 响应前用 `sanitizeAccount` 删除 `accessToken`；`updateAccount` 中如果收到脱敏占位值，则跳过 `accessToken` 字段。
+- **状态**: 已修复
