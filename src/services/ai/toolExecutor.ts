@@ -92,6 +92,7 @@ export class ToolExecutor {
             price: true,
             stock: true,
             category: true,
+            imageUrl: true,
             tags: true,
             details: true,
           },
@@ -125,9 +126,15 @@ export class ToolExecutor {
       const scoredProducts = Array.from(productMap.values());
       scoredProducts.sort((a, b) => b.relevanceScore - a.relevanceScore);
 
+      // 只向 LLM 返回公开商品字段，避免泄露内部 tags/details/相关度分数
+      const cleanProduct = (p: any) => {
+        const { tags, details, relevanceScore, ...rest } = p;
+        return rest;
+      };
+
       return {
         success: true,
-        data: scoredProducts.slice(0, limit),
+        data: scoredProducts.slice(0, limit).map(cleanProduct),
       };
     } catch (error: any) {
       logger.error('Product search failed', { error: error.message, params });
@@ -160,6 +167,7 @@ export class ToolExecutor {
           p.price::text as price,
           p.stock,
           p.category,
+          p.image_url as "imageUrl",
           p.tags,
           p.details,
           ts_rank_cd(to_tsvector('pg_catalog.simple', coalesce(p.name, '') || ' ' || coalesce(p.description, '') || ' ' || coalesce(p.sku, '')), ${tsQuery}) as rank
