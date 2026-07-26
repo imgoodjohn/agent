@@ -828,7 +828,7 @@ export class ToolExecutor {
       }
 
       const sender = new WhatsAppSenderService();
-      const result = await sender.sendImage(customer.phoneNumber, product.imageUrl, caption || product.name);
+      const result = await sender.sendImage(customer.phoneNumber, product.imageUrl, caption || product.name, new Date());
       const isTestMode = (result as any).testMode === true;
       return { success: result.sent || isTestMode, data: { productId: product.id, imageUrl: product.imageUrl, ...result } };
     } catch (error: any) {

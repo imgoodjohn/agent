@@ -554,7 +554,20 @@ export class WorkflowService {
           await this.sender.sendTemplate(msg.customer.phoneNumber, msg.templateName, 'zh_CN', params);
         } else {
           const content = await messageVariableService.resolveVariables(msg.content, context);
-          await this.sender.sendText(msg.customer.phoneNumber, content);
+          const sendResult = await this.sender.sendText(msg.customer.phoneNumber, content);
+          if (!sendResult.sent && sendResult.reason === 'window_closed') {
+            logger.warn('Scheduled free-form message skipped because 24h window closed', { messageId: msg.id, customerId: msg.customerId });
+            const prevContext = (msg.context as any) || {};
+            await prisma.scheduledMessage.update({
+              where: { id: msg.id },
+              data: {
+                sent: true,
+                sentAt: new Date(),
+                context: { ...prevContext, sendError: 'window_closed', sendErrorAt: new Date().toISOString() },
+              },
+            });
+            continue;
+          }
         }
 
         await prisma.scheduledMessage.update({

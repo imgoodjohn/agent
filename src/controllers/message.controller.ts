@@ -60,33 +60,29 @@ export const sendMessage = async (
 
     // 人工消息：保留客服输入的源语言，自动翻译出“客户语言”版本并通过 WhatsApp 发送
     if (sender === 'agent' && conversation.customer?.phoneNumber) {
-      try {
-        const aiService = new AIService('translation');
-        const messages = (conversation.messages as any[]) || [];
+      const aiService = new AIService('translation');
+      const messages = (conversation.messages as any[]) || [];
 
-        const targetLanguage = await detectCustomerLanguage(messages, aiService);
-        const sourceLanguage = await aiService.detectLanguage(content);
-        messageLanguage = targetLanguage;
+      const targetLanguage = await detectCustomerLanguage(messages, aiService);
+      const sourceLanguage = await aiService.detectLanguage(content);
+      messageLanguage = targetLanguage;
 
-        if (sourceLanguage !== targetLanguage) {
-          const { translatedText } = await aiService.translateText(content, targetLanguage);
-          customerContent = translatedText;
-        }
+      if (sourceLanguage !== targetLanguage) {
+        const { translatedText } = await aiService.translateText(content, targetLanguage);
+        customerContent = translatedText;
+      }
 
-        if (sourceLanguage === 'zh') {
-          contentZh = content;
-        } else {
-          const { translatedText: zhText } = await aiService.translateText(content, 'zh');
-          contentZh = zhText;
-        }
+      if (sourceLanguage === 'zh') {
+        contentZh = content;
+      } else {
+        const { translatedText: zhText } = await aiService.translateText(content, 'zh');
+        contentZh = zhText;
+      }
 
-        const senderService = new WhatsAppSenderService();
-        await senderService.sendText(conversation.customer.phoneNumber, customerContent);
-      } catch (error: any) {
-        logger.error('Agent message translation or send failed', {
-          conversationId,
-          error: error.message,
-        });
+      const senderService = new WhatsAppSenderService();
+      const sendResult = await senderService.sendText(conversation.customer.phoneNumber, customerContent);
+      if (!sendResult.sent && sendResult.reason === 'window_closed') {
+        throw new AppError(400, sendResult.error || 'WhatsApp 24-hour conversation window is closed; use a template message instead');
       }
     }
 

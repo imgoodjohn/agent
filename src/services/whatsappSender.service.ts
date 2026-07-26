@@ -8,6 +8,23 @@ function getGraphApiUrl(): string {
 }
 
 export class WhatsAppSenderService {
+  private async canSendFreeForm(phone: string, windowReferenceTime?: Date): Promise<boolean> {
+    const conversation = await prisma.conversation.findFirst({
+      where: {
+        customer: { phoneNumber: phone },
+        lastCustomerMessageAt: { not: null },
+      },
+      orderBy: { lastCustomerMessageAt: 'desc' },
+      select: { lastCustomerMessageAt: true },
+    });
+    const lastTime = conversation?.lastCustomerMessageAt
+      ? new Date(conversation.lastCustomerMessageAt).getTime()
+      : 0;
+    const refTime = windowReferenceTime ? new Date(windowReferenceTime).getTime() : Date.now();
+    const latest = Math.max(lastTime, refTime);
+    return Date.now() - latest < 24 * 60 * 60 * 1000;
+  }
+
   async sendTemplate(phone: string, templateName: string, languageCode = 'zh_CN', templateParams?: any[]) {
     const components: any[] = [];
 
@@ -36,7 +53,13 @@ export class WhatsAppSenderService {
     return this.sendRaw(phone, message);
   }
 
-  async sendText(phone: string, text: string) {
+  async sendText(phone: string, text: string, windowReferenceTime?: Date) {
+    const windowOpen = await this.canSendFreeForm(phone, windowReferenceTime);
+    if (!windowOpen) {
+      logger.warn('WhatsApp 24h conversation window closed, free-form text not sent', { phone });
+      return { sent: false, reason: 'window_closed', error: 'WhatsApp 24-hour conversation window is closed; use a template message or wait for the customer to reply first' };
+    }
+
     const parts = text.split('__MSG_SPLIT__').map((s) => s.trim()).filter(Boolean);
     const chunks: string[] = [];
     for (const part of parts) {
@@ -54,7 +77,13 @@ export class WhatsAppSenderService {
     return { sent: results.every((r) => r.sent), messageIds: results.map((r) => r.messageId).filter(Boolean) };
   }
 
-  async sendImage(phone: string, imageUrl: string, caption?: string) {
+  async sendImage(phone: string, imageUrl: string, caption?: string, windowReferenceTime?: Date) {
+    const windowOpen = await this.canSendFreeForm(phone, windowReferenceTime);
+    if (!windowOpen) {
+      logger.warn('WhatsApp 24h conversation window closed, free-form image not sent', { phone });
+      return { sent: false, reason: 'window_closed', error: 'WhatsApp 24-hour conversation window is closed; use a template message or wait for the customer to reply first' };
+    }
+
     let link = imageUrl;
     if (link.startsWith('/')) {
       const base = getEnv('PUBLIC_HOST') || getEnv('API_BASE_URL') || '';

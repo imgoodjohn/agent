@@ -287,10 +287,10 @@ class WhatsAppQueue {
 
       if (result.messages && result.messages.length > 0) {
         for (const part of result.messages) {
-          await this.sender.sendText(phone, part.content);
+          await this.sender.sendText(phone, part.content, lastCustomerMessageAt);
         }
       } else if (result.content) {
-        await this.sender.sendText(phone, result.content);
+        await this.sender.sendText(phone, result.content, lastCustomerMessageAt);
       }
     }
 
@@ -431,10 +431,10 @@ class WhatsAppQueue {
 
     if (result.messages && result.messages.length > 0) {
       for (const part of result.messages) {
-        await this.sender.sendText(phone, part.content);
+        await this.sender.sendText(phone, part.content, conversation?.lastCustomerMessageAt || undefined);
       }
     } else if (result.content) {
-      await this.sender.sendText(phone, result.content);
+      await this.sender.sendText(phone, result.content, conversation?.lastCustomerMessageAt || undefined);
     }
   }
 
