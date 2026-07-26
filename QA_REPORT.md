@@ -670,3 +670,13 @@
 
 - 2026-07-26（继续）: 修复 `updateOrderStatus` 预约单库存调整后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
 
+### 101. `updateUser` 可导致系统无活跃管理员
+- **位置**: `src/controllers/user.controller.ts` `updateUser`
+- **现象**: 管理后台修改用户角色或状态时，没有校验是否会移除最后一个活跃管理员。管理员可以将自己或其他管理员的 `role` 改为 `agent` 或将 `isActive` 设为 `false`，导致数据库中没有活跃管理员，无法登录后台。
+- **修复**: 在 `updateUser` 中，如果目标用户当前是管理员，且本次更新会把其 `role` 改为非 `admin` 或 `isActive` 设为 `false`，先统计活跃管理员数量；若仅剩 1 人则返回 409，禁止移除最后一个活跃管理员。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复 `updateUser` 最后管理员保护后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+

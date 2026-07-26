@@ -112,6 +112,18 @@ export const updateUser = async (
       }
     }
 
+    // Prevent removing the last active admin
+    if (existingUser.role === 'admin') {
+      const losingAdminRole = data.role && data.role !== 'admin';
+      const disablingAdmin = data.isActive === false;
+      if (losingAdminRole || disablingAdmin) {
+        const adminCount = await prisma.user.count({ where: { role: 'admin', isActive: true } });
+        if (adminCount <= 1) {
+          throw new AppError(409, 'Cannot remove the last active admin role');
+        }
+      }
+    }
+
     const updateData: any = { ...data };
     if (data.password) {
       updateData.passwordHash = await bcrypt.hash(data.password, parseInt(process.env.BCRYPT_ROUNDS || '10'));
