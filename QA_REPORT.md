@@ -290,6 +290,12 @@
 - **修复**: 将现有消息数组取出、追加新消息后，直接把普通数组赋给 `messages`；移除 `{push}`/`{set}` 包装。
 - **状态**: 已修复
 
+### 49. AI 等待客户继续时丢失 `orderContext`
+- **位置**: `src/services/queue/messageQueue.ts` `processIncomingBatch`
+- **现象**: 当 `result.waitForCustomer` 为 true 时，代码把 `context` 直接覆盖成等待状态，但没有合并 `orderContext`；如果本轮对话里 AI 刚创建了订单，后续等待超时后的最终回复就无法识别当前订单。
+- **修复**: 在 `waitForCustomer` 分支的 `context` 里加入 `...orderContext`。
+- **状态**: 已修复
+
 ### 48. 集成配置 `whatsappVerifyToken` 泄露且可能被脱敏值覆盖
 - **位置**: `src/routes/settings.routes.ts`
 - **现象**: `GET /api/settings/config` 原样返回 `whatsappVerifyToken`；`PUT /api/settings/integration-config` 没有判断该 token 是否被脱敏，会把 `abc...xyz` 这样的占位字符串写进数据库，导致 WhatsApp webhook 验证失败。
