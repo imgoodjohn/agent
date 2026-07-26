@@ -487,9 +487,16 @@
 - **修复**: 客户创建成功后调用 `workflowService.trigger('customer_created', { customerId: customer.id })`，并用 `.catch` 记录失败，不影响主请求。
 - **状态**: 已修复
 
+### 80. `PUT /settings/integration-config` 强制要求所有 WhatsApp 字段，无法部分更新
+- **位置**: `src/routes/settings.routes.ts` `PUT /integration-config`
+- **现象**: 集成配置同时包含 WhatsApp 与 Meta 字段；更新接口要求 `whatsappAccessToken`、`whatsappPhoneNumberId`、`whatsappVerifyToken` 全部非空，导致只想更新 `metaAppSecret` 或 `testMode` 时被 400 拒绝，且首次创建时也必须提供全部 WhatsApp 字段。
+- **修复**: 允许按字段部分更新；仅当真正提供新 token/字段时才写入，脱敏值不会覆盖；创建时只要提供任意一个有效字段即可，避免必须一次填齐所有配置。
+- **状态**: 已修复
+
 ## 验证记录
 
 - 2026-07-26: `npx tsc --noEmit` 通过；`npm test` 89/89 通过；`frontend npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
 - 2026-07-26（新一轮）: 修复 WhatsApp 媒体路径遍历与消息历史无截断问题后，`npx tsc --noEmit`、`npm test` 89/89、`frontend npm run build`、后端 `npm run build` + 重启 + `/health`、`api-crud-qa.js` 19/19、`ui-smoke/inbox/orders/settings` 9/9 全部通过。
 - 2026-07-26（再一轮）: 修复 `customer_created` 工作流触发器未触发后，`npx tsc --noEmit`、`npm test` 89/89、`frontend npm run build`、后端 `npm run build` + 重启 + `/health`、`api-crud-qa.js` 19/19、`ui-smoke/inbox/orders/settings` 9/9 全部通过。
+- 2026-07-26（继续）: 修复集成配置 `PUT /integration-config` 部分更新问题后，上述验证全部通过。
 
