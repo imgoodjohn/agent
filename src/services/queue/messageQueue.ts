@@ -576,6 +576,7 @@ class WhatsAppQueue {
       data: {
         messages: updatedMessages as any,
         lastMessageAt: new Date(),
+        status: 'unread',
         context: {
           ...prevContext2,
           ...orderContext,

@@ -755,7 +755,7 @@ export class ToolExecutor {
         orderBy: { updatedAt: 'desc' },
         take: limit,
       });
-      return { success: true, data: rows.map((r) => ({ id: r.id, content: r.content, tags: r.tags, updatedAt: r.updatedAt })) };
+      return { success: true, data: rows.map((r) => ({ id: r.id, content: r.content, tags: r.tags })) };
     } catch (error: any) {
       logger.error('Get customer memory failed', { error: error.message, params });
       return { success: false, error: error.message };

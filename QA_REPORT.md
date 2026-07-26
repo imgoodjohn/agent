@@ -421,6 +421,18 @@
   - 新增 `tests/chatService.test.ts` 验证 system/assistant/user 角色顺序，且 assistant context 含 `Customer name`、不含 `Recent product interests`。
 - **状态**: 已修复
 
+### 69. 超时兜底回复后会话状态未变 unread
+- **位置**: `src/services/queue/messageQueue.ts` `sendWaitFinalReply`
+- **现象**: 客户超时未跟进后，AI 自动发送兜底回复并写入 conversation，但只更新了 `lastMessageAt` 和 `context`，没有把 `status` 改回 `unread`，如果会话之前是 `read` 可能不会出现在客服列表。
+- **修复**: 在 `prisma.conversation.update` 中同步写入 `status: 'unread'`。
+- **状态**: 已修复
+
+### 70. `get_customer_memory` 返回了多余的 `updatedAt`
+- **位置**: `src/services/ai/toolExecutor.ts` `getCustomerMemory`
+- **现象**: 工具返回每条记忆时带上了 `updatedAt` 时间戳，属于模型不需要的内部元数据，增加泄露风险。
+- **修复**: 返回字段精简为 `id` / `content` / `tags`，去掉 `updatedAt`。
+- **状态**: 已修复
+
 ## 验证记录
 
 - 2026-07-26: `npx tsc --noEmit` 通过；`npm test` 89/89 通过；`frontend npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
