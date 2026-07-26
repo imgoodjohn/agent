@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import prisma from '../config/database';
 import { AppError } from './errorHandler';
 import { t } from '../utils/i18n';
 
@@ -8,7 +9,7 @@ export interface AuthRequest extends Request {
   userRole?: string;
 }
 
-export const authenticate = (
+export const authenticate = async (
   req: AuthRequest,
   _res: Response,
   next: NextFunction
@@ -26,8 +27,17 @@ export const authenticate = (
       role: string;
     };
 
+    // 确保账号仍有效，避免禁用后 token 仍可用
+    const user = await prisma.user.findUnique({
+      where: { id: decoded.userId },
+      select: { isActive: true, role: true },
+    });
+    if (!user || !user.isActive) {
+      throw new AppError(401, t('errors.unauthorized'));
+    }
+
     req.userId = decoded.userId;
-    req.userRole = decoded.role;
+    req.userRole = user.role;
     next();
   } catch (error) {
     return next(new AppError(401, t('errors.invalid_token')));

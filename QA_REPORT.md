@@ -164,3 +164,9 @@
 - **现象**: 该接口（聊天/会话管理页使用）按 `createdAt desc` 排序，客户重新发消息后不会排到最前，影响客服查看最新会话。
 - **修复**: 改为按 `lastMessageAt: 'desc'` 排序，与收件箱列表一致。
 - **状态**: 已修复
+
+### 28. 认证中间件未校验账号是否被禁用
+- **位置**: `src/middleware/auth.ts` `authenticate`
+- **现象**: 只要 JWT 没过期，即使管理员把 `user.isActive` 设为 `false`，该 token 仍可调用所有受保护接口，禁用的账号不能真正失效。
+- **修复**: `authenticate` 改为 async，验证 token 后查库确认用户存在且 `isActive=true`，并实时用数据库中的 `role` 覆盖 token 中的角色。
+- **状态**: 已修复
