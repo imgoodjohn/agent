@@ -463,18 +463,6 @@
 - **修复**: `processIncomingBatch` 调用 `processMessage` 时把 `prevContext.language || 'auto'` 作为 `manualLanguage` 传入。
 - **状态**: 已修复
 
-### 76. `PUT /api/settings/workflow-enabled` 未要求管理员权限
-- **位置**: `src/routes/settings.routes.ts`
-- **现象**: 工作流全局开关是系统级设置，但更新接口任何已登录用户都能调用。
-- **修复**: 给 `PUT /settings/workflow-enabled` 增加 `authorize('admin')`。
-- **状态**: 已修复
-
-### 77. `check_order_status` 工具未限定当前客户，存在跨客户订单泄露风险
-- **位置**: `src/services/ai/toolExecutor.ts` `checkOrderStatus`
-- **现象**: 工具参数支持 `orderId` 或 `phoneNumber`，未使用 `customerId`，模型/攻击者可通过任意手机号或订单 ID 查询他人订单。
-- **修复**: 强制使用 `chatService` 注入的 `customerId`，按 `customerId` 查询订单；如果传 `orderId`，额外校验 `id` 属于该客户。返回结果中不再带出 `customer` 对象。
-- **状态**: 已修复
-
 ## 验证记录
 
 - 2026-07-26: `npx tsc --noEmit` 通过；`npm test` 89/89 通过；`frontend npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。

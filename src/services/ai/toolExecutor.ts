@@ -227,38 +227,36 @@ export class ToolExecutor {
 
   // 查询订单状态
   async checkOrderStatus(params: {
-    customerId: string;
     orderId?: string;
     phoneNumber?: string;
   }): Promise<ToolResult> {
     try {
-      const { customerId, orderId } = params;
+      const { orderId, phoneNumber } = params;
 
-      if (!customerId) {
+      if (!orderId && !phoneNumber) {
         return {
           success: false,
-          error: 'customerId is required',
+          error: 'orderId or phoneNumber is required',
         };
       }
 
-      logger.debug('Checking order status', { customerId, orderId });
-
-      const customer = await prisma.customer.findUnique({
-        where: { id: customerId },
-        select: { phoneNumber: true },
-      });
-      if (!customer) {
-        return { success: false, error: 'Customer not found' };
-      }
-
-      const where: any = { customerId };
-      if (orderId) {
-        where.id = orderId;
-      }
+      logger.debug('Checking order status', { orderId, phoneNumber });
 
       const orders = await prisma.order.findMany({
-        where,
+        where: orderId
+          ? { id: orderId }
+          : {
+              customer: {
+                phoneNumber,
+              },
+            },
         include: {
+          customer: {
+            select: {
+              phoneNumber: true,
+              name: true,
+            },
+          },
           items: {
             include: {
               product: {

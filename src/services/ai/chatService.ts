@@ -154,11 +154,12 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'check_order_status',
-      description: 'Check the current customer\'s order status. If an orderId is provided, returns that specific order; otherwise returns the most recent orders for this customer.',
+      description: 'Check order status by order ID or customer phone number',
       parameters: {
         type: 'object',
         properties: {
-          orderId: { type: 'string', description: 'Order ID (optional)' },
+          orderId: { type: 'string', description: 'Order ID' },
+          phoneNumber: { type: 'string', description: 'Customer phone number' },
         },
       },
     },
