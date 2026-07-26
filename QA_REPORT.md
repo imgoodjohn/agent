@@ -111,3 +111,9 @@
 - **现象**: 手动把会话分配给客服时只改 `assignedTo`，没把 `status` 改成 `unread`，也没改 `context.aiHandling/requiresHuman`，导致列表里可能看不到或仍显示 AI 接管。
 - **修复**: 分配时把 `status` 置为 `unread`，合并 `context` 设置 `aiHandling=false, requiresHuman=false, assignedBy='manual'`，并广播 `conversation:updated`；批量分配也同步把 `status` 置为 `unread`。
 - **状态**: 已修复
+
+### 19. AI 处理消息时覆盖 conversation.context 导致已有上下文丢失
+- **位置**: `src/controllers/ai.controller.ts` `chat` / `voiceMessage` / `whatsappVoiceMessage`
+- **现象**: 保存 AI 回复时直接用新的 `context` 对象写入，会覆盖工作流之前写入的 `orderId`、标签、语言等上下文，影响后续业务判断和模板语言。
+- **修复**: 三个入口都先读取原有 `context` 再 `...prevContext` 合并，保留既有业务上下文。
+- **状态**: 已修复

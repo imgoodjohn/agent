@@ -82,7 +82,9 @@ class AIController {
         },
       };
 
+      const prevContext = (conversation?.context as any) || {};
       const context = {
+        ...prevContext,
         aiHandling: !result.requiresHuman,
         requiresHuman: !!result.requiresHuman,
         reason: result.requiresHumanReason || '',
@@ -131,12 +133,13 @@ class AIController {
 
       // 如果需要人工介入，更新会话状态并实时推送给所有客服
       if (result.requiresHuman) {
+        const prevContext2 = (conversation.context as any) || {};
         conversation = await prisma.conversation.update({
           where: { id: conversation.id },
           data: {
             status: 'unread',
             assignedTo: null, // 未分配，等待客服接管
-            context: { aiHandling: false, requiresHuman: true, reason: result.requiresHumanReason || '', language: result.language },
+            context: { ...prevContext2, aiHandling: false, requiresHuman: true, reason: result.requiresHumanReason || '', language: result.language },
           },
           include: {
             customer: {
@@ -267,7 +270,9 @@ class AIController {
         timestamp: new Date().toISOString(),
       };
 
+      const prevContext = (conversation?.context as any) || {};
       const context = {
+        ...prevContext,
         aiHandling: !result.requiresHuman,
         requiresHuman: !!result.requiresHuman,
         reason: result.requiresHumanReason || '',
@@ -410,7 +415,9 @@ class AIController {
         timestamp: new Date().toISOString(),
       };
 
+      const prevContext = (conversation?.context as any) || {};
       const context = {
+        ...prevContext,
         aiHandling: !result.requiresHuman,
         requiresHuman: !!result.requiresHuman,
         reason: result.requiresHumanReason || '',
