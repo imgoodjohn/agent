@@ -610,3 +610,13 @@
 
 - 2026-07-26（继续）: 修复会话分配 `aiHandling` 状态错误后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
 
+### 95. 工作流 `add_tag` / `remove_tag` 可操作内部系统标签
+- **位置**: `src/services/workflow.service.ts` `add_tag` / `remove_tag`
+- **现象**: 工作流动作里添加或移除 `intent:`、`sku:`、`phone:`、`time:` 等系统内部标签，会破坏 AI 自动提取的意图/商品/电话/时间标签，导致客户画像紊乱。
+- **修复**: 在 `add_tag` / `remove_tag` 中，对 `messageVariableService.resolveVariables` 解析后的标签值调用 `isInternalTag` 检查；若匹配内部前缀，返回失败并不写入客户 tags。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复工作流内部标签保护后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+

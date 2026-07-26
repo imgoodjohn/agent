@@ -5,6 +5,12 @@ import { messageVariableService } from './messageVariable.service';
 import { getWebSocketService } from './websocket.service';
 import { tagService } from './tag.service';
 
+const INTERNAL_TAG_PREFIXES = ['intent:', '意向：', 'sku:', 'sku：', 'phone:', '电话：', 'time:', '时间：'];
+
+function isInternalTag(tag: string): boolean {
+  return INTERNAL_TAG_PREFIXES.some((p) => tag.toLowerCase().startsWith(p.toLowerCase()));
+}
+
 export function isWorkflowEnabled(): boolean {
   return process.env.WORKFLOW_ENABLED !== 'false';
 }
@@ -246,6 +252,9 @@ export class WorkflowService {
           const tag = payload.tag || '';
           if (!tag) return { success: false, error: 'Missing tag' };
           const resolvedTag = await messageVariableService.resolveVariables(tag, context);
+          if (isInternalTag(resolvedTag)) {
+            return { success: false, error: 'Internal system tags (intent:/sku:/phone:/time:) cannot be added via workflow' };
+          }
           const tagIds = await tagService.ensureTags([resolvedTag]);
           const tagId = tagIds[0];
           const customer = await prisma.customer.findUnique({ where: { id: context.customerId } });
@@ -262,6 +271,9 @@ export class WorkflowService {
           const tag = payload.tag || '';
           if (!tag) return { success: false, error: 'Missing tag' };
           const resolvedTag = await messageVariableService.resolveVariables(tag, context);
+          if (isInternalTag(resolvedTag)) {
+            return { success: false, error: 'Internal system tags (intent:/sku:/phone:/time:) cannot be removed via workflow' };
+          }
           const tagId = await tagService.resolveTagId(resolvedTag);
           const resolvedTagId = tagId || resolvedTag;
           const customer = await prisma.customer.findUnique({ where: { id: context.customerId } });
