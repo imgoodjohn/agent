@@ -398,6 +398,18 @@
 - **修复**: 关联 `conversations` 改为 `orderBy: { lastMessageAt: 'desc' }`。
 - **状态**: 已修复
 
+### 66. 顶部通知点击跳转参数与收件箱不匹配
+- **位置**: `frontend/src/layouts/DashboardLayout.tsx`
+- **现象**: `conversation:needsHuman` / `message:new` 通知的链接使用 `?c=${conversationId}`，而 `InboxPage` 读取的是 `?conversationId=${conversationId}`，点击通知无法自动打开对应会话。
+- **修复**: 统一将通知链接参数改为 `conversationId`。
+- **状态**: 已修复
+
+### 67. AI 更新客户邮箱未做唯一性校验
+- **位置**: `src/services/ai/toolExecutor.ts` `updateCustomerInfo`
+- **现象**: AI 通过 `update_customer_info` 把客户邮箱改成另一个已存在客户的邮箱时，会直接触发 Prisma 唯一约束异常。
+- **修复**: 更新邮箱前检查是否与其他客户冲突，冲突则返回错误给模型。
+- **状态**: 已修复
+
 ## 验证记录
 
 - 2026-07-26: `npx tsc --noEmit` 通过；`npm test` 87/87 通过；`frontend npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。

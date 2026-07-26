@@ -70,7 +70,7 @@ export default function DashboardLayout() {
         type: 'needsHuman',
         title: '会话需要人工接管',
         description: customerName,
-        link: conversationId ? `/inbox?c=${conversationId}` : '/inbox',
+        link: conversationId ? `/inbox?conversationId=${conversationId}` : '/inbox',
       })
       message.warning('有会话需要人工接管')
     })
@@ -83,7 +83,7 @@ export default function DashboardLayout() {
           type: 'newMessage',
           title: '收到新消息',
           description: content,
-          link: conversationId ? `/inbox?c=${conversationId}` : '/inbox',
+          link: conversationId ? `/inbox?conversationId=${conversationId}` : '/inbox',
         })
         message.info(`收到新消息：${content}`)
       }
