@@ -620,3 +620,13 @@
 
 - 2026-07-26（继续）: 修复工作流内部标签保护后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
 
+### 96. 人工发送消息时翻译/语言检测失败会导致 500
+- **位置**: `src/controllers/message.controller.ts` `sendMessage`
+- **现象**: 客服向客户发消息时，会调用 `aiService.detectLanguage` / `translateText` 做自动翻译；若 OpenAI 调用失败或配置无效，整个接口抛 500，客服无法发送消息。
+- **修复**: 把翻译块包进 `try/catch`，失败时记录 warn 并回退到原始 `content` 作为 `customerContent` 和 `contentZh`，`messageLanguage` 默认 `zh`，保证消息仍然能发出。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复人工消息翻译失败兜底后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
