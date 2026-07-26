@@ -67,11 +67,12 @@ export class TagService {
   }
 
   /**
-   * 创建或更新一个标签定义。id 支持中文，name 用于展示。
+   * 创建或更新一个标签定义。id 会统一归一化为 ASCII slug，name 用于展示。
    */
   async createTag(input: { id: string; name: string; color?: string }) {
-    const id = input.id.trim().slice(0, 50);
-    const name = input.name.trim() || id;
+    const rawId = input.id.trim();
+    const id = this.toId(rawId).slice(0, 50);
+    const name = input.name.trim() || rawId || id;
     const color = input.color?.trim() || undefined;
 
     return prisma.tag.upsert({

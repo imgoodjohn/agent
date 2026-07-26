@@ -57,3 +57,9 @@
 - **现象**: `lastCustomerMessageAt` 初始化为 `new Date()`（处理开始时间），随后用于 WhatsApp 24h 窗口判断和 `sendText`。如果队列处理有延迟，会导致窗口判断偏差。
 - **修复**: 在构建完 `customerMessages` 后，使用最后一条客户消息的 `timestamp` 更新 `lastCustomerMessageAt`。
 - **状态**: 已修复
+
+### 10. 标签 `createTag` 与 `ensureTags` id 归一化不一致
+- **位置**: `src/services/tag.service.ts` `createTag`
+- **现象**: `createTag` 直接保存原始 id，而 `ensureTags` / `resolveTagId` 会把中文转成拼音 slug。AI 用中文 id 创建标签后，再按名称添加/查找时会重复创建不同 id 的同名标签。
+- **修复**: `createTag` 也调用 `toId` 对 id 做 ASCII slug 归一化，同时保留原始 id 作为 `name` 默认值。
+- **状态**: 已修复
