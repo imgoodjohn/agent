@@ -477,22 +477,42 @@ export class KnowledgeBaseService {
       }
     }
 
-    // 4. 全文检索只在查询语言和文档语言一致时执行，避免每次翻译多个语言；跨语言召回交给向量检索
+    const needMore = this.embeddingAvailable === false || vectorResults.length < limit;
+
+    // 4. 全文检索：优先用查询原语言；若向量不足或没命中，再翻译查询做跨语言全文召回
     const searchBuckets: SearchBucket[] = [];
+    const searchLanguages = new Set<string>();
 
     if (docLanguages.includes(detectedLanguage)) {
+      searchLanguages.add(detectedLanguage);
+    }
+
+    if (needMore) {
+      for (const lang of docLanguages) {
+        if (lang && lang !== detectedLanguage) searchLanguages.add(lang);
+      }
+    }
+
+    for (const lang of searchLanguages) {
       try {
-        const results = await this.fullTextSearch(rawQuery, type, category, status, limit * 3, minScore, detectedLanguage, includeArchived);
-        if (results.length > 0) searchBuckets.push({ query: rawQuery, language: detectedLanguage, results });
+        const searchQuery = lang === detectedLanguage
+          ? rawQuery
+          : await this.translateQuery(rawQuery, lang);
+        if (!searchQuery) continue;
+        const results = await this.fullTextSearch(searchQuery, type, category, status, limit * 3, minScore, lang, includeArchived);
+        if (results.length > 0) searchBuckets.push({ query: searchQuery, language: lang, results });
       } catch (error: any) {
-        logger.warn(`Full-text search failed for language ${detectedLanguage}`, { error: error.message });
+        logger.warn(`Full-text search failed for language ${lang}`, { error: error.message });
       }
     }
 
     // 5. RRF 合并向量 + 多语言全文结果
-    const merged = this.mergeWithRRF([{ query: rawQuery, language: detectedLanguage, results: vectorResults }, ...searchBuckets], limit);
+    const merged = this.mergeWithRRF([{ query: rawQuery, language: detectedLanguage, results: vectorResults }, ...searchBuckets], limit * 2);
 
-    return merged.filter((r) => r.score >= minScore).slice(0, limit);
+    // 6. 轻量重排序：短语/标题命中加分，提升 MRR
+    const reranked = this.rerankResults(rawQuery, merged, limit);
+
+    return reranked.filter((r) => r.score >= minScore).slice(0, limit);
   }
 
   // Reciprocal Rank Fusion：对不同检索源/不同语言的结果做排名融合；保留最高原始 score 用于展示
@@ -516,6 +536,44 @@ export class KnowledgeBaseService {
     return Array.from(scoreMap.values())
       .sort((a, b) => b.rrf - a.rrf)
       .map((item) => item.result)
+      .slice(0, limit);
+  }
+
+  // 把查询翻译为目标语言，用于跨语言全文召回；失败时返回原查询
+  private async translateQuery(query: string, targetLanguage: string): Promise<string> {
+    if (targetLanguage === 'zh' && /[\u4e00-\u9fa5]/.test(query)) return query;
+    if (targetLanguage === 'en' && /^[A-Za-z\s\p{P}]+$/u.test(query)) return query;
+    try {
+      const { translatedText } = await this.aiService.translateText(query, targetLanguage);
+      return translatedText || query;
+    } catch (error: any) {
+      logger.warn('Query translation failed', { error: error.message, query, targetLanguage });
+      return query;
+    }
+  }
+
+  // 轻量重排序：对 RRF 候选结果按关键词/短语匹配度加分
+  private rerankResults(query: string, results: SearchResult[], limit: number): SearchResult[] {
+    const terms = this.tokenize(query);
+    const queryLower = query.toLowerCase();
+    const scored = results.map((r) => {
+      const text = `${r.document.title || ''} ${r.content}`.toLowerCase();
+      let bonus = 0;
+
+      for (const term of terms) {
+        if (r.document.title?.toLowerCase().includes(term)) bonus += 0.35;
+        else if (text.includes(term)) bonus += 0.08;
+      }
+
+      // 整句/整段完全命中额外加分
+      if (r.document.title?.toLowerCase().includes(queryLower)) bonus += 0.8;
+      if (r.content.toLowerCase().includes(queryLower)) bonus += 0.4;
+
+      return { ...r, score: r.score + bonus };
+    });
+
+    return scored
+      .sort((a, b) => b.score - a.score)
       .slice(0, limit);
   }
 
@@ -637,8 +695,23 @@ export class KnowledgeBaseService {
     const scoreParts: string[] = [];
     for (const term of terms) {
       const lowerTerm = term.toLowerCase();
+      // chunk 命中
       likeClauses.push(`LOWER(c.content) LIKE $${idx}`);
       scoreParts.push(`(CASE WHEN LOWER(c.content) LIKE $${idx} THEN 1 ELSE 0 END)`);
+      params.push(`%${lowerTerm}%`);
+      idx++;
+    }
+
+    // 文档级命中加权更高，用于提升标题/正文的召回
+    for (const term of terms) {
+      const lowerTerm = term.toLowerCase();
+      likeClauses.push(`LOWER(d.title) LIKE $${idx}`);
+      scoreParts.push(`(CASE WHEN LOWER(d.title) LIKE $${idx} THEN 4 ELSE 0 END)`);
+      params.push(`%${lowerTerm}%`);
+      idx++;
+
+      likeClauses.push(`LOWER(d.content) LIKE $${idx}`);
+      scoreParts.push(`(CASE WHEN LOWER(d.content) LIKE $${idx} THEN 1 ELSE 0 END)`);
       params.push(`%${lowerTerm}%`);
       idx++;
     }
@@ -648,7 +721,7 @@ export class KnowledgeBaseService {
     const results: any[] = await prisma.$queryRawUnsafe(
       `SELECT c.id AS chunk_id, c.content, c.chunk_index,
               d.id AS document_id, d.title, d.type, d.category, d.tags, d.source_url, d.language,
-              (${scoreParts.join(' + ')})::float / ${terms.length} AS score
+              (${scoreParts.join(' + ')})::float / ${terms.length * 2} AS score
        FROM knowledge_base_chunks c
        JOIN knowledge_base_documents d ON c.document_id = d.id
        ${whereClause}
