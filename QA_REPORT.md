@@ -343,3 +343,9 @@
 - **现象**: 构建历史时直接用 `content`（客服输入的源语言），如果客服用中文回复英文客户，AI 看到的历史是中文，可能把后续回复也生成中文。
 - **修复**: 取 `customerContent || content || contentZh`，优先使用实际发给客户的翻译文本作为 AI 看到的 assistant 内容。
 - **状态**: 已修复
+
+### 57. 人工接管/待人工的会话，新客户消息仍触发 AI 自动回复
+- **位置**: `src/services/queue/messageQueue.ts` `processIncomingBatch`
+- **现象**: 当会话已分配给某个客服，或 `context.aiHandling === false` 等待人工时，新客户消息进来仍会走 `chat.processMessage`，导致 AI 在人工处理过程中自动回复甚至执行工具。
+- **修复**: 在调用 AI 之前判断 `assignedTo` 或 `aiHandling === false`；如果处于人工处理状态，只追加客户消息、标记 `unread` 并广播，已分配时不弹 `needsHuman`，待人工时继续广播 `conversation:needsHuman`。
+- **状态**: 已修复
