@@ -481,6 +481,12 @@
 - **修复**: 改用本地 `detectTextLanguage` 检测源语言与目标语言，保留 `aiService.translateText` 只在需要翻译时调用。
 - **状态**: 已修复
 
+### 79. `aiService.describeImage` 额外调用系统 LLM `detectLanguage`
+- **位置**: `src/services/ai/aiService.ts` `describeImage`
+- **现象**: 图片描述返回后调用 `this.detectLanguage(description)` 做系统层语言检测，但调用方 `chatService` / `mediaTranslationAgent` 只使用 `description` 和 `confidence`，该检测无必要且与「语言由业务 agent 自己识别」冲突。
+- **修复**: 改用本地 `detectTextLanguage` 检测描述语言，零额外 LLM 调用。
+- **状态**: 已修复
+
 ## 验证记录
 
 - 2026-07-26: `npx tsc --noEmit` 通过；`npm test` 89/89 通过；`frontend npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。

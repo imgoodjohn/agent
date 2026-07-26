@@ -1,6 +1,7 @@
 import OpenAI from 'openai';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
+import { detectTextLanguage } from '../knowledgeBase.service';
 
 interface AIConfig {
   provider: 'openai' | 'custom';
@@ -384,7 +385,7 @@ IMPORTANT:
     });
 
     const description = (completion.choices[0].message.content || '').trim();
-    const language = await this.detectLanguage(description);
+    const language = detectTextLanguage(description);
 
     // vision 模型本身不返回置信度；默认 0.9，若返回空或极短则降低
     const confidence = description.length > 10 ? 0.9 : description.length > 0 ? 0.6 : 0.3;
