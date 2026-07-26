@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { ZodError } from 'zod';
+import { PrismaClientKnownRequestError } from '@prisma/client/runtime/library';
 import { logger } from '../utils/logger';
 import { t } from '../utils/i18n';
 
@@ -48,6 +49,13 @@ export const errorHandler = (
       status: 'error',
       message: t('validation.invalid_input'),
       errors: err.errors,
+    });
+  }
+
+  if (err instanceof PrismaClientKnownRequestError && err.code === 'P2025') {
+    return res.status(404).json({
+      status: 'error',
+      message: 'Resource not found',
     });
   }
 

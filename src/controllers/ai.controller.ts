@@ -6,6 +6,58 @@ import { z } from 'zod';
 import prisma from '../config/database';
 import { getWebSocketService } from '../services/websocket.service';
 
+// 从 AI 工具调用结果中提取当前订单上下文，用于后续多轮对话
+function extractOrderContext(toolCalls: any[] = []): { orderId?: string; orderStatus?: string } {
+  const orderContext: { orderId?: string; orderStatus?: string } = {};
+  for (const call of toolCalls) {
+    if (call?.name === 'create_order' && call?.result?.success && call?.result?.data?.id) {
+      orderContext.orderId = call.result.data.id;
+      orderContext.orderStatus = call.result.data.status || orderContext.orderStatus;
+    }
+    if (call?.name === 'check_order_status' && call?.result?.success) {
+      const data = call.result.data;
+      const order = Array.isArray(data) ? data[0] : data;
+      if (order?.id) {
+        orderContext.orderId = order.id;
+        orderContext.orderStatus = order.status || orderContext.orderStatus;
+      }
+    }
+    if (call?.name === 'update_order_status' && call?.result?.success && call?.result?.data?.id) {
+      orderContext.orderId = call.result.data.id;
+      orderContext.orderStatus = call.result.data.status || orderContext.orderStatus;
+    }
+  }
+  return orderContext;
+}
+
+function buildChatHistory(messages: any[]): any[] {
+  if (!Array.isArray(messages)) return [];
+  return messages
+    .filter((m) => (m.from === 'customer' || m.from === 'ai' || m.from === 'agent') && (m.content || m.contentZh || m.parts?.length))
+    .slice(-10)
+    .map((m) => {
+      let content = m.customerContent || m.content || m.contentZh || '';
+      if (m.parts && m.parts.length > 0) {
+        content = m.parts
+          .map((p: any) => {
+            if (p.type === 'text') return p.content;
+            if (p.type === 'voice') return `[voice] ${p.content || ''}`;
+            if (p.type === 'image') {
+              const caption = p.caption ? `[caption: ${p.caption}] ` : '';
+              return `[image] ${caption}${p.content || ''}`;
+            }
+            if (p.type === 'document') return `[document] ${p.content || ''}`;
+            return p.content || '';
+          })
+          .join('\n');
+      }
+      return {
+        role: m.from === 'customer' ? 'user' : 'assistant',
+        content,
+      };
+    });
+}
+
 const chatSchema = z.object({
   customerId: z.string(),
   message: z.string().min(1),
@@ -54,7 +106,7 @@ class AIController {
             orderBy: { lastMessageAt: 'desc' },
           });
 
-      const conversationHistory: any[] = (conversation?.messages as any[] || []).slice(-10);
+      const conversationHistory: any[] = buildChatHistory(conversation?.messages as any[] || []);
 
       // 处理消息（支持手动指定语言）
       const result = await this.chatService.processText(customerId, message, conversationHistory, language);
@@ -79,10 +131,15 @@ class AIController {
           intent: result.intent,
           confidence: result.confidence,
           toolCallCount: result.toolCallCount,
+          toolCalls: result.toolCalls,
         },
       };
 
+      const prevContext = (conversation?.context as any) || {};
+      const orderContext = extractOrderContext(result.toolCalls);
       const context = {
+        ...prevContext,
+        ...orderContext,
         aiHandling: !result.requiresHuman,
         requiresHuman: !!result.requiresHuman,
         reason: result.requiresHumanReason || '',
@@ -90,12 +147,12 @@ class AIController {
       };
       if (conversation) {
         // 更新现有会话
+        const updatedMessages = ((conversation.messages as any[]) || []).slice();
+        updatedMessages.push(newMessage, replyMessage);
         conversation = await prisma.conversation.update({
           where: { id: conversation.id },
           data: {
-            messages: {
-              push: [newMessage, replyMessage],
-            },
+            messages: updatedMessages as any,
             status: 'unread',
             lastMessageAt: new Date(),
             lastCustomerMessageAt: new Date(),
@@ -131,12 +188,13 @@ class AIController {
 
       // 如果需要人工介入，更新会话状态并实时推送给所有客服
       if (result.requiresHuman) {
+        const prevContext2 = (conversation.context as any) || {};
         conversation = await prisma.conversation.update({
           where: { id: conversation.id },
           data: {
             status: 'unread',
             assignedTo: null, // 未分配，等待客服接管
-            context: { aiHandling: false, requiresHuman: true, reason: result.requiresHumanReason || '', language: result.language },
+            context: { ...prevContext2, aiHandling: false, requiresHuman: true, reason: result.requiresHumanReason || '', language: result.language },
           },
           include: {
             customer: {
@@ -157,7 +215,7 @@ class AIController {
             confidence: result.confidence,
             customerPhone: customer?.phoneNumber,
             customerName: customer?.name,
-            lastMessage: result.content.substring(0, 100), // 预览
+            lastMessage: result.content?.substring(0, 100) || '', // 预览
           });
 
           // 同时更新会话状态（已读/未读只用 unread/read，处理状态走 context）
@@ -233,7 +291,7 @@ class AIController {
             where: { customerId },
             orderBy: { lastMessageAt: 'desc' },
           });
-      const conversationHistory: any[] = (conversation?.messages as any[] || []).slice(-10);
+      const conversationHistory: any[] = buildChatHistory(conversation?.messages as any[] || []);
 
       // 处理语音消息
       const result = await this.chatService.handleVoiceMessage(
@@ -267,7 +325,11 @@ class AIController {
         timestamp: new Date().toISOString(),
       };
 
+      const prevContext = (conversation?.context as any) || {};
+      const orderContext = extractOrderContext(result.toolCalls);
       const context = {
+        ...prevContext,
+        ...orderContext,
         aiHandling: !result.requiresHuman,
         requiresHuman: !!result.requiresHuman,
         reason: result.requiresHumanReason || '',
@@ -284,12 +346,12 @@ class AIController {
       };
 
       if (conversation) {
+        const updatedMessages = ((conversation.messages as any[]) || []).slice();
+        updatedMessages.push(voiceMessage, replyMessage);
         conversation = await prisma.conversation.update({
           where: { id: conversation.id },
           data: {
-            messages: {
-              push: [voiceMessage, replyMessage],
-            },
+            messages: updatedMessages as any,
             status: 'unread',
             lastMessageAt: new Date(),
             lastCustomerMessageAt: new Date(),
@@ -327,7 +389,7 @@ class AIController {
             confidence: result.confidence,
             customerPhone: customer?.phoneNumber,
             customerName: customer?.name,
-            lastMessage: result.content.substring(0, 100),
+            lastMessage: result.content?.substring(0, 100) || '',
           });
         }
       }
@@ -376,7 +438,7 @@ class AIController {
             where: { customerId },
             orderBy: { lastMessageAt: 'desc' },
           });
-      const conversationHistory: any[] = (conversation?.messages as any[] || []).slice(-10);
+      const conversationHistory: any[] = buildChatHistory(conversation?.messages as any[] || []);
 
       // 处理 WhatsApp 语音消息
       const result = await this.chatService.handleVoiceMessageFromWebhook(
@@ -410,7 +472,11 @@ class AIController {
         timestamp: new Date().toISOString(),
       };
 
+      const prevContext = (conversation?.context as any) || {};
+      const orderContext = extractOrderContext(result.toolCalls);
       const context = {
+        ...prevContext,
+        ...orderContext,
         aiHandling: !result.requiresHuman,
         requiresHuman: !!result.requiresHuman,
         reason: result.requiresHumanReason || '',
@@ -427,12 +493,12 @@ class AIController {
       };
 
       if (conversation) {
+        const updatedMessages = ((conversation.messages as any[]) || []).slice();
+        updatedMessages.push(voiceMessage, replyMessage);
         conversation = await prisma.conversation.update({
           where: { id: conversation.id },
           data: {
-            messages: {
-              push: [voiceMessage, replyMessage],
-            },
+            messages: updatedMessages as any,
             status: 'unread',
             lastMessageAt: new Date(),
             lastCustomerMessageAt: new Date(),
@@ -470,7 +536,7 @@ class AIController {
             confidence: result.confidence,
             customerPhone: customer?.phoneNumber,
             customerName: customer?.name,
-            lastMessage: result.content.substring(0, 100),
+            lastMessage: result.content?.substring(0, 100) || '',
           });
         }
       }

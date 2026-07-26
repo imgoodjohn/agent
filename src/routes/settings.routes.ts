@@ -1,5 +1,5 @@
 import { Router, Request } from 'express';
-import { authenticate } from '../middleware/auth';
+import { authenticate, authorize } from '../middleware/auth';
 import prisma from '../config/database';
 import { asyncHandler } from '../middleware/errorHandler';
 import { t } from '../utils/i18n';
@@ -77,11 +77,11 @@ router.get(
       aiConfig: aiConfigMap.chat || null,
       integrationConfig: integrationConfig
         ? {
-            whatsappAccessToken: integrationConfig.whatsappAccessToken,
+            whatsappAccessToken: maskApiKey(integrationConfig.whatsappAccessToken),
             whatsappPhoneNumberId: integrationConfig.whatsappPhoneNumberId,
-            whatsappVerifyToken: integrationConfig.whatsappVerifyToken,
+            whatsappVerifyToken: maskApiKey(integrationConfig.whatsappVerifyToken),
             metaAppId: integrationConfig.metaAppId,
-            metaAppSecret: integrationConfig.metaAppSecret,
+            metaAppSecret: maskApiKey(integrationConfig.metaAppSecret),
             testMode: integrationConfig.testMode,
             webhookUrl: getWebhookUrl(req),
           }
@@ -95,6 +95,7 @@ router.get(
 // 更新 AI 配置（支持 chat / voice / image / embedding 多用途）
 router.put(
   '/ai-config',
+  authorize('admin'),
   asyncHandler(async (req, res) => {
     const {
       purpose = 'chat',
@@ -175,6 +176,7 @@ router.put(
 // 更新集成配置
 router.put(
   '/integration-config',
+  authorize('admin'),
   asyncHandler(async (req, res) => {
     const {
       whatsappAccessToken,
@@ -191,26 +193,36 @@ router.put(
 
     let config = await prisma.integrationConfig.findFirst();
 
+    const updateData: any = {
+      whatsappPhoneNumberId,
+      metaAppId: metaAppId || null,
+      testMode: testMode ?? false,
+    };
+    // 只有真正提供新 token 时才覆盖，避免前端把脱敏值存进去
+    if (whatsappAccessToken && !isMaskedKey(whatsappAccessToken)) {
+      updateData.whatsappAccessToken = whatsappAccessToken;
+    }
+    if (whatsappVerifyToken && !isMaskedKey(whatsappVerifyToken)) {
+      updateData.whatsappVerifyToken = whatsappVerifyToken;
+    }
+    if (metaAppSecret && !isMaskedKey(metaAppSecret)) {
+      updateData.metaAppSecret = metaAppSecret;
+    }
+
     if (config) {
       config = await prisma.integrationConfig.update({
         where: { id: config.id },
-        data: {
-          whatsappAccessToken,
-          whatsappPhoneNumberId,
-          whatsappVerifyToken,
-          metaAppId: metaAppId || null,
-          metaAppSecret: metaAppSecret || null,
-          testMode: testMode ?? false,
-        },
+        data: updateData,
       });
     } else {
+      if (!updateData.whatsappAccessToken || !updateData.whatsappVerifyToken) {
+        return res.status(400).json({ message: t('errors.missing_whatsapp_fields') });
+      }
       config = await prisma.integrationConfig.create({
         data: {
-          whatsappAccessToken,
+          ...updateData,
           whatsappPhoneNumberId,
-          whatsappVerifyToken,
           metaAppId: metaAppId || null,
-          metaAppSecret: metaAppSecret || null,
           testMode: testMode ?? false,
         },
       });
@@ -220,11 +232,31 @@ router.put(
   })
 );
 
+// 获取工作流全局开关（给工作流页面用，不涉及敏感 token）
+router.get(
+  '/workflow-enabled',
+  asyncHandler(async (_req, res) => {
+    return res.json({ status: 'success', data: { workflowEnabled: getEnv('WORKFLOW_ENABLED') !== 'false' } });
+  })
+);
+
+// 更新工作流全局开关
+router.put(
+  '/workflow-enabled',
+  authorize('admin'),
+  asyncHandler(async (req, res) => {
+    const { workflowEnabled } = req.body;
+    await saveSystemConfig({ WORKFLOW_ENABLED: String(!!workflowEnabled) });
+    return res.json({ status: 'success', data: { workflowEnabled: !!workflowEnabled } });
+  })
+);
+
 // 获取系统环境变量配置
 import { getEnv, saveSystemConfig, SYSTEM_CONFIG_KEYS } from '../config/system';
 
 router.get(
   '/system-config',
+  authorize('admin'),
   asyncHandler(async (_req, res) => {
     const env: Record<string, string> = {};
     for (const key of SYSTEM_CONFIG_KEYS) {
@@ -236,6 +268,7 @@ router.get(
 
 router.put(
   '/system-config',
+  authorize('admin'),
   asyncHandler(async (req, res) => {
     const { env } = req.body;
     if (typeof env !== 'object' || env === null) {

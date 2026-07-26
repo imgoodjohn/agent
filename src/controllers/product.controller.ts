@@ -101,8 +101,9 @@ export const listProducts = async (
     const where: any = {};
     if (search) {
       where.OR = [
-        { name: { contains: search as string } },
-        { description: { contains: search as string } },
+        { name: { contains: search as string, mode: 'insensitive' } },
+        { description: { contains: search as string, mode: 'insensitive' } },
+        { sku: { contains: search as string, mode: 'insensitive' } },
         { tags: { hasSome: [search as string] } },
       ];
     }
@@ -135,6 +136,13 @@ export const createProduct = async (
     const price = data.price ?? details.price ?? 0;
     const stock = data.stock ?? details.stock ?? 100;
     const category = data.category ?? details.category;
+
+    if (data.sku) {
+      const existingSku = await prisma.product.findUnique({ where: { sku: data.sku } });
+      if (existingSku) {
+        throw new AppError(409, t('errors.product_sku_exists'));
+      }
+    }
 
     const product = await prisma.product.create({
       data: {
@@ -203,6 +211,15 @@ export const updateProduct = async (
     const { id } = req.params;
     const data = updateProductSchema.parse(req.body);
 
+    if (data.sku) {
+      const existingSku = await prisma.product.findFirst({
+        where: { sku: data.sku, id: { not: id } },
+      });
+      if (existingSku) {
+        throw new AppError(409, t('errors.product_sku_exists'));
+      }
+    }
+
     const product = await prisma.product.update({
       where: { id },
       data,
@@ -269,6 +286,11 @@ export const deleteProduct = async (
 ) => {
   try {
     const { id } = req.params;
+
+    const relatedItems = await prisma.orderItem.count({ where: { productId: id } });
+    if (relatedItems > 0) {
+      throw new AppError(400, t('errors.product_has_orders'));
+    }
 
     await prisma.product.delete({
       where: { id },

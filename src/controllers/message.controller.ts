@@ -22,7 +22,7 @@ const sendMessageSchema = z.object({
 // 从最近客户消息采样，让 AI 判断目标语言
 async function detectCustomerLanguage(messages: any[], aiService: AIService): Promise<string> {
   const samples = messages
-    .filter((m: any) => m.from === 'customer' && m.content && !m.content.startsWith('['))
+    .filter((m: any) => m.from === 'customer' && m.content && !m.content?.startsWith('['))
     .slice(-5)
     .map((m: any) => m.content)
     .join('\n---\n');
@@ -44,7 +44,7 @@ export const sendMessage = async (
       where: { id: conversationId },
       include: {
         customer: {
-          select: { id: true, phoneNumber: true },
+          select: { id: true, phoneNumber: true, name: true },
         },
       },
     });
@@ -93,7 +93,7 @@ export const sendMessage = async (
       }
 
       const senderService = new WhatsAppSenderService();
-      const sendResult = await senderService.sendText(conversation.customer.phoneNumber, customerContent);
+      const sendResult = await senderService.sendText(conversation.customer.phoneNumber, customerContent, conversation.lastCustomerMessageAt || undefined);
       if (!sendResult.sent && !sendResult.testMode) {
         const errorMessage = sendResult.reason === 'window_closed'
           ? 'WhatsApp 24-hour conversation window is closed; use a template message instead'
@@ -103,7 +103,7 @@ export const sendMessage = async (
     }
 
     // Append message to conversation
-    const messages = conversation.messages as any[];
+    const messages = (conversation.messages as any[]) || [];
     const newMessage: any = {
       id: randomUUID(),
       from: sender,
@@ -119,20 +119,25 @@ export const sendMessage = async (
     messages.push(newMessage);
 
     // Update conversation
+    const updateData: any = {
+      messages: messages as any,
+      lastMessageAt: new Date(),
+      status: sender === 'agent' ? 'read' : 'unread',
+      assignedTo,
+      context: contextUpdate,
+    };
+    if (sender === 'customer') {
+      updateData.lastCustomerMessageAt = new Date();
+    }
     const updatedConversation = await prisma.conversation.update({
       where: { id: conversationId },
-      data: {
-        messages: messages as any,
-        lastMessageAt: new Date(),
-        status: sender === 'agent' ? 'read' : 'unread',
-        assignedTo,
-        context: contextUpdate,
-      },
+      data: updateData,
       include: {
         customer: {
           select: {
             id: true,
             phoneNumber: true,
+            name: true,
             tags: true,
           },
         },

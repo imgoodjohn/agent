@@ -3,6 +3,7 @@ import { logger } from '../utils/logger';
 import { WhatsAppSenderService } from './whatsappSender.service';
 import { messageVariableService } from './messageVariable.service';
 import { getWebSocketService } from './websocket.service';
+import { tagService } from './tag.service';
 
 export function isWorkflowEnabled(): boolean {
   return process.env.WORKFLOW_ENABLED !== 'false';
@@ -245,28 +246,32 @@ export class WorkflowService {
           const tag = payload.tag || '';
           if (!tag) return { success: false, error: 'Missing tag' };
           const resolvedTag = await messageVariableService.resolveVariables(tag, context);
+          const tagIds = await tagService.ensureTags([resolvedTag]);
+          const tagId = tagIds[0];
           const customer = await prisma.customer.findUnique({ where: { id: context.customerId } });
-          if (customer && Array.isArray(customer.tags) && !customer.tags.includes(resolvedTag)) {
+          if (customer && Array.isArray(customer.tags) && !customer.tags.includes(tagId)) {
             await prisma.customer.update({
               where: { id: context.customerId },
-              data: { tags: { push: resolvedTag } },
+              data: { tags: { push: tagId } },
             });
           }
-          return { success: true, data: { tag: resolvedTag } };
+          return { success: true, data: { tag: tagId } };
         }
 
         case 'remove_tag': {
           const tag = payload.tag || '';
           if (!tag) return { success: false, error: 'Missing tag' };
           const resolvedTag = await messageVariableService.resolveVariables(tag, context);
+          const tagId = await tagService.resolveTagId(resolvedTag);
+          const resolvedTagId = tagId || resolvedTag;
           const customer = await prisma.customer.findUnique({ where: { id: context.customerId } });
-          if (customer && Array.isArray(customer.tags) && customer.tags.includes(resolvedTag)) {
+          if (customer && Array.isArray(customer.tags) && customer.tags.includes(resolvedTagId)) {
             await prisma.customer.update({
               where: { id: context.customerId },
-              data: { tags: customer.tags.filter((t) => t !== resolvedTag) },
+              data: { tags: customer.tags.filter((t) => t !== resolvedTagId) },
             });
           }
-          return { success: true, data: { removed: resolvedTag } };
+          return { success: true, data: { removed: resolvedTagId } };
         }
 
         case 'set_customer_field': {
@@ -285,12 +290,13 @@ export class WorkflowService {
 
         case 'request_takeover': {
           const conversation = await this.findOrCreateConversation(context.customerId, context.conversationId);
+          const prevContext = (conversation.context as any) || {};
           const updated = await prisma.conversation.update({
             where: { id: conversation.id },
             data: {
               status: 'unread',
               assignedTo: null,
-              context: { aiHandling: false, requiresHuman: true, reason: payload.reason || 'workflow_request', language: '' },
+              context: { ...prevContext, aiHandling: false, requiresHuman: true, reason: payload.reason || 'workflow_request' },
             },
             include: { customer: { select: { phoneNumber: true, name: true } } },
           });
@@ -318,12 +324,13 @@ export class WorkflowService {
         case 'assign_to_user': {
           const userId = payload.userId;
           const conversation = await this.findOrCreateConversation(context.customerId, context.conversationId);
+          const prevContext = (conversation.context as any) || {};
           if (userId) {
             const user = await prisma.user.findUnique({ where: { id: userId } });
             if (!user) return { success: false, error: 'User not found' };
             const updated = await prisma.conversation.updateMany({
               where: { id: conversation.id, OR: [{ assignedTo: null }, { assignedTo: userId }] },
-              data: { status: 'unread', assignedTo: userId, context: { aiHandling: false, requiresHuman: false, reason: payload.reason || 'workflow_assign', language: '' } },
+              data: { status: 'unread', assignedTo: userId, context: { ...prevContext, aiHandling: false, requiresHuman: false, reason: payload.reason || 'workflow_assign' } },
             });
             if (updated.count === 0) {
               return { success: false, error: 'Conversation already assigned to another agent' };
@@ -370,7 +377,7 @@ export class WorkflowService {
 
         case 'set_priority': {
           const priority = Number(payload.priority);
-          if (Number.isNaN(priority)) return { success: false, error: 'Invalid priority' };
+          if (Number.isNaN(priority) || priority < 0 || priority > 5) return { success: false, error: 'Invalid priority, must be 0-5' };
           const conversation = await this.findOrCreateConversation(context.customerId, context.conversationId);
           const updated = await prisma.conversation.update({
             where: { id: conversation.id },
@@ -550,77 +557,140 @@ export class WorkflowService {
     });
   }
 
+  private async appendScheduledMessageToConversation(
+    customerId: string,
+    content: string,
+    metadata: any
+  ): Promise<void> {
+    try {
+      const conversation = await prisma.conversation.findFirst({
+        where: { customerId },
+        orderBy: { lastMessageAt: 'desc' },
+      });
+      if (!conversation) return;
+
+      const messages = (conversation.messages as any[]) || [];
+      const context = (conversation.context as any) || {};
+      messages.push({
+        id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+        from: 'ai',
+        type: 'text',
+        content,
+        contentZh: content,
+        language: context.language || 'auto',
+        timestamp: new Date().toISOString(),
+        read: false,
+        metadata,
+      });
+
+      const updated = await prisma.conversation.update({
+        where: { id: conversation.id },
+        data: { messages: messages as any, lastMessageAt: new Date() },
+        include: { customer: { select: { phoneNumber: true, name: true } } },
+      });
+
+      const wsService = getWebSocketService();
+      if (wsService) {
+        wsService.broadcastConversationUpdate(updated.id, { messages: updated.messages, lastMessageAt: updated.lastMessageAt });
+      }
+    } catch (error: any) {
+      logger.error('Append scheduled message to conversation failed', { customerId, error: error.message });
+    }
+  }
+
   async runScheduledMessages(): Promise<number> {
     if (!isWorkflowEnabled()) {
       logger.debug('Workflow scheduled messages are disabled');
       return 0;
     }
 
-    const pending = await prisma.scheduledMessage.findMany({
-      where: { sent: false, scheduledAt: { lte: new Date() } },
-      include: { customer: { select: { phoneNumber: true } } },
-      orderBy: { scheduledAt: 'asc' },
-    });
+    let total = 0;
+    let iterations = 0;
+    const maxIterations = 10;
+    let pending: any[] = [];
 
-    for (const msg of pending) {
-      try {
-        if (msg.type === 'workflow' && msg.ruleId) {
-          const context = (msg.context as { customerId?: string; orderId?: string; status?: string; conversationId?: string; executionId?: string }) || { customerId: msg.customerId };
-          await this.continueRuleExecution(msg.ruleId, msg.customerId, context, msg.actionIndex || 0, context.executionId);
+    do {
+      pending = await prisma.scheduledMessage.findMany({
+        where: { sent: false, scheduledAt: { lte: new Date() } },
+        include: { customer: { select: { phoneNumber: true } } },
+        orderBy: { scheduledAt: 'asc' },
+      });
+
+      if (pending.length === 0) break;
+
+      for (const msg of pending) {
+        try {
+          if (msg.type === 'workflow' && msg.ruleId) {
+            const context = (msg.context as { customerId?: string; orderId?: string; status?: string; conversationId?: string; executionId?: string }) || { customerId: msg.customerId };
+            await this.continueRuleExecution(msg.ruleId, msg.customerId, context, msg.actionIndex || 0, context.executionId);
+            await prisma.scheduledMessage.update({
+              where: { id: msg.id },
+              data: { sent: true, sentAt: new Date() },
+            });
+            continue;
+          }
+
+          const context = (msg.context as { customerId?: string; orderId?: string; status?: string }) || { customerId: msg.customerId };
+
+          if (msg.templateName) {
+            const rawParams = (msg.templateParams as any[] | null) || [];
+            const params = await messageVariableService.resolveTemplateParams(rawParams, context);
+            const sendResult = await this.sender.sendTemplate(msg.customer.phoneNumber, msg.templateName, undefined, params);
+            if (!sendResult.sent && !sendResult.testMode) {
+              const prevContext = (msg.context as any) || {};
+              await prisma.scheduledMessage.update({
+                where: { id: msg.id },
+                data: {
+                  sent: true,
+                  sentAt: new Date(),
+                  context: { ...prevContext, sendError: sendResult.reason || 'send_failed', sendErrorAt: new Date().toISOString() },
+                },
+              });
+              logger.warn('Scheduled template message failed', { messageId: msg.id, customerId: msg.customerId, reason: sendResult.reason });
+              continue;
+            }
+            await this.appendScheduledMessageToConversation(
+              msg.customerId,
+              msg.content || `[Template: ${msg.templateName}]`,
+              { scheduled: true, templateName: msg.templateName, ruleId: msg.ruleId }
+            );
+          } else {
+            const content = await messageVariableService.resolveVariables(msg.content, context);
+            const sendResult = await this.sender.sendText(msg.customer.phoneNumber, content);
+            if (!sendResult.sent && !sendResult.testMode) {
+              const prevContext = (msg.context as any) || {};
+              await prisma.scheduledMessage.update({
+                where: { id: msg.id },
+                data: {
+                  sent: true,
+                  sentAt: new Date(),
+                  context: { ...prevContext, sendError: sendResult.reason || 'send_failed', sendErrorAt: new Date().toISOString() },
+                },
+              });
+              logger.warn('Scheduled free-form message failed', { messageId: msg.id, customerId: msg.customerId, reason: sendResult.reason });
+              continue;
+            }
+            await this.appendScheduledMessageToConversation(
+              msg.customerId,
+              content,
+              { scheduled: true, ruleId: msg.ruleId }
+            );
+          }
+
           await prisma.scheduledMessage.update({
             where: { id: msg.id },
             data: { sent: true, sentAt: new Date() },
           });
-          continue;
+          logger.info('Scheduled message sent', { messageId: msg.id, customerId: msg.customerId });
+        } catch (error: any) {
+          logger.error('Send scheduled message failed', { messageId: msg.id, error: error.message });
         }
-
-        const context = (msg.context as { customerId?: string; orderId?: string; status?: string }) || { customerId: msg.customerId };
-
-        if (msg.templateName) {
-          const rawParams = (msg.templateParams as any[] | null) || [];
-          const params = await messageVariableService.resolveTemplateParams(rawParams, context);
-          const sendResult = await this.sender.sendTemplate(msg.customer.phoneNumber, msg.templateName, undefined, params);
-          if (!sendResult.sent && !sendResult.testMode) {
-            const prevContext = (msg.context as any) || {};
-            await prisma.scheduledMessage.update({
-              where: { id: msg.id },
-              data: {
-                sent: true,
-                sentAt: new Date(),
-                context: { ...prevContext, sendError: sendResult.reason || 'send_failed', sendErrorAt: new Date().toISOString() },
-              },
-            });
-            logger.warn('Scheduled template message failed', { messageId: msg.id, customerId: msg.customerId, reason: sendResult.reason });
-            continue;
-          }
-        } else {
-          const content = await messageVariableService.resolveVariables(msg.content, context);
-          const sendResult = await this.sender.sendText(msg.customer.phoneNumber, content);
-          if (!sendResult.sent && !sendResult.testMode) {
-            const prevContext = (msg.context as any) || {};
-            await prisma.scheduledMessage.update({
-              where: { id: msg.id },
-              data: {
-                sent: true,
-                sentAt: new Date(),
-                context: { ...prevContext, sendError: sendResult.reason || 'send_failed', sendErrorAt: new Date().toISOString() },
-              },
-            });
-            logger.warn('Scheduled free-form message failed', { messageId: msg.id, customerId: msg.customerId, reason: sendResult.reason });
-            continue;
-          }
-        }
-
-        await prisma.scheduledMessage.update({
-          where: { id: msg.id },
-          data: { sent: true, sentAt: new Date() },
-        });
-        logger.info('Scheduled message sent', { messageId: msg.id, customerId: msg.customerId });
-      } catch (error: any) {
-        logger.error('Send scheduled message failed', { messageId: msg.id, error: error.message });
       }
-    }
 
-    return pending.length;
+      total += pending.length;
+      iterations++;
+    } while (pending.length > 0 && iterations < maxIterations);
+
+    return total;
   }
 }

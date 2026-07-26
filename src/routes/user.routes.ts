@@ -4,7 +4,11 @@ import * as userController from '../controllers/user.controller';
 
 const router = Router();
 
-router.use(authenticate, authorize('admin'));
+router.use(authenticate);
+
+router.get('/agents', userController.listAgents);
+
+router.use(authorize('admin'));
 
 router.get('/', userController.listUsers);
 router.post('/', userController.createUser);

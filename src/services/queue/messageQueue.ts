@@ -99,6 +99,27 @@ class WhatsAppQueue {
     return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
   }
 
+  // 从 tool 执行结果中提取订单上下文，便于后续多轮对话继续跟踪该订单
+  private extractOrderContext(toolCalls: any[] = []): { orderId?: string; orderStatus?: string } {
+    const orderContext: { orderId?: string; orderStatus?: string } = {};
+    for (const call of toolCalls) {
+      if (call?.name === 'create_order' && call?.result?.success && call?.result?.data?.id) {
+        orderContext.orderId = call.result.data.id;
+        orderContext.orderStatus = call.result.data.status || orderContext.orderStatus;
+      }
+      if (call?.name === 'update_order_status' && call?.result?.success && call?.result?.data?.id) {
+        orderContext.orderId = call.result.data.id;
+        orderContext.orderStatus = call.result.data.status || orderContext.orderStatus;
+      }
+      if (call?.name === 'check_order_status' && call?.result?.success && call?.result?.data?.[0]?.id) {
+        const order = call.result.data[0];
+        orderContext.orderId = order.id;
+        orderContext.orderStatus = order.status || orderContext.orderStatus;
+      }
+    }
+    return orderContext;
+  }
+
   private async processQueue(): Promise<void> {
     if (this.processing || this.currentProcessing >= this.concurrency) {
       return;
@@ -222,7 +243,7 @@ class WhatsAppQueue {
 
     let messages: any[] = (conversation?.messages as any[]) || [];
     let requiresHuman = false;
-    let lastCustomerMessageAt = new Date();
+    let lastCustomerMessageAt: Date = new Date();
 
     // 清除该客户之前挂起的等待超时定时器
     const existingWait = this.pendingWaits.get(customer.id);
@@ -244,6 +265,77 @@ class WhatsAppQueue {
 
     if (parts.length === 0) return;
 
+    const prevContext = (conversation?.context as any) || {};
+    // 如果会话已经由人工接管或明确要求人工处理，不再走 AI 自动回复
+    const isHumanHandling = !!conversation?.assignedTo || prevContext.aiHandling === false;
+    if (isHumanHandling) {
+      const humanCustomerMessages: any[] = [];
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        const messageId = partToMessageId.get(i) || this.generateId();
+        humanCustomerMessages.push(this.buildCustomerMessageFromPart(part, messageId, batchSize));
+      }
+      const lastTs = humanCustomerMessages[humanCustomerMessages.length - 1]?.timestamp;
+      const lastCustomerMessageAt2 = lastTs ? new Date(lastTs) : new Date();
+      const requiresHuman2 = !conversation?.assignedTo;
+      const context2 = {
+        ...prevContext,
+        aiHandling: false,
+        requiresHuman: requiresHuman2,
+        reason: requiresHuman2 ? (prevContext.reason || 'human_required') : '',
+        language: prevContext.language || 'auto',
+        waitForCustomerUntil: undefined,
+      };
+      const allMessages = [...messages, ...humanCustomerMessages];
+      let updatedConversation2: any;
+      if (conversation) {
+        updatedConversation2 = await prisma.conversation.update({
+          where: { id: conversation.id },
+          data: {
+            messages: allMessages as any,
+            status: 'unread',
+            lastMessageAt: new Date(),
+            lastCustomerMessageAt: lastCustomerMessageAt2,
+            context: context2,
+          },
+        });
+      } else {
+        updatedConversation2 = await prisma.conversation.create({
+          data: {
+            customerId: customer.id,
+            messages: allMessages,
+            status: 'unread',
+            lastMessageAt: new Date(),
+            lastCustomerMessageAt: lastCustomerMessageAt2,
+            context: context2,
+          },
+        });
+      }
+      const wsService = getWebSocketService();
+      if (wsService) {
+        wsService.broadcastConversationUpdate(updatedConversation2.id, {
+          status: 'unread',
+          aiHandling: false,
+          requiresHuman: requiresHuman2,
+          language: context2.language,
+        });
+        for (const m of humanCustomerMessages) {
+          wsService.broadcastNewMessage(updatedConversation2.id, m);
+        }
+        if (requiresHuman2) {
+          wsService.broadcastToAllAgents('conversation:needsHuman', {
+            conversation: updatedConversation2,
+            conversationId: updatedConversation2.id,
+            customerId: customer.id,
+            customerPhone: customer.phoneNumber,
+            customerName: customer.name,
+            reason: prevContext.reason || 'human_required',
+          });
+        }
+      }
+      return;
+    }
+
     const history = this.buildHistory(messages);
     const result = await this.chat.processMessage(customer.id, parts, history);
     requiresHuman = result.requiresHuman;
@@ -260,6 +352,14 @@ class WhatsAppQueue {
       customerMessages.push(this.buildCustomerMessage(firstMessage?.id, (firstMessage?.type || 'text') as string, result, batchSize));
     }
 
+    // Use the timestamp of the last customer message for the 24h window reference
+    if (customerMessages.length > 0) {
+      const lastTs = customerMessages[customerMessages.length - 1].timestamp;
+      if (lastTs) lastCustomerMessageAt = new Date(lastTs);
+    }
+
+    const orderContext = this.extractOrderContext(result.toolCalls);
+
     // 如果 AI 判断客户还没说完，只保存客户消息，不回复，等超时后自动生成最终回复
     let aiMessages: any[] = [];
     let context: any = null;
@@ -275,10 +375,12 @@ class WhatsAppQueue {
       waitSeconds = cfg?.waitForCustomerMaxSeconds ?? 10;
       const waitUntil = Date.now() + waitSeconds * 1000;
       context = {
+        ...prevContext,
+        ...orderContext,
         aiHandling: true,
         requiresHuman: false,
         waitForCustomerUntil: waitUntil,
-        language: result.language,
+        language: result.language || prevContext.language || 'auto',
       };
       this.scheduleWaitTimeout(phone, customer.id, conversation.id, waitSeconds);
     } else {
@@ -309,10 +411,13 @@ class WhatsAppQueue {
         aiMessages = [];
         messages = [...messages, ...customerMessages];
         context = {
+          ...prevContext,
+          ...orderContext,
           aiHandling: false,
           requiresHuman: true,
           reason: `send_failed:${sendFailureReason}`,
-          language: result.language,
+          language: result.language || prevContext.language || 'auto',
+          waitForCustomerUntil: undefined,
         };
       } else {
         aiMessages = this.buildAiMessages(result);
@@ -324,17 +429,20 @@ class WhatsAppQueue {
     let updatedConversationId = conversation?.id;
     if (!context) {
       context = {
+        ...prevContext,
+        ...orderContext,
         aiHandling: !requiresHuman,
         requiresHuman: !!requiresHuman,
         reason: result.requiresHumanReason || '',
-        language: result.language,
+        language: result.language || prevContext.language || 'auto',
+        waitForCustomerUntil: undefined,
       };
     }
     if (conversation) {
       await prisma.conversation.update({
         where: { id: conversation.id },
         data: {
-          messages: { set: messages },
+          messages: messages as any,
           status: 'unread',
           lastMessageAt: new Date(),
           lastCustomerMessageAt,
@@ -426,9 +534,10 @@ class WhatsAppQueue {
 
     const messages = (conversation.messages as any[]) || [];
     const history = this.buildHistory(messages);
+    const contextLang = (conversation.context as any)?.language;
 
     logger.info('Generating final reply after wait timeout', { customerId, phone });
-    const result = await this.chat.forceFinalReply(customerId, history, 'auto');
+    const result = await this.chat.forceFinalReply(customerId, history, contextLang || 'auto');
 
     if (result.waitForCustomer) {
       logger.warn('forceFinalReply still returned waitForCustomer, ignoring', { customerId, phone });
@@ -459,17 +568,23 @@ class WhatsAppQueue {
     if (!allSent) return;
 
     const updatedMessages = [...messages, ...aiMessages];
+    const prevContext2 = (conversation.context as any) || {};
+    const orderContext = this.extractOrderContext(result.toolCalls);
 
     await prisma.conversation.update({
       where: { id: conversationId },
       data: {
-        messages: { set: updatedMessages },
+        messages: updatedMessages as any,
         lastMessageAt: new Date(),
+        status: 'unread',
         context: {
+          ...prevContext2,
+          ...orderContext,
           aiHandling: !result.requiresHuman,
           requiresHuman: !!result.requiresHuman,
           reason: result.requiresHumanReason || '',
           language: result.language,
+          waitForCustomerUntil: undefined,
         },
       },
     });
@@ -557,6 +672,25 @@ class WhatsAppQueue {
     };
   }
 
+  private buildCustomerMessageFromPart(part: any, messageId: string, batchSize: number): any {
+    const type = this.normalizeCustomerMessageType(part.type);
+    let content = part.content || '';
+    if (type === 'voice') content = part.content || '[语音消息]';
+    if (type === 'image') content = part.caption ? `[图片] ${part.caption}` : '[图片]';
+    return {
+      id: messageId || this.generateId(),
+      from: 'customer',
+      type,
+      content,
+      contentZh: content,
+      audioUrl: part.audioUrl,
+      imageUrl: part.imageUrl,
+      timestamp: new Date().toISOString(),
+      read: false,
+      metadata: { batchSize },
+    };
+  }
+
   private buildCustomerMessage(messageId: string, messageType: string, result: any, batchSize: number): any {
     return {
       id: messageId || this.generateId(),
@@ -609,9 +743,9 @@ class WhatsAppQueue {
   private buildHistory(messages: any[]): any[] {
     if (!Array.isArray(messages)) return [];
     return messages
-      .filter((m) => (m.from === 'customer' || m.from === 'ai') && (m.content || m.contentZh || m.parts?.length))
+      .filter((m) => (m.from === 'customer' || m.from === 'ai' || m.from === 'agent') && (m.content || m.contentZh || m.parts?.length))
       .map((m) => {
-        let content = m.content || m.contentZh || '';
+        let content = m.customerContent || m.content || m.contentZh || '';
         if (m.parts && m.parts.length > 0) {
           content = m.parts
             .map((p: any) => {

@@ -39,6 +39,23 @@ export const listUsers = async (
   }
 };
 
+export const listAgents = async (
+  _req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const agents = await prisma.user.findMany({
+      where: { isActive: true, role: { in: ['agent', 'admin'] } },
+      orderBy: { name: 'asc' },
+      select: { id: true, email: true, name: true, role: true },
+    });
+    res.json({ status: 'success', data: { users: serializeDecimals(agents) } });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 export const createUser = async (
   req: AuthRequest,
   res: Response,
@@ -81,6 +98,20 @@ export const updateUser = async (
     const { id } = req.params;
     const data = updateUserSchema.parse(req.body);
 
+    const existingUser = await prisma.user.findUnique({ where: { id } });
+    if (!existingUser) {
+      throw new AppError(404, 'User not found');
+    }
+
+    if (data.email) {
+      const existing = await prisma.user.findFirst({
+        where: { email: data.email, id: { not: id } },
+      });
+      if (existing) {
+        throw new AppError(409, 'Email already exists');
+      }
+    }
+
     const updateData: any = { ...data };
     if (data.password) {
       updateData.passwordHash = await bcrypt.hash(data.password, parseInt(process.env.BCRYPT_ROUNDS || '10'));
@@ -107,6 +138,23 @@ export const deleteUser = async (
 ) => {
   try {
     const { id } = req.params;
+
+    if (id === req.userId) {
+      throw new AppError(409, 'Cannot delete your own account');
+    }
+
+    const existing = await prisma.user.findUnique({ where: { id } });
+    if (!existing) {
+      throw new AppError(404, 'User not found');
+    }
+
+    if (existing.role === 'admin') {
+      const adminCount = await prisma.user.count({ where: { role: 'admin', isActive: true } });
+      if (adminCount <= 1) {
+        throw new AppError(409, 'Cannot delete the last active admin');
+      }
+    }
+
     await prisma.user.delete({ where: { id } });
     logger.info('User deleted', { userId: id, by: req.userId });
     res.json({ status: 'success', message: 'User deleted' });

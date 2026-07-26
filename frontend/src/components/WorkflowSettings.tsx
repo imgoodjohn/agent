@@ -206,12 +206,12 @@ export default function WorkflowSettings() {
     try {
       const [rulesRes, envRes, customersRes, usersRes] = await Promise.all([
         api.get('/workflows/rules'),
-        api.get('/settings/system-config'),
+        api.get('/settings/workflow-enabled'),
         api.get('/customers?limit=500'),
-        api.get('/users'),
+        api.get('/users/agents'),
       ])
       setRules(rulesRes.data.rules)
-      setWorkflowEnabled(envRes.data.env.WORKFLOW_ENABLED !== 'false')
+      setWorkflowEnabled(envRes.data.workflowEnabled !== false)
       setCustomers(customersRes.data.customers || [])
       setUsers(usersRes.data.users || [])
     } catch (error) {
@@ -340,7 +340,7 @@ export default function WorkflowSettings() {
   const toggleWorkflow = async (checked: boolean) => {
     setWorkflowLoading(true)
     try {
-      await api.put('/settings/system-config', { env: { WORKFLOW_ENABLED: String(checked) } })
+      await api.put('/settings/workflow-enabled', { workflowEnabled: checked })
       setWorkflowEnabled(checked)
       message.success(checked ? '工作流已启用' : '工作流已禁用')
     } catch {

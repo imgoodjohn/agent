@@ -16,6 +16,7 @@
   "invalid_2fa_token": "Invalid 2FA token",
   "conversation_already_taken": "Conversation already taken by another agent",
   "insufficient_stock": "Insufficient stock for product",
+  "product_has_orders": "This product is used by existing orders and cannot be deleted",
   "missing_required_fields": "Missing required fields",
   "missing_whatsapp_fields": "Missing required WhatsApp fields"
 }

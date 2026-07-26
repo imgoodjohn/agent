@@ -13,15 +13,8 @@ interface WhatsAppMediaResponse {
 }
 
 export class WhatsAppMediaService {
-  private accessToken?: string;
-
-  // 获取 WhatsApp 访问令牌
+  // 获取 WhatsApp 访问令牌（每次都从数据库读取，避免 token 更新后仍用旧缓存）
   async getAccessToken(): Promise<string> {
-    if (this.accessToken) {
-      return this.accessToken;
-    }
-
-    // 从数据库读取配置
     const config = await prisma.integrationConfig.findFirst({
       where: { isActive: true },
     });
@@ -30,8 +23,7 @@ export class WhatsAppMediaService {
       throw new Error('WhatsApp access token not configured');
     }
 
-    this.accessToken = config.whatsappAccessToken;
-    return this.accessToken;
+    return config.whatsappAccessToken;
   }
 
   // 获取媒体文件元数据（包含下载URL）

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { basename } from 'path';
-import { authenticate } from '../middleware/auth';
+import { validate } from 'node-cron';
+import { authenticate, authorize } from '../middleware/auth';
 import { getCronService } from '../services/cron.service';
 import { CronConfigService } from '../services/cronConfig.service';
 import { BackupService } from '../services/backup.service';
@@ -12,6 +13,7 @@ const backupService = new BackupService();
 const cronConfigService = new CronConfigService();
 
 router.use(authenticate);
+router.use(authorize('admin'));
 
 router.post('/run-follow-ups', async (_req, res, next) => {
   try {
@@ -63,6 +65,9 @@ router.get('/configs', async (_req, res, next) => {
 router.put('/configs/:id', async (req, res, next) => {
   try {
     const { schedule, enabled, threshold, description } = req.body;
+    if (schedule !== undefined && !validate(schedule)) {
+      return res.status(400).json({ status: 'error', message: 'Invalid cron schedule' });
+    }
     const config = await cronConfigService.update(req.params.id, { schedule, enabled, threshold, description });
     res.json({ status: 'success', data: { config } });
   } catch (error) {

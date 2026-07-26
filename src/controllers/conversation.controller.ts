@@ -56,6 +56,7 @@ export const createConversation = async (
           select: {
             id: true,
             phoneNumber: true,
+            name: true,
             tags: true,
           },
         },
@@ -93,6 +94,7 @@ export const getConversationById = async (
           select: {
             id: true,
             phoneNumber: true,
+            name: true,
             tags: true,
           },
         },
@@ -132,12 +134,13 @@ export const listConversations = async (
         where,
         skip,
         take: limitNum,
-        orderBy: { createdAt: 'desc' },
+        orderBy: { lastMessageAt: 'desc' },
         include: {
           customer: {
             select: {
               id: true,
               phoneNumber: true,
+              name: true,
               tags: true,
             },
           },

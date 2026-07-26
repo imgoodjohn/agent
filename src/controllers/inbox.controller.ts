@@ -285,9 +285,12 @@ export const updateConversationStatus = async (
       where: { id },
       select: { messages: true },
     });
+    if (!existing) {
+      throw new AppError(404, t('errors.conversation_not_found'));
+    }
 
     const updatedMessages =
-      existing?.messages && Array.isArray(existing.messages)
+      existing.messages && Array.isArray(existing.messages)
         ? existing.messages.map((m: any) => ({
             ...m,
             read: m.from === 'customer' ? true : m.read,
@@ -302,6 +305,7 @@ export const updateConversationStatus = async (
           select: {
             id: true,
             phoneNumber: true,
+            name: true,
             tags: true,
           },
         },
@@ -350,14 +354,30 @@ export const assignConversation = async (
       }
     }
 
+    const existing = await prisma.conversation.findUnique({
+      where: { id },
+      select: { context: true },
+    });
+    if (!existing) {
+      throw new AppError(404, t('errors.conversation_not_found'));
+    }
+    const prevContext = (existing.context as any) || {};
+
     const conversation = await prisma.conversation.update({
       where: { id },
-      data: { assignedTo },
+      data: {
+        assignedTo,
+        status: assignedTo ? 'unread' : prevContext.status || 'unread',
+        context: assignedTo
+          ? { ...prevContext, aiHandling: false, requiresHuman: false, assignedBy: 'manual' }
+          : prevContext,
+      },
       include: {
         customer: {
           select: {
             id: true,
             phoneNumber: true,
+            name: true,
             tags: true,
           },
         },
@@ -379,8 +399,16 @@ export const assignConversation = async (
     });
 
     const ws = getWebSocketService();
-    if (ws && assignedTo) {
-      ws.notifyAssignment(assignedTo, conversation);
+    if (ws) {
+      if (assignedTo) {
+        ws.notifyAssignment(assignedTo, conversation);
+      }
+      ws.broadcastConversationUpdate(id, {
+        assignedTo,
+        status: conversation.status,
+        aiHandling: false,
+        requiresHuman: false,
+      });
     }
 
     res.json({
@@ -401,6 +429,11 @@ export const updateConversationPriority = async (
   try {
     const { id } = req.params;
     const { priority } = updatePrioritySchema.parse(req.body);
+
+    const existing = await prisma.conversation.findUnique({ where: { id } });
+    if (!existing) {
+      throw new AppError(404, t('errors.conversation_not_found'));
+    }
 
     const conversation = await prisma.conversation.update({
       where: { id },
@@ -493,25 +526,57 @@ export const batchUpdateConversations = async (
       value: z.any(),
     }).parse(req.body);
 
-    const updateData: any = {};
-    updateData[action] = value;
+    let count = 0;
 
-    const result = await prisma.conversation.updateMany({
-      where: {
-        id: { in: conversationIds },
-      },
-      data: updateData,
-    });
+    if (action === 'assignedTo') {
+      const assignedTo = value === null ? null : z.string().uuid().parse(value);
+      if (assignedTo) {
+        const user = await prisma.user.findUnique({ where: { id: assignedTo } });
+        if (!user) {
+          throw new AppError(404, t('errors.user_not_found'));
+        }
+      }
+      const conversations = await prisma.conversation.findMany({
+        where: { id: { in: conversationIds } },
+        select: { id: true, context: true },
+      });
+      await prisma.$transaction(
+        conversations.map((c) => {
+          const prevContext = (c.context as any) || {};
+          return prisma.conversation.update({
+            where: { id: c.id },
+            data: {
+              assignedTo,
+              status: 'unread',
+              context: { ...prevContext, aiHandling: false, requiresHuman: false, assignedBy: 'batch' },
+            },
+          });
+        })
+      );
+      count = conversations.length;
+    } else {
+      let updateData: any;
+      if (action === 'status') {
+        updateData = { status: z.enum(['unread', 'read', 'processing']).parse(value) };
+      } else {
+        updateData = { priority: z.number().min(0).max(5).parse(value) };
+      }
+      const result = await prisma.conversation.updateMany({
+        where: { id: { in: conversationIds } },
+        data: updateData,
+      });
+      count = result.count;
+    }
 
     logger.info('Batch conversations updated', {
-      count: result.count,
+      count,
       action,
       userId: req.userId,
     });
 
     res.json({
       status: 'success',
-      data: { count: result.count },
+      data: { count },
     });
   } catch (error) {
     return next(error);
@@ -531,7 +596,10 @@ export const switchToAI = async (
       where: { id },
       select: { context: true },
     });
-    const prevContext = (existing?.context as any) || {};
+    if (!existing) {
+      throw new AppError(404, t('errors.conversation_not_found'));
+    }
+    const prevContext = (existing.context as any) || {};
 
     const conversation = await prisma.conversation.update({
       where: { id },

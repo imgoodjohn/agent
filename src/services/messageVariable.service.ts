@@ -15,7 +15,7 @@ export class MessageVariableService {
 
     for (const varName of vars) {
       const value = await this.getVariableValue(varName, context);
-      result = result.replace(new RegExp(`\\\\{\\\\{${this.escapeRegex(varName)}\\\\}\\\\}`, 'g'), value);
+      result = result.replace(new RegExp(`\\{\\{${this.escapeRegex(varName)}\\}\\}`, 'g'), value);
     }
 
     return result;
@@ -37,7 +37,7 @@ export class MessageVariableService {
   }
 
   private extractVariables(text: string): string[] {
-    const matches = text.match(/\\{\\{([\\w.]+)\\}\\}/g);
+    const matches = text.match(/\{\{([\w.]+)\}\}/g);
     if (!matches) return [];
     return [...new Set(matches.map((m) => m.replace(/[{}]/g, '')))];
   }

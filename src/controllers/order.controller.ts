@@ -9,11 +9,13 @@ import { serializeDecimals } from '../utils/serialize';
 import { WorkflowService } from '../services/workflow.service';
 
 // Validation schemas
+const allowedOrderStatuses = ['pending', 'paid', 'shipped', 'delivered', 'cancelled'] as const;
+
 const createOrderSchema = z.object({
   customerId: z.string().uuid(),
   productId: z.string().uuid().optional(),
   orderType: z.enum(['sale', 'appointment', 'delivery']).optional().default('sale'),
-  orderStatus: z.string().max(50).optional(),
+  orderStatus: z.enum(allowedOrderStatuses as any).optional(),
   quantity: z.number().int().min(1).default(1),
   shippingAddress: z.string().optional(),
   consultedSku: z.string().optional(),
@@ -83,37 +85,41 @@ export const createOrder = async (
         price: unitPrice,
         subtotal: totalAmount,
       });
-
-      await prisma.product.update({
-        where: { id: productId },
-        data: { stock: { decrement: quantity } },
-      });
     }
 
     const orderNumber = `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
-    const order = await prisma.order.create({
-      data: {
-        orderNumber,
-        customerId,
-        orderType,
-        totalAmount,
-        status: orderStatus || 'pending',
-        shippingAddress,
-        consultedSku,
-        summary,
-        phoneNumber: phoneNumber || customer.phoneNumber,
-        notes,
-        items: orderItems.length > 0 ? { create: orderItems } : undefined,
-      },
-      include: {
-        customer: {
-          select: { id: true, phoneNumber: true },
+    const order = await prisma.$transaction(async (tx) => {
+      if (orderItems.length > 0) {
+        await tx.product.update({
+          where: { id: orderItems[0].productId },
+          data: { stock: { decrement: orderItems[0].quantity } },
+        });
+      }
+
+      return tx.order.create({
+        data: {
+          orderNumber,
+          customerId,
+          orderType,
+          totalAmount,
+          status: orderStatus || 'pending',
+          shippingAddress,
+          consultedSku,
+          summary,
+          phoneNumber: phoneNumber || customer.phoneNumber,
+          notes,
+          items: orderItems.length > 0 ? { create: orderItems } : undefined,
         },
-        items: {
-          include: { product: true },
+        include: {
+          customer: {
+            select: { id: true, phoneNumber: true, name: true },
+          },
+          items: {
+            include: { product: true },
+          },
         },
-      },
+      });
     });
 
     logger.info('Order created', {
@@ -157,7 +163,7 @@ export const getOrderById = async (
       where: { id },
       include: {
         customer: {
-          select: { id: true, phoneNumber: true },
+          select: { id: true, phoneNumber: true, name: true },
         },
         items: {
           include: { product: true },
@@ -239,8 +245,8 @@ export const listOrders = async (
     if (orderType) where.orderType = orderType;
     if (search) {
       where.OR = [
-        { orderNumber: { contains: search } },
-        { customer: { phoneNumber: { contains: search } } },
+        { orderNumber: { contains: search, mode: 'insensitive' } },
+        { customer: { phoneNumber: { contains: search, mode: 'insensitive' } } },
       ];
     }
 
@@ -300,6 +306,15 @@ export const updateOrderStatus = async (
 
     if (!status) {
       throw new AppError(400, t('validation.required_field'));
+    }
+
+    if (!allowedOrderStatuses.includes(status as any)) {
+      throw new AppError(400, `Invalid order status: ${status}`);
+    }
+
+    const existing = await prisma.order.findUnique({ where: { id } });
+    if (!existing) {
+      throw new AppError(404, t('errors.order_not_found'));
     }
 
     const order = await prisma.order.update({

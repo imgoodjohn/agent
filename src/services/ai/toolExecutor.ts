@@ -225,38 +225,45 @@ export class ToolExecutor {
     return score;
   }
 
-  // 查询订单状态
+  // 查询订单状态（必须绑定当前已验证客户）
   async checkOrderStatus(params: {
+    customerId: string;
     orderId?: string;
     phoneNumber?: string;
   }): Promise<ToolResult> {
     try {
-      const { orderId, phoneNumber } = params;
+      const { customerId, orderId, phoneNumber } = params;
 
-      if (!orderId && !phoneNumber) {
+      if (!customerId) {
         return {
           success: false,
-          error: 'orderId or phoneNumber is required',
+          error: 'customerId is required',
         };
       }
 
-      logger.debug('Checking order status', { orderId, phoneNumber });
+      const customer = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { phoneNumber: true },
+      });
+      if (!customer) {
+        return { success: false, error: 'Customer not found' };
+      }
+
+      // 如果模型显式传了手机号，必须和当前已验证客户一致
+      if (phoneNumber && phoneNumber !== customer.phoneNumber) {
+        return { success: false, error: 'Phone number does not match the current customer' };
+      }
+
+      logger.debug('Checking order status', { customerId, orderId, phoneNumber: customer.phoneNumber });
+
+      const where: any = { customerId };
+      if (orderId) {
+        where.id = orderId;
+      }
 
       const orders = await prisma.order.findMany({
-        where: orderId
-          ? { id: orderId }
-          : {
-              customer: {
-                phoneNumber,
-              },
-            },
+        where,
         include: {
-          customer: {
-            select: {
-              phoneNumber: true,
-              name: true,
-            },
-          },
           items: {
             include: {
               product: {
@@ -710,13 +717,18 @@ export class ToolExecutor {
       }
 
       const method = config.method?.toUpperCase() === 'POST' ? 'post' : 'get';
-      const body = config.bodyTemplate
-        ? JSON.parse(
-            config.bodyTemplate
-              .replace(/\{\{query\}\}/g, query)
-              .replace(/\{\{limit\}\}/g, String(limit))
-          )
-        : undefined;
+      let body: any;
+      if (config.bodyTemplate) {
+        const rendered = config.bodyTemplate
+          .replace(/\{\{query\}\}/g, query)
+          .replace(/\{\{limit\}\}/g, String(limit));
+        try {
+          body = JSON.parse(rendered);
+        } catch (error: any) {
+          logger.error('External network body template is not valid JSON', { bodyTemplate: config.bodyTemplate, error: error.message });
+          return { success: false, error: 'External network body template is not valid JSON' };
+        }
+      }
 
       const response =
         method === 'post'
@@ -755,7 +767,7 @@ export class ToolExecutor {
         orderBy: { updatedAt: 'desc' },
         take: limit,
       });
-      return { success: true, data: rows.map((r) => ({ content: r.content, tags: r.tags, updatedAt: r.updatedAt })) };
+      return { success: true, data: rows.map((r) => ({ id: r.id, content: r.content, tags: r.tags })) };
     } catch (error: any) {
       logger.error('Get customer memory failed', { error: error.message, params });
       return { success: false, error: error.message };
@@ -834,8 +846,19 @@ export class ToolExecutor {
         return { success: false, error: 'Customer phone number not found' };
       }
 
+      const conversation = await prisma.conversation.findFirst({
+        where: { customerId },
+        orderBy: { lastMessageAt: 'desc' },
+        select: { lastCustomerMessageAt: true },
+      });
+
       const sender = new WhatsAppSenderService();
-      const result = await sender.sendImage(customer.phoneNumber, product.imageUrl, caption || product.name, new Date());
+      const result = await sender.sendImage(
+        customer.phoneNumber,
+        product.imageUrl,
+        caption || product.name,
+        conversation?.lastCustomerMessageAt || undefined
+      );
       const isTestMode = (result as any).testMode === true;
       return { success: result.sent || isTestMode, data: { productId: product.id, imageUrl: product.imageUrl, ...result } };
     } catch (error: any) {
@@ -905,7 +928,7 @@ export class ToolExecutor {
       const { customerId } = params;
       const customer = await prisma.customer.findUnique({
         where: { id: customerId },
-        select: { id: true, name: true, phoneNumber: true, email: true, notes: true, tags: true, createdAt: true },
+        select: { name: true, phoneNumber: true, email: true, notes: true },
       });
       if (!customer) return { success: false, error: 'Customer not found' };
       return { success: true, data: customer };

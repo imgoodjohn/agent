@@ -160,7 +160,7 @@ function Canvas({ selected }: { selected?: WorkflowRule }) {
   const [users, setUsers] = useState<{ id: string; email: string; name?: string }[]>([])
 
   useEffect(() => {
-    api.get('/users').then((res) => setUsers(res.data.users || [])).catch(() => {})
+    api.get('/users/agents').then((res) => setUsers(res.data.users || [])).catch(() => {})
   }, [])
 
   useEffect(() => {
