@@ -834,8 +834,19 @@ export class ToolExecutor {
         return { success: false, error: 'Customer phone number not found' };
       }
 
+      const conversation = await prisma.conversation.findFirst({
+        where: { customerId },
+        orderBy: { lastMessageAt: 'desc' },
+        select: { lastCustomerMessageAt: true },
+      });
+
       const sender = new WhatsAppSenderService();
-      const result = await sender.sendImage(customer.phoneNumber, product.imageUrl, caption || product.name, new Date());
+      const result = await sender.sendImage(
+        customer.phoneNumber,
+        product.imageUrl,
+        caption || product.name,
+        conversation?.lastCustomerMessageAt || undefined
+      );
       const isTestMode = (result as any).testMode === true;
       return { success: result.sent || isTestMode, data: { productId: product.id, imageUrl: product.imageUrl, ...result } };
     } catch (error: any) {

@@ -208,7 +208,7 @@ export default function WorkflowSettings() {
         api.get('/workflows/rules'),
         api.get('/settings/system-config'),
         api.get('/customers?limit=500'),
-        api.get('/users'),
+        api.get('/users/agents'),
       ])
       setRules(rulesRes.data.rules)
       setWorkflowEnabled(envRes.data.env.WORKFLOW_ENABLED !== 'false')

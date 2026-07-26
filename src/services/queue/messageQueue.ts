@@ -222,7 +222,7 @@ class WhatsAppQueue {
 
     let messages: any[] = (conversation?.messages as any[]) || [];
     let requiresHuman = false;
-    let lastCustomerMessageAt = new Date();
+    let lastCustomerMessageAt: Date = new Date();
 
     // 清除该客户之前挂起的等待超时定时器
     const existingWait = this.pendingWaits.get(customer.id);
@@ -258,6 +258,12 @@ class WhatsAppQueue {
     } else {
       // Fallback for single-part results without the per-part array
       customerMessages.push(this.buildCustomerMessage(firstMessage?.id, (firstMessage?.type || 'text') as string, result, batchSize));
+    }
+
+    // Use the timestamp of the last customer message for the 24h window reference
+    if (customerMessages.length > 0) {
+      const lastTs = customerMessages[customerMessages.length - 1].timestamp;
+      if (lastTs) lastCustomerMessageAt = new Date(lastTs);
     }
 
     // 如果 AI 判断客户还没说完，只保存客户消息，不回复，等超时后自动生成最终回复

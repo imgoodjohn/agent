@@ -157,7 +157,7 @@ class AIController {
             confidence: result.confidence,
             customerPhone: customer?.phoneNumber,
             customerName: customer?.name,
-            lastMessage: result.content.substring(0, 100), // 预览
+            lastMessage: result.content?.substring(0, 100) || '', // 预览
           });
 
           // 同时更新会话状态（已读/未读只用 unread/read，处理状态走 context）
@@ -327,7 +327,7 @@ class AIController {
             confidence: result.confidence,
             customerPhone: customer?.phoneNumber,
             customerName: customer?.name,
-            lastMessage: result.content.substring(0, 100),
+            lastMessage: result.content?.substring(0, 100) || '',
           });
         }
       }
@@ -470,7 +470,7 @@ class AIController {
             confidence: result.confidence,
             customerPhone: customer?.phoneNumber,
             customerName: customer?.name,
-            lastMessage: result.content.substring(0, 100),
+            lastMessage: result.content?.substring(0, 100) || '',
           });
         }
       }

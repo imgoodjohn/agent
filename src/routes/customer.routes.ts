@@ -124,6 +124,11 @@ router.post(
       return res.status(400).json({ status: 'error', message: 'Phone number is required' });
     }
 
+    const existing = await prisma.customer.findUnique({ where: { phoneNumber } });
+    if (existing) {
+      return res.status(409).json({ status: 'error', message: 'Customer with this phone number already exists' });
+    }
+
     const tagIds = tags && tags.length ? await tagService.ensureTags(tags) : [];
     const customer = await prisma.customer.create({
       data: {

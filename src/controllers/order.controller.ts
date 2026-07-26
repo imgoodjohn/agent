@@ -83,37 +83,41 @@ export const createOrder = async (
         price: unitPrice,
         subtotal: totalAmount,
       });
-
-      await prisma.product.update({
-        where: { id: productId },
-        data: { stock: { decrement: quantity } },
-      });
     }
 
     const orderNumber = `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
-    const order = await prisma.order.create({
-      data: {
-        orderNumber,
-        customerId,
-        orderType,
-        totalAmount,
-        status: orderStatus || 'pending',
-        shippingAddress,
-        consultedSku,
-        summary,
-        phoneNumber: phoneNumber || customer.phoneNumber,
-        notes,
-        items: orderItems.length > 0 ? { create: orderItems } : undefined,
-      },
-      include: {
-        customer: {
-          select: { id: true, phoneNumber: true },
+    const order = await prisma.$transaction(async (tx) => {
+      if (orderItems.length > 0) {
+        await tx.product.update({
+          where: { id: orderItems[0].productId },
+          data: { stock: { decrement: orderItems[0].quantity } },
+        });
+      }
+
+      return tx.order.create({
+        data: {
+          orderNumber,
+          customerId,
+          orderType,
+          totalAmount,
+          status: orderStatus || 'pending',
+          shippingAddress,
+          consultedSku,
+          summary,
+          phoneNumber: phoneNumber || customer.phoneNumber,
+          notes,
+          items: orderItems.length > 0 ? { create: orderItems } : undefined,
         },
-        items: {
-          include: { product: true },
+        include: {
+          customer: {
+            select: { id: true, phoneNumber: true },
+          },
+          items: {
+            include: { product: true },
+          },
         },
-      },
+      });
     });
 
     logger.info('Order created', {
@@ -300,6 +304,11 @@ export const updateOrderStatus = async (
 
     if (!status) {
       throw new AppError(400, t('validation.required_field'));
+    }
+
+    const allowedStatuses = ['pending', 'paid', 'shipped', 'delivered', 'cancelled'];
+    if (!allowedStatuses.includes(status)) {
+      throw new AppError(400, `Invalid order status: ${status}`);
     }
 
     const order = await prisma.order.update({

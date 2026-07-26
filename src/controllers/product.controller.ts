@@ -270,6 +270,11 @@ export const deleteProduct = async (
   try {
     const { id } = req.params;
 
+    const relatedItems = await prisma.orderItem.count({ where: { productId: id } });
+    if (relatedItems > 0) {
+      throw new AppError(400, t('errors.product_has_orders'));
+    }
+
     await prisma.product.delete({
       where: { id },
     });

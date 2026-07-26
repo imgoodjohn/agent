@@ -1,0 +1,59 @@
+# 全站 QA 报告
+
+> 目标：全站业务逻辑 + CRUD 测试，发现影响业务的问题并修复。
+
+## 发现记录
+
+### 1. 删除已有关联订单的商品会报 500 内部错误
+- **位置**: `src/controllers/product.controller.ts` `deleteProduct`
+- **现象**: 当商品已被订单引用时，`prisma.product.delete` 因外键约束 `OrderItem.product @relation(onDelete: Restrict)` 抛异常，返回 500。
+- **期望**: 删除前应校验是否存在订单项，返回 400 并提示“该商品已被订单使用，无法删除”，或设计为更友好的错误。
+- **状态**: 已修复
+
+### 2. 商品管理前端表单缺少 SKU 字段
+- **位置**: `frontend/src/pages/ProductsPage.tsx`
+- **现象**: 后端 `Product` 模型和 API 支持 `sku`，但前端新增/编辑表单和表格均未展示 SKU，导致无法通过 UI 维护 SKU，影响 `search_products` / `create_order` 按 SKU 匹配。
+- **修复**: `Product` 接口、表格、`handleEdit`、表单均加入 `sku` 字段。
+- **状态**: 已修复
+
+### 3. 工作流页面因 `/api/users` 对非管理员返回 403 导致加载失败
+- **位置**: `frontend/src/components/WorkflowSettings.tsx`、`WorkflowCanvas.tsx` 与 `src/routes/user.routes.ts`
+- **现象**: 非管理员（agent）打开工作流设置时，前端请求 `/api/users` 报 403，导致页面提示「加载失败」，无法为 `assign_to_user` 等动作选择目标客服。
+- **修复**: 后端新增 `GET /api/users/agents` 返回活跃用户（不暴露敏感字段），前端工作流相关组件改调该接口。
+- **状态**: 已修复
+
+### 4. `sendProductImage` 工具传 `new Date()` 作为 WhatsApp 24h 窗口参考时间
+- **位置**: `src/services/ai/toolExecutor.ts` `sendProductImage`
+- **现象**: AI 发送产品图片时传入 `new Date()` 作为 `windowReferenceTime`，导致 `canSendFreeForm` 用当前时间判断，24h 窗口外的客户也可能被强行发图。
+- **修复**: 改为读取该客户最近会话的 `lastCustomerMessageAt` 传入。
+- **状态**: 已修复
+
+### 5. `ai.controller` 通知预览可能因 `result.content` 为空而抛异常
+- **位置**: `src/controllers/ai.controller.ts` `chat` / `voiceMessage` / `whatsappVoiceMessage`
+- **现象**: 当 AI 返回 `requiresHuman` 且 `content` 为空时，`lastMessage: result.content.substring(0, 100)` 会抛出 `TypeError: Cannot read properties of undefined`，导致接口 500。
+- **修复**: 统一改为 `result.content?.substring(0, 100) || ''`。
+- **状态**: 已修复
+
+### 6. 订单创建库存扣减与订单写入非原子
+- **位置**: `src/controllers/order.controller.ts` `createOrder`
+- **现象**: 先 `await prisma.product.update` 扣库存，再 `prisma.order.create`；如果订单创建失败，库存已被扣减且不会回滚。
+- **修复**: 将库存扣减与订单创建包在同一个 `prisma.$transaction` 中。
+- **状态**: 已修复
+
+### 7. 创建客户未校验手机号唯一性
+- **位置**: `src/routes/customer.routes.ts` `POST /customers`
+- **现象**: 直接用 `prisma.customer.create` 插入手机号，若手机号已存在会触发 Prisma 唯一约束异常，返回 500。
+- **修复**: 创建前 `findUnique` 校验，存在时返回 409。
+- **状态**: 已修复
+
+### 8. 订单状态更新未校验合法值
+- **位置**: `src/controllers/order.controller.ts` `updateOrderStatus`
+- **现象**: 直接写入前端传入的 `status`，可能写入未定义的业务状态字符串，导致后续流程判断异常。
+- **修复**: 增加 `pending/paid/shipped/delivered/cancelled` 白名单校验。
+- **状态**: 已修复
+
+### 9. `lastCustomerMessageAt` 使用消息处理开始时间而非最后一条客户消息时间
+- **位置**: `src/services/queue/messageQueue.ts` `processIncomingBatch`
+- **现象**: `lastCustomerMessageAt` 初始化为 `new Date()`（处理开始时间），随后用于 WhatsApp 24h 窗口判断和 `sendText`。如果队列处理有延迟，会导致窗口判断偏差。
+- **修复**: 在构建完 `customerMessages` 后，使用最后一条客户消息的 `timestamp` 更新 `lastCustomerMessageAt`。
+- **状态**: 已修复

@@ -39,6 +39,23 @@ export const listUsers = async (
   }
 };
 
+export const listAgents = async (
+  _req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const agents = await prisma.user.findMany({
+      where: { isActive: true },
+      orderBy: { name: 'asc' },
+      select: { id: true, email: true, name: true, role: true },
+    });
+    res.json({ status: 'success', data: { users: serializeDecimals(agents) } });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 export const createUser = async (
   req: AuthRequest,
   res: Response,

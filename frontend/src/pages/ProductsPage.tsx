@@ -8,6 +8,7 @@ import type { UploadFile } from 'antd/es/upload/interface'
 interface Product {
   id: string
   name: string
+  sku?: string
   description?: string
   price: number
   stock: number
@@ -48,6 +49,7 @@ export default function ProductsPage() {
     setEditingProduct(product)
     form.setFieldsValue({
       name: product.name,
+      sku: product.sku,
       description: product.description,
       price: product.price,
       stock: product.stock,
@@ -128,6 +130,12 @@ export default function ProductsPage() {
       dataIndex: 'name',
       key: 'name',
       width: 200,
+    },
+    {
+      title: 'SKU',
+      dataIndex: 'sku',
+      key: 'sku',
+      width: 120,
     },
     {
       title: '描述',
@@ -250,6 +258,9 @@ export default function ProductsPage() {
         <Form form={form} layout="vertical">
           <Form.Item name="name" label="商品名称" rules={[{ required: true, message: '请输入商品名称' }]}>
             <Input placeholder="请输入商品名称" />
+          </Form.Item>
+          <Form.Item name="sku" label="SKU">
+            <Input placeholder="请输入 SKU" />
           </Form.Item>
           <Form.Item name="description" label="商品描述">
             <Input.TextArea rows={3} placeholder="请输入商品描述" />
