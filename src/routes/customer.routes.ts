@@ -40,7 +40,7 @@ router.get(
           },
         },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
     });
 
     return res.json({
@@ -68,7 +68,7 @@ router.post(
 
     const customers = await prisma.customer.findMany({
       where: { tags: { hasEvery: tags } },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { updatedAt: 'desc' },
     });
 
     return res.json({ status: 'success', data: { customers } });
@@ -85,7 +85,7 @@ router.get(
       where: { id },
       include: {
         conversations: {
-          orderBy: { createdAt: 'desc' },
+          orderBy: { lastMessageAt: 'desc' },
           take: 10,
         },
         orders: {
