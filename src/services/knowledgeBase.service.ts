@@ -427,7 +427,13 @@ export class KnowledgeBaseService {
   }
 
   private async detectQueryLanguage(query: string): Promise<string> {
-    // 本地检测已足够，避免每次查询都调用 LLM，降低延迟
+    // 优先用 LLM 检测，最准确；失败时回退到本地启发式
+    try {
+      const ai = await this.aiService.detectLanguage(query);
+      if (ai) return ai;
+    } catch (error: any) {
+      logger.warn('Query language detection failed', { error: error.message, query });
+    }
     return detectTextLanguage(query);
   }
 
@@ -460,53 +466,65 @@ export class KnowledgeBaseService {
     // 如果知识库为空，直接返回
     if (docLanguages.length === 0) return [];
 
-    // 3. 尝试向量检索（多语言嵌入模型通常能跨语言召回）
+    // 3. 向量检索和查询原语言全文检索并行
     let vectorResults: SearchResult[] = [];
+    let detectedLangResults: SearchResult[] = [];
+
+    const searchPromises: Promise<void>[] = [];
+
     if (this.embeddingAvailable !== false) {
-      try {
-        vectorResults = await this.vectorSearch(rawQuery, type, category, status, limit * 3, minScore, includeArchived);
-      } catch (error: any) {
-        this.embeddingAvailable = false;
-      }
+      searchPromises.push(
+        this.vectorSearch(rawQuery, type, category, status, limit * 3, minScore, includeArchived)
+          .then((r) => { vectorResults = r; })
+          .catch(() => { this.embeddingAvailable = false; })
+      );
     }
+
+    if (docLanguages.includes(detectedLanguage)) {
+      searchPromises.push(
+        this.fullTextSearch(rawQuery, type, category, status, limit * 3, minScore, detectedLanguage, includeArchived)
+          .then((r) => { detectedLangResults = r; })
+          .catch((error: any) => {
+            logger.warn(`Full-text search failed for language ${detectedLanguage}`, { error: error.message });
+          })
+      );
+    }
+
+    await Promise.all(searchPromises);
 
     const searchBuckets: SearchBucket[] = [];
-
-    // 4. 先用查询原语言做全文检索；结果足够时避免不必要的跨语言翻译
-    let detectedLangResults: SearchResult[] = [];
-    if (docLanguages.includes(detectedLanguage)) {
-      try {
-        detectedLangResults = await this.fullTextSearch(rawQuery, type, category, status, limit * 3, minScore, detectedLanguage, includeArchived);
-        if (detectedLangResults.length > 0) {
-          searchBuckets.push({ query: rawQuery, language: detectedLanguage, results: detectedLangResults });
-        }
-      } catch (error: any) {
-        logger.warn(`Full-text search failed for language ${detectedLanguage}`, { error: error.message });
-      }
+    if (detectedLangResults.length > 0) {
+      searchBuckets.push({ query: rawQuery, language: detectedLanguage, results: detectedLangResults });
     }
 
-    // 5. 只有当向量/原语言召回不足时才做跨语言翻译召回，节省 LLM 调用和延迟
+    // 4. 只有当向量/原语言召回不足时才做跨语言翻译召回
     const needCrossLingual = this.embeddingAvailable === false &&
       vectorResults.length + detectedLangResults.length < limit;
 
     if (needCrossLingual) {
-      for (const lang of docLanguages) {
-        if (!lang || lang === detectedLanguage) continue;
-        try {
-          const searchQuery = await this.translateQuery(rawQuery, lang);
-          if (!searchQuery) continue;
-          const results = await this.fullTextSearch(searchQuery, type, category, status, limit * 3, minScore, lang, includeArchived);
-          if (results.length > 0) searchBuckets.push({ query: searchQuery, language: lang, results });
-        } catch (error: any) {
-          logger.warn(`Full-text search failed for language ${lang}`, { error: error.message });
-        }
+      const fallbackLanguages = docLanguages.filter((lang) => lang && lang !== detectedLanguage);
+      const crossResults = await Promise.all(
+        fallbackLanguages.map(async (lang) => {
+          try {
+            const searchQuery = await this.translateQuery(rawQuery, lang);
+            if (!searchQuery) return null;
+            const results = await this.fullTextSearch(searchQuery, type, category, status, limit * 3, minScore, lang, includeArchived);
+            return results.length > 0 ? { query: searchQuery, language: lang, results } : null;
+          } catch (error: any) {
+            logger.warn(`Full-text search failed for language ${lang}`, { error: error.message });
+            return null;
+          }
+        })
+      );
+      for (const bucket of crossResults) {
+        if (bucket) searchBuckets.push(bucket);
       }
     }
 
-    // 6. RRF 合并向量 + 多语言全文结果
+    // 5. RRF 合并向量 + 多语言全文结果
     const merged = this.mergeWithRRF([{ query: rawQuery, language: detectedLanguage, results: vectorResults }, ...searchBuckets], limit * 2);
 
-    // 7. 轻量重排序：短语/标题命中加分，提升 MRR
+    // 6. 轻量重排序：短语/标题命中加分，提升 MRR
     const reranked = this.rerankResults(rawQuery, merged, limit);
 
     return reranked.filter((r) => r.score >= minScore).slice(0, limit);

@@ -7,7 +7,37 @@ function getGraphApiUrl(): string {
   return getEnv('META_GRAPH_API_URL') || 'https://graph.facebook.com/v18.0';
 }
 
+const TEMPLATE_LANGUAGE_MAP: Record<string, string> = {
+  zh: 'zh_CN',
+  en: 'en_US',
+  pt: 'pt_BR',
+  es: 'es_ES',
+  fr: 'fr_FR',
+  de: 'de_DE',
+  it: 'it_IT',
+  ja: 'ja_JP',
+  ko: 'ko_KR',
+  ar: 'ar_AR',
+  ru: 'ru_RU',
+  th: 'th_TH',
+  vi: 'vi_VN',
+  id: 'id_ID',
+  ms: 'ms_MY',
+};
+
 export class WhatsAppSenderService {
+  private async resolveTemplateLanguage(phone: string, languageCode?: string): Promise<string> {
+    if (languageCode) return languageCode;
+    const conversation = await prisma.conversation.findFirst({
+      where: { customer: { phoneNumber: phone } },
+      orderBy: { lastMessageAt: 'desc' },
+      select: { context: true },
+    });
+    const context = (conversation?.context as any) || {};
+    const lang = context?.language;
+    if (lang && TEMPLATE_LANGUAGE_MAP[lang]) return TEMPLATE_LANGUAGE_MAP[lang];
+    return 'zh_CN';
+  }
   private async canSendFreeForm(phone: string, windowReferenceTime?: Date): Promise<boolean> {
     const conversation = await prisma.conversation.findFirst({
       where: {
@@ -20,12 +50,14 @@ export class WhatsAppSenderService {
     const lastTime = conversation?.lastCustomerMessageAt
       ? new Date(conversation.lastCustomerMessageAt).getTime()
       : 0;
-    const refTime = windowReferenceTime ? new Date(windowReferenceTime).getTime() : Date.now();
-    const latest = Math.max(lastTime, refTime);
+    const refTime = windowReferenceTime ? new Date(windowReferenceTime).getTime() : 0;
+    // 以最新的客户消息时间为准；人工/定时发送不传 windowReferenceTime，直接用 lastCustomerMessageAt 判断
+    const latest = windowReferenceTime ? Math.max(lastTime, refTime) : lastTime;
     return Date.now() - latest < 24 * 60 * 60 * 1000;
   }
 
-  async sendTemplate(phone: string, templateName: string, languageCode = 'zh_CN', templateParams?: any[]) {
+  async sendTemplate(phone: string, templateName: string, languageCode?: string, templateParams?: any[]) {
+    const resolvedLanguageCode = await this.resolveTemplateLanguage(phone, languageCode);
     const components: any[] = [];
 
     if (templateParams && templateParams.length > 0) {
@@ -42,7 +74,7 @@ export class WhatsAppSenderService {
       type: 'template',
       template: {
         name: templateName,
-        language: { code: languageCode },
+        language: { code: resolvedLanguageCode },
       },
     };
 
@@ -74,7 +106,14 @@ export class WhatsAppSenderService {
     for (const chunk of chunks) {
       results.push(await this.sendRaw(phone, { type: 'text', text: { body: chunk } }));
     }
-    return { sent: results.every((r) => r.sent), messageIds: results.map((r) => r.messageId).filter(Boolean) };
+    const firstFail = results.find((r) => !r.sent);
+    const testMode = results.every((r) => (r as any).testMode === true);
+    return {
+      sent: results.every((r) => r.sent),
+      testMode,
+      reason: firstFail?.reason,
+      messageIds: results.map((r) => r.messageId).filter(Boolean),
+    };
   }
 
   async sendImage(phone: string, imageUrl: string, caption?: string, windowReferenceTime?: Date) {

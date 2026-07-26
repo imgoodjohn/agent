@@ -155,7 +155,7 @@ class WhatsAppQueue {
         await this.processIncomingBatch(job.phone, batch);
       } else {
         if (job.templateName) {
-          await this.sender.sendTemplate(job.phone, job.templateName, 'zh_CN', job.templateParams);
+          await this.sender.sendTemplate(job.phone, job.templateName, undefined, job.templateParams);
         } else if (job.content) {
           await this.sender.sendText(job.phone, job.content);
         }
@@ -275,22 +275,48 @@ class WhatsAppQueue {
       waitSeconds = cfg?.waitForCustomerMaxSeconds ?? 10;
       const waitUntil = Date.now() + waitSeconds * 1000;
       context = {
-        aiHandling: false,
+        aiHandling: true,
         requiresHuman: false,
         waitForCustomerUntil: waitUntil,
         language: result.language,
       };
       this.scheduleWaitTimeout(phone, customer.id, conversation.id, waitSeconds);
     } else {
-      aiMessages = this.buildAiMessages(result);
-      messages = [...messages, ...customerMessages, ...aiMessages];
-
+      // 发送 AI 回复到 WhatsApp，只有真正成功（或 test 模式）才写入会话
+      let sendFailed = false;
+      let sendFailureReason = '';
       if (result.messages && result.messages.length > 0) {
         for (const part of result.messages) {
-          await this.sender.sendText(phone, part.content, lastCustomerMessageAt);
+          const sendResult = await this.sender.sendText(phone, part.content, lastCustomerMessageAt);
+          if (!sendResult.sent && !sendResult.testMode) {
+            sendFailed = true;
+            sendFailureReason = sendResult.reason || 'send_failed';
+            logger.warn('AI reply not sent, falling back to human', { phone, reason: sendFailureReason });
+            break;
+          }
         }
       } else if (result.content) {
-        await this.sender.sendText(phone, result.content, lastCustomerMessageAt);
+        const sendResult = await this.sender.sendText(phone, result.content, lastCustomerMessageAt);
+        if (!sendResult.sent && !sendResult.testMode) {
+          sendFailed = true;
+          sendFailureReason = sendResult.reason || 'send_failed';
+          logger.warn('AI reply not sent, falling back to human', { phone, reason: sendFailureReason });
+        }
+      }
+
+      if (sendFailed) {
+        requiresHuman = true;
+        aiMessages = [];
+        messages = [...messages, ...customerMessages];
+        context = {
+          aiHandling: false,
+          requiresHuman: true,
+          reason: `send_failed:${sendFailureReason}`,
+          language: result.language,
+        };
+      } else {
+        aiMessages = this.buildAiMessages(result);
+        messages = [...messages, ...customerMessages, ...aiMessages];
       }
     }
 
@@ -355,6 +381,16 @@ class WhatsAppQueue {
           wsService.broadcastNewMessage(updatedConversationId, m);
         }
       }
+      // 需要人工接管时弹通知
+      if (requiresHuman && !result.waitForCustomer) {
+        wsService.broadcastToAllAgents('conversation:needsHuman', {
+          conversationId: updatedConversationId,
+          customerId: customer.id,
+          customerPhone: customer.phoneNumber,
+          customerName: customer.name,
+          reason: (context as any)?.reason || result.requiresHumanReason || 'unknown',
+        });
+      }
     }
   }
 
@@ -400,6 +436,28 @@ class WhatsAppQueue {
     }
 
     const aiMessages = this.buildAiMessages(result);
+
+    // 先发送到 WhatsApp，成功后再写库，避免数据库里留下未送达的 AI 消息
+    let allSent = true;
+    if (result.messages && result.messages.length > 0) {
+      for (const part of result.messages) {
+        const sendResult = await this.sender.sendText(phone, part.content, conversation?.lastCustomerMessageAt || undefined);
+        if (!sendResult.sent && !sendResult.testMode) {
+          allSent = false;
+          logger.warn('Wait final reply not sent', { phone, reason: sendResult.reason });
+          break;
+        }
+      }
+    } else if (result.content) {
+      const sendResult = await this.sender.sendText(phone, result.content, conversation?.lastCustomerMessageAt || undefined);
+      if (!sendResult.sent && !sendResult.testMode) {
+        allSent = false;
+        logger.warn('Wait final reply not sent', { phone, reason: sendResult.reason });
+      }
+    }
+
+    if (!allSent) return;
+
     const updatedMessages = [...messages, ...aiMessages];
 
     await prisma.conversation.update({
@@ -427,14 +485,6 @@ class WhatsAppQueue {
       for (const m of aiMessages) {
         wsService.broadcastNewMessage(conversationId, m);
       }
-    }
-
-    if (result.messages && result.messages.length > 0) {
-      for (const part of result.messages) {
-        await this.sender.sendText(phone, part.content, conversation?.lastCustomerMessageAt || undefined);
-      }
-    } else if (result.content) {
-      await this.sender.sendText(phone, result.content, conversation?.lastCustomerMessageAt || undefined);
     }
   }
 

@@ -369,10 +369,14 @@ export class WorkflowService {
 
         case 'close_conversation': {
           const conversation = await this.findOrCreateConversation(context.customerId, context.conversationId);
-          await prisma.conversation.update({
+          const updated = await prisma.conversation.update({
             where: { id: conversation.id },
             data: { status: 'closed' },
           });
+          const wsService = getWebSocketService();
+          if (wsService) {
+            wsService.broadcastConversationUpdate(updated.id, { status: 'closed' });
+          }
           return { success: true, data: { status: 'closed' } };
         }
 
@@ -380,10 +384,14 @@ export class WorkflowService {
           const priority = Number(payload.priority);
           if (Number.isNaN(priority)) return { success: false, error: 'Invalid priority' };
           const conversation = await this.findOrCreateConversation(context.customerId, context.conversationId);
-          await prisma.conversation.update({
+          const updated = await prisma.conversation.update({
             where: { id: conversation.id },
             data: { priority },
           });
+          const wsService = getWebSocketService();
+          if (wsService) {
+            wsService.broadcastConversationUpdate(updated.id, { priority });
+          }
           return { success: true, data: { priority } };
         }
 
@@ -391,10 +399,14 @@ export class WorkflowService {
           const status = payload.status;
           if (!status) return { success: false, error: 'Missing status' };
           const conversation = await this.findOrCreateConversation(context.customerId, context.conversationId);
-          await prisma.conversation.update({
+          const updated = await prisma.conversation.update({
             where: { id: conversation.id },
             data: { status },
           });
+          const wsService = getWebSocketService();
+          if (wsService) {
+            wsService.broadcastConversationUpdate(updated.id, { status });
+          }
           return { success: true, data: { status } };
         }
 
@@ -577,21 +589,34 @@ export class WorkflowService {
         if (msg.templateName) {
           const rawParams = (msg.templateParams as any[] | null) || [];
           const params = await messageVariableService.resolveTemplateParams(rawParams, context);
-          await this.sender.sendTemplate(msg.customer.phoneNumber, msg.templateName, 'zh_CN', params);
-        } else {
-          const content = await messageVariableService.resolveVariables(msg.content, context);
-          const sendResult = await this.sender.sendText(msg.customer.phoneNumber, content);
-          if (!sendResult.sent && sendResult.reason === 'window_closed') {
-            logger.warn('Scheduled free-form message skipped because 24h window closed', { messageId: msg.id, customerId: msg.customerId });
+          const sendResult = await this.sender.sendTemplate(msg.customer.phoneNumber, msg.templateName, undefined, params);
+          if (!sendResult.sent && !sendResult.testMode) {
             const prevContext = (msg.context as any) || {};
             await prisma.scheduledMessage.update({
               where: { id: msg.id },
               data: {
                 sent: true,
                 sentAt: new Date(),
-                context: { ...prevContext, sendError: 'window_closed', sendErrorAt: new Date().toISOString() },
+                context: { ...prevContext, sendError: sendResult.reason || 'send_failed', sendErrorAt: new Date().toISOString() },
               },
             });
+            logger.warn('Scheduled template message failed', { messageId: msg.id, customerId: msg.customerId, reason: sendResult.reason });
+            continue;
+          }
+        } else {
+          const content = await messageVariableService.resolveVariables(msg.content, context);
+          const sendResult = await this.sender.sendText(msg.customer.phoneNumber, content);
+          if (!sendResult.sent && !sendResult.testMode) {
+            const prevContext = (msg.context as any) || {};
+            await prisma.scheduledMessage.update({
+              where: { id: msg.id },
+              data: {
+                sent: true,
+                sentAt: new Date(),
+                context: { ...prevContext, sendError: sendResult.reason || 'send_failed', sendErrorAt: new Date().toISOString() },
+              },
+            });
+            logger.warn('Scheduled free-form message failed', { messageId: msg.id, customerId: msg.customerId, reason: sendResult.reason });
             continue;
           }
         }

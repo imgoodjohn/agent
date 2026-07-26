@@ -16,7 +16,7 @@ export class FollowUpService {
 
     const conversations = await prisma.conversation.findMany({
       where: {
-        status: { not: 'closed' },
+        status: { notIn: ['closed', 'resolved'] },
       },
       include: {
         customer: {
@@ -99,7 +99,8 @@ export class FollowUpService {
 
       if (action === 'add_tag') {
         const tag = payload.tag || DEFAULT_TEMPLATES[trigger]?.slice(0, 10) || trigger;
-        if (!customer.tags.includes(tag)) {
+        const currentTags = Array.isArray(customer.tags) ? customer.tags : [];
+        if (!currentTags.includes(tag)) {
           await prisma.customer.update({
             where: { id: customer.id },
             data: { tags: { push: tag } },

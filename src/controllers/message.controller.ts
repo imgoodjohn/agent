@@ -94,8 +94,11 @@ export const sendMessage = async (
 
       const senderService = new WhatsAppSenderService();
       const sendResult = await senderService.sendText(conversation.customer.phoneNumber, customerContent);
-      if (!sendResult.sent && sendResult.reason === 'window_closed') {
-        throw new AppError(400, sendResult.error || 'WhatsApp 24-hour conversation window is closed; use a template message instead');
+      if (!sendResult.sent && !sendResult.testMode) {
+        const errorMessage = sendResult.reason === 'window_closed'
+          ? 'WhatsApp 24-hour conversation window is closed; use a template message instead'
+          : (sendResult.reason || 'Failed to send message');
+        throw new AppError(400, errorMessage);
       }
     }
 
