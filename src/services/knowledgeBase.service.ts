@@ -72,16 +72,13 @@ function heuristicLanguage(text: string): string | null {
   const sample = text.slice(0, 500);
   const chars = sample.replace(/\s/g, '');
   if (!chars) return null;
-  let zh = 0, ja = 0, ko = 0, ar = 0, latin = 0, cyrillic = 0, hebrew = 0, thai = 0, hindi = 0, greek = 0, bengali = 0;
+  let zh = 0, ja = 0, ko = 0, latin = 0, hebrew = 0, thai = 0, greek = 0, bengali = 0;
   for (const ch of chars) {
     if (/[\u4e00-\u9fa5]/.test(ch)) zh++;
     else if (/[\u3040-\u30ff]/.test(ch)) ja++;
     else if (/[\uac00-\ud7af]/.test(ch)) ko++;
-    else if (/[\u0600-\u06ff]/.test(ch)) ar++;
-    else if (/[\u0400-\u04ff]/.test(ch)) cyrillic++;
     else if (/[\u0590-\u05ff]/.test(ch)) hebrew++;
     else if (/[\u0e00-\u0e7f]/.test(ch)) thai++;
-    else if (/[\u0900-\u097f]/.test(ch)) hindi++;
     else if (/[\u0370-\u03ff]/.test(ch)) greek++;
     else if (/[\u0980-\u09ff]/.test(ch)) bengali++;
     else if (/[A-Za-zÀ-ÿ]/.test(ch)) latin++;
@@ -90,11 +87,8 @@ function heuristicLanguage(text: string): string | null {
   if (zh / len > 0.3) return 'zh';
   if (ja / len > 0.3) return 'ja';
   if (ko / len > 0.3) return 'ko';
-  if (ar / len > 0.3) return 'ar';
-  if (cyrillic / len > 0.3) return 'ru';
   if (hebrew / len > 0.3) return 'he';
   if (thai / len > 0.3) return 'th';
-  if (hindi / len > 0.3) return 'hi';
   if (greek / len > 0.3) return 'el';
   if (bengali / len > 0.3) return 'bn';
   if (latin / len > 0.5) return 'en';
