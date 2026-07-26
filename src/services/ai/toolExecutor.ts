@@ -408,13 +408,6 @@ export class ToolExecutor {
           };
         }
 
-        if (product.stock < item.quantity) {
-          return {
-            success: false,
-            error: `Insufficient stock for ${product.name}`,
-          };
-        }
-
         const itemTotal = product.price.toNumber() * item.quantity;
         totalAmount += itemTotal;
 
@@ -424,7 +417,16 @@ export class ToolExecutor {
           price: product.price,
           subtotal: itemTotal,
         });
-        stockDecrements.push({ productId: product.id, quantity: item.quantity });
+
+        if (orderType !== 'appointment') {
+          if (product.stock < item.quantity) {
+            return {
+              success: false,
+              error: `Insufficient stock for ${product.name}`,
+            };
+          }
+          stockDecrements.push({ productId: product.id, quantity: item.quantity });
+        }
       }
 
       // 创建订单并扣减库存放在同一个事务里

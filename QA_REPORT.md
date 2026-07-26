@@ -650,3 +650,13 @@
 
 - 2026-07-26（继续）: 修复订单取消/创建取消库存同步后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
 
+### 99. AI `create_order` 工具对 `appointment` 订单仍扣减库存
+- **位置**: `src/services/ai/toolExecutor.ts` `createOrder`
+- **现象**: 预约/到店类订单 (`orderType === 'appointment'`) 不应消耗库存，但工具仍逐条检查并扣减库存，与 `POST /api/orders` 行为不一致。
+- **修复**: 在 `createOrder` 工具中，仅当 `orderType !== 'appointment'` 时才检查/扣减库存，预约单只生成订单记录。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复 AI `create_order` 预约单库存扣减后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
