@@ -322,7 +322,8 @@ export const updateOrderStatus = async (
 
     const wasCancelled = existing.status === 'cancelled';
     const isCancelled = status === 'cancelled';
-    const adjustStock = wasCancelled !== isCancelled;
+    // Appointment/reservation orders do not consume physical inventory
+    const adjustStock = existing.orderType !== 'appointment' && wasCancelled !== isCancelled;
 
     const order = await prisma.$transaction(async (tx) => {
       if (adjustStock && existing.items) {

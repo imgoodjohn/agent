@@ -660,3 +660,13 @@
 
 - 2026-07-26（继续）: 修复 AI `create_order` 预约单库存扣减后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
 
+### 100. `updateOrderStatus` 对 `appointment` 订单调整库存
+- **位置**: `src/controllers/order.controller.ts` `updateOrderStatus`
+- **现象**: 预约/到店类订单本不应扣减库存；但 `updateOrderStatus` 在状态跨入/退出 `cancelled` 时会对订单 items 恢复或重新扣减库存，导致预约单库存被错误地增加或减少，与 `createOrder` 预约单不扣库存的规则不一致。
+- **修复**: `updateOrderStatus` 在判断是否需要调整库存时，增加 `existing.orderType !== 'appointment'` 条件，仅对 `sale`/`delivery` 订单做库存调整。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复 `updateOrderStatus` 预约单库存调整后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
