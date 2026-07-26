@@ -245,8 +245,8 @@ export const listOrders = async (
     if (orderType) where.orderType = orderType;
     if (search) {
       where.OR = [
-        { orderNumber: { contains: search } },
-        { customer: { phoneNumber: { contains: search } } },
+        { orderNumber: { contains: search, mode: 'insensitive' } },
+        { customer: { phoneNumber: { contains: search, mode: 'insensitive' } } },
       ];
     }
 

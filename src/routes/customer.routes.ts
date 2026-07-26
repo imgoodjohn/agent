@@ -19,9 +19,9 @@ router.get(
     const where: any = {};
     if (search) {
       where.OR = [
-        { phoneNumber: { contains: search as string } },
-        { name: { contains: search as string } },
-        { email: { contains: search as string } },
+        { phoneNumber: { contains: search as string, mode: 'insensitive' } },
+        { name: { contains: search as string, mode: 'insensitive' } },
+        { email: { contains: search as string, mode: 'insensitive' } },
       ];
     }
 
@@ -231,7 +231,7 @@ router.get(
 
     const where: any = { customerId: id };
     if (search) {
-      where.content = { contains: search as string };
+      where.content = { contains: search as string, mode: 'insensitive' };
     }
 
     const memories = await prisma.customerMemory.findMany({

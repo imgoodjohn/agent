@@ -152,4 +152,9 @@
 - **位置**: `src/routes/whatsapp.routes.ts` `/api/whatsapp/simulate`
 - **现象**: 模拟 WhatsApp 消息时直接用新的 `context` 对象覆盖原有上下文，会丢失 `language`、`orderId`、`waitForCustomerUntil` 等；且 `lastCustomerMessageAt` 用 `new Date()` 而不是本次客户消息的真实时间，影响 24h 窗口判断。
 - **修复**: 在 `processMessage` 后重新读取会话获取工具（如 `wait_for_customer`）对 `context` 的更新；合并 `prevContext`；`lastCustomerMessageAt` 改为取最后一条客户消息时间戳；`waitForCustomerUntil` 仅在 `result.waitForCustomer` 时保留。
+
+### 26. 多个列表/搜索接口未使用大小写不敏感匹配，导致搜索不到目标记录
+- **位置**: `src/routes/customer.routes.ts`、`src/controllers/order.controller.ts`、`src/controllers/product.controller.ts`、`src/routes/knowledge.routes.ts`
+- **现象**: PostgreSQL 默认 `LIKE` 大小写敏感，前端/AI 搜索小写关键词时，无法匹配大写记录；产品列表还缺少 `sku` 搜索。
+- **修复**: 在这些接口的 `contains` 查询中加入 `mode: 'insensitive'`；产品列表额外按 `sku` 搜索。
 - **状态**: 已修复

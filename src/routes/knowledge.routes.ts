@@ -17,8 +17,8 @@ router.get(
     const where: any = {};
     if (search) {
       where.OR = [
-        { question: { contains: search as string } },
-        { answer: { contains: search as string } },
+        { question: { contains: search as string, mode: 'insensitive' } },
+        { answer: { contains: search as string, mode: 'insensitive' } },
         { tags: { hasSome: [search as string] } },
       ];
     }
@@ -122,8 +122,8 @@ router.post(
     const items = await prisma.knowledge.findMany({
       where: {
         OR: [
-          { question: { contains: query } },
-          { answer: { contains: query } },
+          { question: { contains: query, mode: 'insensitive' } },
+          { answer: { contains: query, mode: 'insensitive' } },
         ],
       },
       take: limit,

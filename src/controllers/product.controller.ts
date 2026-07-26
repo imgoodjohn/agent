@@ -101,8 +101,9 @@ export const listProducts = async (
     const where: any = {};
     if (search) {
       where.OR = [
-        { name: { contains: search as string } },
-        { description: { contains: search as string } },
+        { name: { contains: search as string, mode: 'insensitive' } },
+        { description: { contains: search as string, mode: 'insensitive' } },
+        { sku: { contains: search as string, mode: 'insensitive' } },
         { tags: { hasSome: [search as string] } },
       ];
     }
