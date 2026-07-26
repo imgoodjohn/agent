@@ -221,3 +221,9 @@
 - **现象**: 客服手动发消息时调用 `senderService.sendText(phone, content)`，没传 `windowReferenceTime`，`WhatsAppSenderService.canSendFreeForm` 会默认用当前时间，导致超过 24h 窗口仍误发自由消息，WhatsApp 会返回错误/扣费失败。
 - **修复**: 手动发送时把 `conversation.lastCustomerMessageAt` 作为第三个参数传入 `sendText`。
 - **状态**: 已修复
+
+### 37. `messageVariableService` 的 `{{variable}}` 正则表达式双转义，导致工作流消息变量无法解析
+- **位置**: `src/services/messageVariable.service.ts` `extractVariables` / `resolveVariables`
+- **现象**: 工作流消息里的 `{{customerName}}`、`{{orderNumber}}`、`{{context.xxx}}` 等占位符没有被替换，实际发送的消息会原样包含 `{{...}}`，影响用户体验。
+- **修复**: 修正 `extractVariables` 和 `resolveVariables` 中的正则，使 `{{` 和 `}}` 正确匹配，变量现在能正常替换。
+- **状态**: 已修复
