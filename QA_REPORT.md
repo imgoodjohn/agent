@@ -331,3 +331,9 @@
 - **现象**: 客户列表按 `createdAt` 排序，最近有互动的老客户会沉底；客户详情里的 `conversations` 也按 `createdAt` 排序，导致客服点进客户后看不到最新会话。
 - **修复**: 客户列表/按标签搜索改为 `updatedAt: 'desc'`，客户详情里的会话改为 `lastMessageAt: 'desc'`。
 - **状态**: 已修复
+
+### 55. AI 看不到人工客服发送的消息，API 入口也未把历史消息转成模型格式
+- **位置**: `src/services/queue/messageQueue.ts` `buildHistory` / `src/controllers/ai.controller.ts`
+- **现象**: `messageQueue` 构建对话历史时只保留了 `customer` 和 `ai` 的消息，把 `agent` 消息过滤掉了，导致 AI 接管后不知道客服之前说过什么；`ai.controller` 三个入口直接把数据库消息数组传给 `processMessage`，但 `chatService` 按 `role` 字段过滤，结果 API 入口的历史消息全部被丢弃。
+- **修复**: `buildHistory` 增加 `agent` 作为 `assistant`；`ai.controller` 新增 `buildChatHistory` 把数据库 `from` 字段映射成 `role` 后再传入。
+- **状态**: 已修复
