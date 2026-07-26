@@ -19,6 +19,17 @@ const sendMessageSchema = z.object({
   tags: z.array(z.string()).optional(),
 });
 
+// 从最近客户消息采样，让 AI 判断目标语言
+async function detectCustomerLanguage(messages: any[], aiService: AIService): Promise<string> {
+  const samples = messages
+    .filter((m: any) => m.from === 'customer' && m.content && !m.content.startsWith('['))
+    .slice(-5)
+    .map((m: any) => m.content)
+    .join('\n---\n');
+  if (!samples.trim()) return 'en';
+  return aiService.detectLanguage(samples);
+}
+
 // Send message to customer
 export const sendMessage = async (
   req: AuthRequest,
@@ -42,48 +53,35 @@ export const sendMessage = async (
       throw new AppError(404, t('errors.conversation_not_found'));
     }
 
-    let finalContent = content;
+    let sourceContent = content;
+    let customerContent = content;
     let contentZh = content;
     let messageLanguage = 'zh';
 
-    // 人工消息自动翻译为客户语言，并保留中文翻译供后台显示
+    // 人工消息：保留客服输入的源语言，自动翻译出“客户语言”版本并通过 WhatsApp 发送
     if (sender === 'agent' && conversation.customer?.phoneNumber) {
       try {
         const aiService = new AIService('translation');
-        const convContext = (conversation.context as any) || {};
+        const messages = (conversation.messages as any[]) || [];
 
-        let targetLanguage = convContext.language;
-        if (!targetLanguage) {
-          const messages = (conversation.messages as any[]) || [];
-          const lastCustomer = [...messages]
-            .reverse()
-            .find((m: any) => m.from === 'customer' && m.content);
-          if (lastCustomer) {
-            targetLanguage = await aiService.detectLanguage(lastCustomer.content);
-          }
-        }
-        targetLanguage = targetLanguage || 'en';
-
+        const targetLanguage = await detectCustomerLanguage(messages, aiService);
         const sourceLanguage = await aiService.detectLanguage(content);
         messageLanguage = targetLanguage;
 
         if (sourceLanguage !== targetLanguage) {
           const { translatedText } = await aiService.translateText(content, targetLanguage);
-          finalContent = translatedText;
+          customerContent = translatedText;
         }
 
-        if (targetLanguage === 'zh') {
-          contentZh = finalContent;
-        } else if (sourceLanguage === 'zh') {
+        if (sourceLanguage === 'zh') {
           contentZh = content;
         } else {
           const { translatedText: zhText } = await aiService.translateText(content, 'zh');
           contentZh = zhText;
         }
 
-        // 通过 WhatsApp 发送给客户
         const senderService = new WhatsAppSenderService();
-        await senderService.sendText(conversation.customer.phoneNumber, finalContent);
+        await senderService.sendText(conversation.customer.phoneNumber, customerContent);
       } catch (error: any) {
         logger.error('Agent message translation or send failed', {
           conversationId,
@@ -94,10 +92,11 @@ export const sendMessage = async (
 
     // Append message to conversation
     const messages = conversation.messages as any[];
-    const newMessage = {
+    const newMessage: any = {
       id: randomUUID(),
       from: sender,
-      content: finalContent,
+      content: sourceContent,
+      customerContent,
       contentZh,
       language: messageLanguage,
       timestamp: new Date().toISOString(),

@@ -367,8 +367,8 @@ export class ChatService {
   }
 
   // Unified multimodal entry: text / voice / image / document
-  // 1. Per part, pre-transcribe/describe using dedicated voice/image models if configured.
-  // 2. Otherwise fall back to the business chat model (multimodal input for images/voice).
+  // 1. agentMode='separate': use dedicated voice/image models (if configured) to pre-transcribe/describe.
+  // 2. agentMode='unified' (default): send media directly to the business chat model (multimodal input).
   // 3. The business model outputs replies and per-part input_parts (text + text_zh).
   async processMessage(
     customerId: string,
@@ -377,8 +377,16 @@ export class ChatService {
     manualLanguage?: string
   ): Promise<ChatResult> {
     try {
+      const chatConfig = await this.chatService.getConfig();
+      const agentMode = chatConfig.agentMode || 'unified';
       const hasVoiceConfig = await this.voiceService.hasDedicatedConfig();
       const hasImageConfig = await this.imageService.hasDedicatedConfig();
+      const useVoiceService = agentMode === 'separate' && hasVoiceConfig;
+      const useImageService = agentMode === 'separate' && hasImageConfig;
+
+      if (agentMode === 'separate' && !useVoiceService && !useImageService) {
+        logger.warn('Agent mode is separate but no dedicated voice/image config found, falling back to unified');
+      }
 
       // Gather recent customer messages as context for image description
       const contextMessages: string[] = [];
@@ -421,7 +429,7 @@ export class ChatService {
           if (part.content) {
             originalText = part.content;
             confidence = 0.95;
-          } else if (hasVoiceConfig && part.buffer) {
+          } else if (useVoiceService && part.buffer) {
             try {
               const result = await this.withRetry(
                 () => this.voiceService.voiceToText(part.buffer as Buffer, part.mimeType || 'audio/ogg'),
@@ -476,7 +484,7 @@ export class ChatService {
           if (part.content) {
             originalText = part.content;
             confidence = 0.95;
-          } else if (hasImageConfig && part.buffer) {
+          } else if (useImageService && part.buffer) {
             const contextBlock = contextMessages.length
               ? `Recent customer messages (match their language/style):\n${contextMessages.slice(-3).join('\n')}\n`
               : '';

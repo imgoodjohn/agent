@@ -64,6 +64,7 @@ export default function SettingsPage() {
               imageModel: cfg.imageModel || '',
               confidenceThreshold: cfg.confidenceThreshold,
               waitForCustomerMaxSeconds: cfg.waitForCustomerMaxSeconds ?? 10,
+              agentMode: cfg.agentMode || 'unified',
               temperature: cfg.temperature ?? 0.7,
               maxTokens: cfg.maxTokens ?? 1000,
               userPrompt: cfg.userPrompt || '',
@@ -128,6 +129,7 @@ export default function SettingsPage() {
     const showAudioModel = purpose === 'voice'
     const showImageModel = purpose === 'image'
     const showWait = purpose === 'chat'
+    const showAgentMode = purpose === 'chat'
 
     return (
       <Form form={aiForms[purpose]} layout="vertical" style={{ maxWidth: 600 }}>
@@ -210,6 +212,19 @@ export default function SettingsPage() {
             tooltip="调用 wait_for_customer 后，超过此秒数未收到客户下一条消息视为等待结束；下次消息会重新生成回复而不是继续等待。"
           >
             <InputNumber min={1} max={60} step={1} style={{ width: '100%' }} />
+          </Form.Item>
+        )}
+
+        {showAgentMode && (
+          <Form.Item
+            name="agentMode"
+            label="多模态处理模式"
+            tooltip="统一：由业务模型一次性识别语音/图片并生成回复，性价比高；分开：用独立语音/图像模型识别后再由业务模型回复，准确率更高但更贵。"
+          >
+            <Select options={[
+              { label: '统一（一个 Agent）', value: 'unified' },
+              { label: '分开（独立识别 + 业务回复）', value: 'separate' },
+            ]} />
           </Form.Item>
         )}
 

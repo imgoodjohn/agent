@@ -13,6 +13,7 @@ interface AIConfig {
   maxTokens: number;
   confidenceThreshold: number;
   waitForCustomerMaxSeconds: number;
+  agentMode: 'unified' | 'separate';
   userPrompt?: string;
 }
 
@@ -102,6 +103,7 @@ export class AIService {
       maxTokens: dbConfig?.maxTokens ?? 1000,
       confidenceThreshold: dbConfig?.confidenceThreshold?.toNumber() ?? 0.7,
       waitForCustomerMaxSeconds: dbConfig?.waitForCustomerMaxSeconds ?? 10,
+      agentMode: (dbConfig?.agentMode as 'unified' | 'separate') || 'unified',
       userPrompt: dbConfig?.userPrompt || undefined,
     };
 

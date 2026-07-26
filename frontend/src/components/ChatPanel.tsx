@@ -19,6 +19,7 @@ interface Message {
   from: 'customer' | 'ai' | 'agent'
   content: string
   contentZh?: string
+  customerContent?: string
   type?: 'text' | 'voice' | 'image' | 'mixed'
   audioUrl?: string
   audioUrls?: string[]
@@ -368,11 +369,23 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                   </div>
                 )
               })}
+              {isAgent && msg.customerContent && msg.customerContent !== msg.content && (
+                <div style={{ textAlign: 'right', marginTop: 4 }}>
+                  <Popover
+                    content={<div style={{ maxWidth: 300, whiteSpace: 'pre-wrap' }}>{msg.customerContent}</div>}
+                    title="客户语言"
+                    trigger="click"
+                  >
+                    <Button type="link" size="small" icon={<GlobalOutlined />} style={{ padding: 0, height: 'auto', color: '#52c41a' }}>
+                      客户语言
+                    </Button>
+                  </Popover>
+                </div>
+              )}
             </div>
 
             <div style={{ fontSize: 12, color: '#999', marginTop: 4, textAlign: isCustomer ? 'left' : 'right' }}>
               {dayjs(msg.timestamp).format('MM-DD HH:mm:ss')}
-              {isAgent && <Tag color="orange" style={{ marginLeft: 8 }}>真人客服</Tag>}
               {msg.metadata?.confidence ? (
                 <Tag color={msg.metadata.confidence > 0.7 ? 'green' : 'orange'} style={{ marginLeft: 8 }}>
                   置信度: {(msg.metadata.confidence * 100).toFixed(0)}%
