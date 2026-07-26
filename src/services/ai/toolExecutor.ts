@@ -944,14 +944,7 @@ export class ToolExecutor {
 
       const data: any = {};
       if (name !== undefined && name.trim()) data.name = name.trim();
-      if (email !== undefined && email.trim()) {
-        const trimmedEmail = email.trim();
-        const emailConflict = await prisma.customer.findFirst({
-          where: { email: trimmedEmail, id: { not: customerId } },
-        });
-        if (emailConflict) return { success: false, error: 'Email already exists for another customer' };
-        data.email = trimmedEmail;
-      }
+      if (email !== undefined && email.trim()) data.email = email.trim();
 
       if (notes !== undefined) {
         const trimmedNotes = notes.trim();
