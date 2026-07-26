@@ -154,12 +154,13 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'check_order_status',
-      description: 'Check order status by order ID or customer phone number',
+      description: 'Check order status for the current customer. Optionally filter by orderId. If phoneNumber is provided, it must match the current customer.',
       parameters: {
         type: 'object',
         properties: {
+          customerId: { type: 'string', description: 'Current customer ID' },
           orderId: { type: 'string', description: 'Order ID' },
-          phoneNumber: { type: 'string', description: 'Customer phone number' },
+          phoneNumber: { type: 'string', description: 'Customer phone number (must match the current customer)' },
         },
       },
     },

@@ -499,6 +499,12 @@
 - **修复**: `POST /accounts`、`PUT /accounts/:id`、`DELETE /accounts/:id`、`POST /sync/:id`、`POST /sync-all`、`POST /budget-rules`、`PUT /budget-rules/:id`、`DELETE /budget-rules/:id`、`POST /apply-budget-rules` 统一加 `authorize('admin')`；查询类接口保持 `authenticate` 不变。
 - **状态**: 已修复
 
+### 82. `check_order_status` 工具描述仍暗示可通过任意手机号查询
+- **位置**: `src/services/ai/chatService.ts` `TOOLS`
+- **现象**: `check_order_status` 的 description 写的是 "Check order status by order ID or customer phone number"，容易让模型尝试用任意手机号跨客户查询；参数里也没有 `customerId`。
+- **修复**: 将描述改为仅针对当前客户，并加上 `customerId` 参数说明；`phoneNumber` 描述改为必须匹配当前客户手机号。
+- **状态**: 已修复
+
 ## 验证记录
 
 - 2026-07-26: `npx tsc --noEmit` 通过；`npm test` 89/89 通过；`frontend npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
@@ -506,4 +512,5 @@
 - 2026-07-26（再一轮）: 修复 `customer_created` 工作流触发器未触发后，`npx tsc --noEmit`、`npm test` 89/89、`frontend npm run build`、后端 `npm run build` + 重启 + `/health`、`api-crud-qa.js` 19/19、`ui-smoke/inbox/orders/settings` 9/9 全部通过。
 - 2026-07-26（继续）: 修复集成配置 `PUT /integration-config` 部分更新问题后，上述验证全部通过。
 - 2026-07-26（继续）: 修复 Meta 广告写操作 admin 鉴权后，上述验证全部通过。
+- 2026-07-26（继续）: 修复 `check_order_status` 工具描述后，上述验证全部通过。
 
