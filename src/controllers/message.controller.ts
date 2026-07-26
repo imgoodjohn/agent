@@ -119,15 +119,19 @@ export const sendMessage = async (
     messages.push(newMessage);
 
     // Update conversation
+    const updateData: any = {
+      messages: messages as any,
+      lastMessageAt: new Date(),
+      status: sender === 'agent' ? 'read' : 'unread',
+      assignedTo,
+      context: contextUpdate,
+    };
+    if (sender === 'customer') {
+      updateData.lastCustomerMessageAt = new Date();
+    }
     const updatedConversation = await prisma.conversation.update({
       where: { id: conversationId },
-      data: {
-        messages: messages as any,
-        lastMessageAt: new Date(),
-        status: sender === 'agent' ? 'read' : 'unread',
-        assignedTo,
-        context: contextUpdate,
-      },
+      data: updateData,
       include: {
         customer: {
           select: {
