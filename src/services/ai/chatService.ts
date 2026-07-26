@@ -107,7 +107,7 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'get_customer_info',
-      description: 'Read the current customer\'s profile (name, email, phone, notes). ALWAYS call this before using update_customer_info so you can merge new information with existing data without overwriting it. Use only the fields relevant to the current request and never disclose unrelated profile details to the customer.',
+      description: 'Read the current customer\'s public profile (name, email, phone). Use only the fields relevant to the current request and never disclose internal details such as notes, tags, or memory to the customer.',
       parameters: {
         type: 'object',
         properties: {
@@ -121,7 +121,7 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'update_customer_info',
-      description: 'Update the customer\'s profile information (name, email, phone number, notes). Call get_customer_info first to avoid overwriting existing notes. Use this when the customer provides their contact details, delivery address, or any personal information that should be saved to their profile.',
+      description: 'Update the customer\'s profile information (name, email, phone number). Use this when the customer provides their contact details. For facts, preferences, or context use update_customer_memory; do not put internal staff notes here.',
       parameters: {
         type: 'object',
         properties: {
@@ -129,7 +129,6 @@ const TOOLS = [
           name: { type: 'string', description: 'Customer name' },
           email: { type: 'string', description: 'Customer email address' },
           phoneNumber: { type: 'string', description: 'Customer phone number (will update the customer record if unique, otherwise stored as a backup number in notes)' },
-          notes: { type: 'string', description: 'Additional notes to append to the customer profile' },
         },
         required: ['customerId'],
       },

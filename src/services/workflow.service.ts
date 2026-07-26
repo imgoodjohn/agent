@@ -326,8 +326,8 @@ export class WorkflowService {
           const conversation = await this.findOrCreateConversation(context.customerId, context.conversationId);
           const prevContext = (conversation.context as any) || {};
           if (userId) {
-            const user = await prisma.user.findUnique({ where: { id: userId } });
-            if (!user) return { success: false, error: 'User not found' };
+            const user = await prisma.user.findUnique({ where: { id: userId }, select: { isActive: true } });
+            if (!user || !user.isActive) return { success: false, error: 'User not found or inactive' };
             const updated = await prisma.conversation.updateMany({
               where: { id: conversation.id, OR: [{ assignedTo: null }, { assignedTo: userId }] },
               data: { status: 'unread', assignedTo: userId, context: { ...prevContext, aiHandling: false, requiresHuman: false, reason: payload.reason || 'workflow_assign' } },

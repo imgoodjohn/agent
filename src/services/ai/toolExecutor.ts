@@ -928,7 +928,7 @@ export class ToolExecutor {
       const { customerId } = params;
       const customer = await prisma.customer.findUnique({
         where: { id: customerId },
-        select: { name: true, phoneNumber: true, email: true, notes: true },
+        select: { name: true, phoneNumber: true, email: true },
       });
       if (!customer) return { success: false, error: 'Customer not found' };
       return { success: true, data: customer };
@@ -938,16 +938,15 @@ export class ToolExecutor {
     }
   }
 
-  // 更新客户信息（先 get_customer_info 读当前资料，再合并）
+  // 更新客户信息（name/email/phone；内部 notes 仅用于备份电话，不暴露给 LLM）
   async updateCustomerInfo(params: {
     customerId: string;
     name?: string;
     email?: string;
     phoneNumber?: string;
-    notes?: string;
   }): Promise<ToolResult> {
     try {
-      const { customerId, name, email, phoneNumber, notes } = params;
+      const { customerId, name, email, phoneNumber } = params;
       const existing = await prisma.customer.findUnique({
         where: { id: customerId },
         select: { name: true, phoneNumber: true, email: true, notes: true },
@@ -957,14 +956,6 @@ export class ToolExecutor {
       const data: any = {};
       if (name !== undefined && name.trim()) data.name = name.trim();
       if (email !== undefined && email.trim()) data.email = email.trim();
-
-      if (notes !== undefined) {
-        const trimmedNotes = notes.trim();
-        const currentNotes = existing.notes || '';
-        if (trimmedNotes && !currentNotes.includes(trimmedNotes)) {
-          data.notes = currentNotes ? `${currentNotes}\n${trimmedNotes}` : trimmedNotes;
-        }
-      }
 
       if (phoneNumber !== undefined && phoneNumber.trim()) {
         const normalized = phoneNumber.trim();
@@ -989,7 +980,7 @@ export class ToolExecutor {
       const updated = await prisma.customer.update({
         where: { id: customerId },
         data,
-        select: { id: true, name: true, phoneNumber: true, email: true, notes: true },
+        select: { id: true, name: true, phoneNumber: true, email: true },
       });
       return { success: true, data: updated };
     } catch (error: any) {

@@ -344,12 +344,13 @@ export const assignConversation = async (
     const { id } = req.params;
     const { assignedTo } = assignConversationSchema.parse(req.body);
 
-    // 验证用户存在
+    // 验证用户存在且有效
     if (assignedTo) {
       const user = await prisma.user.findUnique({
         where: { id: assignedTo },
+        select: { isActive: true },
       });
-      if (!user) {
+      if (!user || !user.isActive) {
         throw new AppError(404, t('errors.user_not_found'));
       }
     }
@@ -531,8 +532,8 @@ export const batchUpdateConversations = async (
     if (action === 'assignedTo') {
       const assignedTo = value === null ? null : z.string().uuid().parse(value);
       if (assignedTo) {
-        const user = await prisma.user.findUnique({ where: { id: assignedTo } });
-        if (!user) {
+        const user = await prisma.user.findUnique({ where: { id: assignedTo }, select: { isActive: true } });
+        if (!user || !user.isActive) {
           throw new AppError(404, t('errors.user_not_found'));
         }
       }

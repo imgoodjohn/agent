@@ -514,3 +514,25 @@
 - 2026-07-26（继续）: 修复 Meta 广告写操作 admin 鉴权后，上述验证全部通过。
 - 2026-07-26（继续）: 修复 `check_order_status` 工具描述后，上述验证全部通过。
 
+### 83. `/api/ai/chat` 等入口 `conversationId` 与客户 ID 不匹配时未校验
+- **位置**: `src/controllers/ai.controller.ts` `chat` / `voiceMessage` / `whatsappVoiceMessage`
+- **现象**: 这三个入口接受 `conversationId` 参数，但之前仅按 `id` 查找会话，没有校验 `conversation.customerId === body.customerId`。传错 `conversationId` 会把消息写入其他客户的会话，造成会话数据串户。
+- **修复**: 当 `conversationId` 传入时，查询会话并校验归属；找不到返回 404，归属不一致返回 409。同时补充 `customer` 不存在返回 404。
+- **状态**: 已修复
+
+### 84. 分配会话时允许分配给已禁用用户
+- **位置**: `src/controllers/inbox.controller.ts` `assignConversation` / `batchUpdateConversations`，`src/services/workflow.service.ts` `assign_to_user`
+- **现象**: 手动分配、批量分配和工作流分配都只校验用户是否存在，未校验 `isActive`。把会话分配给已禁用客服后，会话可能无人可见。
+- **修复**: 三个地方都增加 `isActive: true` 校验，只有有效客服才能被分配。
+- **状态**: 已修复
+
+### 85. AI 工具 `get_customer_info` / `update_customer_info` 返回 `notes` 给客户模型
+- **位置**: `src/services/ai/toolExecutor.ts` `getCustomerInfo` / `updateCustomerInfo`，`src/services/ai/chatService.ts` 工具描述
+- **现象**: `get_customer_info` 查询返回 `notes`，`update_customer_info` 更新后返回 `notes`，工具描述里也鼓励 AI 读取和追加 `notes`。`notes` 是内部客服备注，返回给对话模型有向客户泄露内部信息的风险。
+- **修复**: `getCustomerInfo` 结果只保留 `name/phoneNumber/email`；`updateCustomerInfo` 返回结果也去掉 `notes`；`update_customer_info` 工具参数从 schema 中移除 `notes` 字段，并更新两处 description，明确“客户资料只关注需要的信息，notes/tags/memory 等内部信息不要透露”。`updateCustomerInfo` 内部仍会在手机号冲突时把备用号写入 notes，但这不再暴露给 LLM。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（本轮）: 修复会话归属校验、禁用用户分配、AI 客户信息过度暴露问题后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
