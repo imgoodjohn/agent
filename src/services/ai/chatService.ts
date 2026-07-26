@@ -616,7 +616,7 @@ ${contextBlock}`;
         return {
           content: 'Sorry, I could not understand your message. A human agent will assist you.',
           contentZh: '抱歉，我没能理解您的消息，将为您转接人工客服。',
-          language,
+          language: result.language,
           originalText: messageParts.map((p) => p.content).join('\n'),
           originalTextZh: messageParts.map((p) => p.contentZh).join('\n'),
           requiresHuman: true,
@@ -785,7 +785,23 @@ ${contextBlock}`;
       ragQuery = firstUser.filter((c: any) => c.type === 'text').map((c: any) => c.text || '').join(' ');
     }
 
-    const systemPrompt = await this.buildSystemPrompt(customerId, language, forceFinal, ragQuery);
+    // 自动检测语言，避免 context.language 一直是 'auto'
+    let resolvedLanguage = language;
+    if (resolvedLanguage === 'auto') {
+      const sample = ragQuery.trim() || this.extractLastCustomerText(conversationHistory);
+      if (sample) {
+        try {
+          resolvedLanguage = await this.chatService.detectLanguage(sample);
+        } catch (error: any) {
+          logger.warn('Language detection failed, falling back to en', { error: error.message });
+          resolvedLanguage = 'en';
+        }
+      } else {
+        resolvedLanguage = 'en';
+      }
+    }
+
+    const systemPrompt = await this.buildSystemPrompt(customerId, resolvedLanguage, forceFinal, ragQuery);
     const chatConfig = await this.chatService.getConfig();
     const messages: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
@@ -796,7 +812,7 @@ ${contextBlock}`;
         }
         return {
           role: 'user' as const,
-          content: this.wrapUserMessage(content, inputType, language),
+          content: this.wrapUserMessage(content, inputType, resolvedLanguage),
         };
       }),
     ];
@@ -938,7 +954,7 @@ ${contextBlock}`;
         return {
           content: '',
           contentZh: '',
-          language,
+          language: resolvedLanguage,
           intent: parsedResponse.intent,
           confidence: parsedResponse.confidence,
           requiresHuman: false,
@@ -989,7 +1005,7 @@ ${contextBlock}`;
     return {
       content: reply,
       contentZh: replyZh,
-      language,
+      language: resolvedLanguage,
       intent: parsedResponse.intent,
       confidence: parsedResponse.confidence,
       requiresHuman,
@@ -1073,6 +1089,18 @@ ${contextBlock}`;
     } catch (error: any) {
       logger.error('Sync tag definitions failed', { error: error.message });
     }
+  }
+
+  private extractLastCustomerText(history: ChatMessage[]): string {
+    for (let i = history.length - 1; i >= 0; i--) {
+      const msg = history[i];
+      if (msg.role !== 'user' || !msg.content) continue;
+      if (typeof msg.content === 'string') return msg.content;
+      if (Array.isArray(msg.content)) {
+        return msg.content.filter((c: any) => c.type === 'text').map((c: any) => c.text || '').join(' ');
+      }
+    }
+    return '';
   }
 
   private wrapUserMessage(message: string, inputType: 'text' | 'voice' | 'image' | 'document' | 'mixed', language: string): string {

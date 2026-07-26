@@ -439,9 +439,10 @@ class WhatsAppQueue {
 
     const messages = (conversation.messages as any[]) || [];
     const history = this.buildHistory(messages);
+    const contextLang = (conversation.context as any)?.language;
 
     logger.info('Generating final reply after wait timeout', { customerId, phone });
-    const result = await this.chat.forceFinalReply(customerId, history, 'auto');
+    const result = await this.chat.forceFinalReply(customerId, history, contextLang || 'auto');
 
     if (result.waitForCustomer) {
       logger.warn('forceFinalReply still returned waitForCustomer, ignoring', { customerId, phone });

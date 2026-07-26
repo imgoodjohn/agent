@@ -513,31 +513,51 @@ export const batchUpdateConversations = async (
       value: z.any(),
     }).parse(req.body);
 
-    let updateData: any;
-    if (action === 'status') {
-      updateData = { status: z.enum(['unread', 'read', 'processing']).parse(value) };
-    } else if (action === 'assignedTo') {
-      updateData = { assignedTo: value === null ? null : z.string().uuid().parse(value), status: 'unread' };
-    } else if (action === 'priority') {
-      updateData = { priority: z.number().min(0).max(5).parse(value) };
+    let count = 0;
+
+    if (action === 'assignedTo') {
+      const assignedTo = value === null ? null : z.string().uuid().parse(value);
+      const conversations = await prisma.conversation.findMany({
+        where: { id: { in: conversationIds } },
+        select: { id: true, context: true },
+      });
+      await prisma.$transaction(
+        conversations.map((c) => {
+          const prevContext = (c.context as any) || {};
+          return prisma.conversation.update({
+            where: { id: c.id },
+            data: {
+              assignedTo,
+              status: 'unread',
+              context: { ...prevContext, aiHandling: false, requiresHuman: false, assignedBy: 'batch' },
+            },
+          });
+        })
+      );
+      count = conversationIds.length;
+    } else {
+      let updateData: any;
+      if (action === 'status') {
+        updateData = { status: z.enum(['unread', 'read', 'processing']).parse(value) };
+      } else {
+        updateData = { priority: z.number().min(0).max(5).parse(value) };
+      }
+      const result = await prisma.conversation.updateMany({
+        where: { id: { in: conversationIds } },
+        data: updateData,
+      });
+      count = result.count;
     }
 
-    const result = await prisma.conversation.updateMany({
-      where: {
-        id: { in: conversationIds },
-      },
-      data: updateData,
-    });
-
     logger.info('Batch conversations updated', {
-      count: result.count,
+      count,
       action,
       userId: req.userId,
     });
 
     res.json({
       status: 'success',
-      data: { count: result.count },
+      data: { count },
     });
   } catch (error) {
     return next(error);

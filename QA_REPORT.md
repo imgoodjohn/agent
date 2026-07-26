@@ -123,3 +123,27 @@
 - **现象**: 入站消息队列保存会话时也是直接写新 `context`，丢失原有上下文；非等待分支和超时兜底回复后没有清理 `waitForCustomerUntil`，可能让后续流程误判仍在等待。
 - **修复**: 两处都先 `...prevContext` 合并，非等待场景把 `waitForCustomerUntil` 置为 `undefined` 清理。
 - **状态**: 已修复
+
+### 21. AI 对话未真正检测语言，`context.language` 会一直是 `auto`
+- **位置**: `src/services/ai/chatService.ts` `chat` / `processMessage`
+- **现象**: `processMessage` 默认把 `language` 设为 `'auto'` 后传给 `chat`；`chat` 在 `buildSystemPrompt`、`wrapUserMessage` 和返回结果里都没有把 `auto` 解析成实际 ISO 语言码。结果 `conversation.context.language` 长期为 `auto`，`WhatsAppSenderService.resolveTemplateLanguage` 找不到映射就 fallback 到 `zh_CN`，可能给非中文客户发中文模板。
+- **修复**: 在 `chat` 方法内，当 `language === 'auto'` 时，用当前用户输入文本调用 `chatService.detectLanguage` 得到真实 ISO 码；再用 `resolvedLanguage` 构建 prompt、包装用户消息并返回，确保上下文里存的是真实语言。
+- **状态**: 已修复
+
+### 22. 等待超时兜底回复未优先使用会话已识别语言
+- **位置**: `src/services/queue/messageQueue.ts` `sendWaitFinalReply`
+- **现象**: 超时后调用 `this.chat.forceFinalReply(customerId, history, 'auto')`，没有利用会话 `context` 中已经识别好的语言，又触发一次不必要的检测，且在无输入样本时只能回退到 `en`。
+- **修复**: 从 `conversation.context` 读取已有的 `language` 传入 `forceFinalReply`；没有时才用 `'auto'` 让 `chat` 自行兜底检测。
+- **状态**: 已修复
+
+### 23. 更新客户手机号未校验唯一性
+- **位置**: `src/routes/customer.routes.ts` `PUT /customers/:id`
+- **现象**: 更新客户资料时如果修改手机号，没有检查是否与其他客户重复，可能触发 Prisma 唯一约束 500。
+- **修复**: 更新前按 `phoneNumber` + `id ≠ 当前` 查询，重复时返回 409。
+- **状态**: 已修复
+
+### 24. 批量分配会话时上下文未同步且会覆盖原有上下文
+- **位置**: `src/controllers/inbox.controller.ts` `batchUpdateConversations`
+- **现象**: `action=assignedTo` 原先用 `updateMany` 只更新 `assignedTo` 和 `status`，没有改 `context.aiHandling/requiresHuman`；且直接写 `{ aiHandling: false, requiresHuman: false, assignedBy: 'batch' }` 会丢失 `language`、`orderId` 等已有上下文。
+- **修复**: 批量分配改为先查出当前会话的 `context`，逐条 `prisma.$transaction` 更新，合并原有 `context` 并设置 `aiHandling=false`、`requiresHuman=false`、`assignedBy='batch'`。
+- **状态**: 已修复

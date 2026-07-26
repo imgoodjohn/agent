@@ -179,7 +179,16 @@ router.put(
   '/:id',
   asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const { name, email, notes, tags } = req.body;
+    const { name, email, phoneNumber, notes, tags } = req.body;
+
+    if (phoneNumber) {
+      const existing = await prisma.customer.findFirst({
+        where: { phoneNumber, id: { not: id } },
+      });
+      if (existing) {
+        return res.status(409).json({ status: 'error', message: 'Customer with this phone number already exists' });
+      }
+    }
 
     const tagIds = tags && tags.length ? await tagService.ensureTags(tags) : [];
     const customer = await prisma.customer.update({
@@ -187,6 +196,7 @@ router.put(
       data: {
         name,
         email,
+        phoneNumber,
         notes,
         tags: tagIds,
       },
