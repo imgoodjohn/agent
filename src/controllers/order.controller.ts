@@ -9,11 +9,13 @@ import { serializeDecimals } from '../utils/serialize';
 import { WorkflowService } from '../services/workflow.service';
 
 // Validation schemas
+const allowedOrderStatuses = ['pending', 'paid', 'shipped', 'delivered', 'cancelled'] as const;
+
 const createOrderSchema = z.object({
   customerId: z.string().uuid(),
   productId: z.string().uuid().optional(),
   orderType: z.enum(['sale', 'appointment', 'delivery']).optional().default('sale'),
-  orderStatus: z.string().max(50).optional(),
+  orderStatus: z.enum(allowedOrderStatuses as any).optional(),
   quantity: z.number().int().min(1).default(1),
   shippingAddress: z.string().optional(),
   consultedSku: z.string().optional(),
@@ -306,8 +308,7 @@ export const updateOrderStatus = async (
       throw new AppError(400, t('validation.required_field'));
     }
 
-    const allowedStatuses = ['pending', 'paid', 'shipped', 'delivered', 'cancelled'];
-    if (!allowedStatuses.includes(status)) {
+    if (!allowedOrderStatuses.includes(status as any)) {
       throw new AppError(400, `Invalid order status: ${status}`);
     }
 

@@ -93,3 +93,9 @@
 - **现象**: `sku` 字段在 Prisma 中加了 `@unique`，但创建/更新时没有先查重，直接写入会因唯一约束抛 500。
 - **修复**: 创建/更新前分别按 `sku` / `sku + id ≠ 当前` 查询，重复时返回 409 并复用已有的 `product_sku_exists` 文案。
 - **状态**: 已修复
+
+### 16. 创建订单时 `orderStatus` 未校验
+- **位置**: `src/controllers/order.controller.ts` `createOrderSchema`
+- **现象**: `createOrder` 接口接受任意 `orderStatus`，直接写入 `status`，与 `PATCH /orders/:id/status` 的白名单逻辑不一致，可能产生非法订单状态。
+- **修复**: `createOrderSchema` 中 `orderStatus` 改为枚举 `pending/paid/shipped/delivered/cancelled`，与更新接口共用同一个状态白名单。
+- **状态**: 已修复
