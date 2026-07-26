@@ -253,3 +253,9 @@
 - **现象**: `createAccount` / `listAccounts` / `updateAccount` 直接使用 Prisma 返回的完整对象，把 `accessToken` 原样暴露；`updateAccount` 也可能把前端传回的 `EAAxxx...xxx` 这类脱敏值写进数据库，导致真实 token 丢失。
 - **修复**: 响应前用 `sanitizeAccount` 删除 `accessToken`；`updateAccount` 中如果收到脱敏占位值，则跳过 `accessToken` 字段。
 - **状态**: 已修复
+
+### 42. WhatsApp 媒体服务缓存 `accessToken` 不刷新
+- **位置**: `src/services/whatsapp/mediaService.ts`
+- **现象**: `WhatsAppMediaService.getAccessToken` 把 token 缓存在实例变量里，后台更新 WhatsApp access token 后，音频/图片下载仍使用旧 token，导致媒体处理失败，直到服务重启。
+- **修复**: 移除实例缓存，每次从 `integrationConfig` 读取最新 token。
+- **状态**: 已修复
