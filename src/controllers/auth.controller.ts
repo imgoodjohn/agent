@@ -14,7 +14,6 @@ import { logger } from '../utils/logger';
 const registerSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
-  role: z.enum(['agent', 'admin']).optional(),
 });
 
 const loginSchema = z.object({
@@ -43,7 +42,7 @@ export const register = async (
   next: NextFunction
 ) => {
   try {
-    const { email, password, role } = registerSchema.parse(req.body);
+    const { email, password } = registerSchema.parse(req.body);
 
     // Check if user exists
     const existingUser = await prisma.user.findUnique({ where: { email } });
@@ -57,9 +56,9 @@ export const register = async (
       parseInt(process.env.BCRYPT_ROUNDS || '10')
     );
 
-    // First registered user becomes admin automatically
+    // First registered user becomes admin automatically; subsequent public registrations are always agents
     const existingUserCount = await prisma.user.count();
-    const assignedRole = existingUserCount === 0 ? 'admin' : role || 'agent';
+    const assignedRole = existingUserCount === 0 ? 'admin' : 'agent';
 
     // Create user
     const user = await prisma.user.create({
