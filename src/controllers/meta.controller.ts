@@ -20,6 +20,16 @@ const updateAccountSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
+function isMaskedToken(value: string): boolean {
+  return value.includes('...') || value.includes('***');
+}
+
+function sanitizeAccount(account: any) {
+  const clone = { ...account };
+  delete clone.accessToken;
+  return clone;
+}
+
 const budgetRuleSchema = z.object({
   name: z.string().min(1).max(100),
   metric: z.enum(['cpl', 'spend', 'roas', 'ctr', 'cpc', 'conversions']),
@@ -46,7 +56,7 @@ export const createAccount = async (
     const data = accountSchema.parse(req.body);
     const account = await prisma.metaAdAccount.create({ data });
     logger.info('Meta ad account created', { accountId: account.id, userId: req.userId });
-    res.status(201).json({ status: 'success', data: { account } });
+    res.status(201).json({ status: 'success', data: { account: sanitizeAccount(account) } });
   } catch (error) {
     return next(error);
   }
@@ -59,7 +69,7 @@ export const listAccounts = async (
 ) => {
   try {
     const accounts = await prisma.metaAdAccount.findMany({ orderBy: { createdAt: 'desc' } });
-    res.json({ status: 'success', data: { accounts: serializeDecimals(accounts) } });
+    res.json({ status: 'success', data: { accounts: serializeDecimals(accounts.map(sanitizeAccount)) } });
   } catch (error) {
     return next(error);
   }
@@ -73,8 +83,11 @@ export const updateAccount = async (
   try {
     const { id } = req.params;
     const data = updateAccountSchema.parse(req.body);
+    if (data.accessToken && isMaskedToken(data.accessToken)) {
+      delete (data as any).accessToken;
+    }
     const account = await prisma.metaAdAccount.update({ where: { id }, data });
-    res.json({ status: 'success', data: { account: serializeDecimals(account) } });
+    res.json({ status: 'success', data: { account: serializeDecimals(sanitizeAccount(account)) } });
   } catch (error) {
     return next(error);
   }
