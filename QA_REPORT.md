@@ -241,3 +241,9 @@
   - `PUT /api/settings/integration-config` 只要收到 token 就写入，如果前端把脱敏值（如 `sk-xxx...yyy`）传回，会覆盖掉真实 token。
 - **修复**: GET 时使用 `maskApiKey` 脱敏；PUT 时通过 `isMaskedKey` 判断，只有提供真实未脱敏 token 才覆盖。
 - **状态**: 已修复
+
+### 40. 定时任务配置接口未校验 cron 表达式，导致无效 schedule 被保存且任务被静默跳过
+- **位置**: `src/routes/cron.routes.ts` `PUT /api/cron/configs/:id`
+- **现象**: 更新 cron 配置时如果传入无效 schedule，`CronConfigService.update` 直接写库；随后 `cronService.reload()` 调用 `validate()` 发现表达式非法，只 skip 该任务，没有任何错误提示，管理员以为任务正常运行。
+- **修复**: 在路由层用 `node-cron` 的 `validate()` 校验 schedule，非法时直接返回 400。
+- **状态**: 已修复
