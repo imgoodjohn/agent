@@ -680,3 +680,13 @@
 
 - 2026-07-26（继续）: 修复 `updateUser` 最后管理员保护后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
 
+### 102. AI 订单工具返回结果泄露客户 phone/notes/address
+- **位置**: `src/services/ai/toolExecutor.ts` `createOrder` / `checkOrderStatus`
+- **现象**: `create_order` 和 `check_order_status` 工具把完整 `order` 对象返回给业务模型，其中包含 `phoneNumber`、`notes`、`shippingAddress`、`customerId` 等客户隐私或内部字段；模型可能在同轮回复中无意泄露。
+- **修复**: 新增 `sanitizeOrder` 方法，仅向 LLM 暴露 `id`、`orderNumber`、`orderType`、`status`、`totalAmount`、`items`（仅商品名/SKU/数量/价格/小计）及时间戳；`createOrder` 和 `checkOrderStatus` 返回数据均经过该方法过滤。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复 AI 订单工具返回隐私字段后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+

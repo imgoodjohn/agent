@@ -297,7 +297,7 @@ export class ToolExecutor {
 
       return {
         success: true,
-        data: orders,
+        data: orders.map((order: any) => this.sanitizeOrder(order)),
       };
     } catch (error: any) {
       logger.error('Order status check failed', { error: error.message, params });
@@ -479,7 +479,7 @@ export class ToolExecutor {
 
       return {
         success: true,
-        data: order,
+        data: this.sanitizeOrder(order),
       };
     } catch (error: any) {
       logger.error('Order creation failed', { error: error.message, params });
@@ -1073,5 +1073,26 @@ export class ToolExecutor {
           error: `Unknown tool: ${toolName}`,
         };
     }
+  }
+
+  // 只向业务模型返回订单安全字段，避免在 tool result 中泄露 phone/notes/address 等客户隐私
+  private sanitizeOrder(order: any): any {
+    return {
+      id: order.id,
+      orderNumber: order.orderNumber,
+      orderType: order.orderType,
+      status: order.status,
+      totalAmount: order.totalAmount?.toNumber ? order.totalAmount.toNumber() : Number(order.totalAmount),
+      items: (order.items || []).map((item: any) => ({
+        id: item.id,
+        productName: item.product?.name,
+        sku: item.product?.sku,
+        quantity: item.quantity,
+        price: item.price?.toNumber ? item.price.toNumber() : Number(item.price),
+        subtotal: item.subtotal?.toNumber ? item.subtotal.toNumber() : Number(item.subtotal),
+      })),
+      createdAt: order.createdAt,
+      updatedAt: order.updatedAt,
+    };
   }
 }
