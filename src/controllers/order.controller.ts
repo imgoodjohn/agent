@@ -312,6 +312,11 @@ export const updateOrderStatus = async (
       throw new AppError(400, `Invalid order status: ${status}`);
     }
 
+    const existing = await prisma.order.findUnique({ where: { id } });
+    if (!existing) {
+      throw new AppError(404, t('errors.order_not_found'));
+    }
+
     const order = await prisma.order.update({
       where: { id },
       data: { status },

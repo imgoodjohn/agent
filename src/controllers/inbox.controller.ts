@@ -285,9 +285,12 @@ export const updateConversationStatus = async (
       where: { id },
       select: { messages: true },
     });
+    if (!existing) {
+      throw new AppError(404, t('errors.conversation_not_found'));
+    }
 
     const updatedMessages =
-      existing?.messages && Array.isArray(existing.messages)
+      existing.messages && Array.isArray(existing.messages)
         ? existing.messages.map((m: any) => ({
             ...m,
             read: m.from === 'customer' ? true : m.read,
@@ -355,7 +358,10 @@ export const assignConversation = async (
       where: { id },
       select: { context: true },
     });
-    const prevContext = (existing?.context as any) || {};
+    if (!existing) {
+      throw new AppError(404, t('errors.conversation_not_found'));
+    }
+    const prevContext = (existing.context as any) || {};
 
     const conversation = await prisma.conversation.update({
       where: { id },
@@ -423,6 +429,11 @@ export const updateConversationPriority = async (
   try {
     const { id } = req.params;
     const { priority } = updatePrioritySchema.parse(req.body);
+
+    const existing = await prisma.conversation.findUnique({ where: { id } });
+    if (!existing) {
+      throw new AppError(404, t('errors.conversation_not_found'));
+    }
 
     const conversation = await prisma.conversation.update({
       where: { id },
@@ -519,6 +530,12 @@ export const batchUpdateConversations = async (
 
     if (action === 'assignedTo') {
       const assignedTo = value === null ? null : z.string().uuid().parse(value);
+      if (assignedTo) {
+        const user = await prisma.user.findUnique({ where: { id: assignedTo } });
+        if (!user) {
+          throw new AppError(404, t('errors.user_not_found'));
+        }
+      }
       const conversations = await prisma.conversation.findMany({
         where: { id: { in: conversationIds } },
         select: { id: true, context: true },
@@ -536,7 +553,7 @@ export const batchUpdateConversations = async (
           });
         })
       );
-      count = conversationIds.length;
+      count = conversations.length;
     } else {
       let updateData: any;
       if (action === 'status') {
@@ -579,7 +596,10 @@ export const switchToAI = async (
       where: { id },
       select: { context: true },
     });
-    const prevContext = (existing?.context as any) || {};
+    if (!existing) {
+      throw new AppError(404, t('errors.conversation_not_found'));
+    }
+    const prevContext = (existing.context as any) || {};
 
     const conversation = await prisma.conversation.update({
       where: { id },
