@@ -291,7 +291,7 @@ class WhatsAppQueue {
         where: { id: conversation.id },
         data: {
           messages: { set: messages },
-          status: requiresHuman ? 'processing' : 'unread',
+          status: 'unread',
           lastMessageAt: new Date(),
           lastCustomerMessageAt,
           context,
@@ -302,7 +302,7 @@ class WhatsAppQueue {
         data: {
           customerId: customer.id,
           messages,
-          status: requiresHuman ? 'processing' : 'unread',
+          status: 'unread',
           lastMessageAt: new Date(),
           lastCustomerMessageAt,
           context,

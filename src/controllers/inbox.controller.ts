@@ -733,7 +733,7 @@ export const markConversationRead = async (
       where: { id },
       data: {
         messages: updatedMessages,
-        status: existing.status === 'unread' ? 'read' : existing.status,
+        status: existing.status === 'resolved' || existing.status === 'closed' ? existing.status : 'read',
       },
       include: {
         customer: {

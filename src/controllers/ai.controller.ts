@@ -95,7 +95,7 @@ class AIController {
             messages: {
               push: [newMessage, replyMessage],
             },
-            status: result.requiresHuman ? 'processing' : 'read',
+            status: 'unread',
             lastMessageAt: new Date(),
             lastCustomerMessageAt: new Date(),
             context,
@@ -107,7 +107,7 @@ class AIController {
           data: {
             customerId,
             messages: [newMessage, replyMessage],
-            status: result.requiresHuman ? 'processing' : 'read',
+            status: 'unread',
             lastMessageAt: new Date(),
             lastCustomerMessageAt: new Date(),
             context,
@@ -122,11 +122,11 @@ class AIController {
       }
 
       // 如果需要人工介入，更新会话状态并实时推送给所有客服
-      if (result.requiresHuman && conversation.status !== 'processing') {
+      if (result.requiresHuman) {
         conversation = await prisma.conversation.update({
           where: { id: conversation.id },
           data: {
-            status: 'processing',
+            status: 'unread',
             assignedTo: null, // 未分配，等待客服接管
             context: { aiHandling: false, requiresHuman: true, reason: result.requiresHumanReason || '' },
           },

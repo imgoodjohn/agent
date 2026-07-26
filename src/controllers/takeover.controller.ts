@@ -29,7 +29,7 @@ export const takeOverConversation = async (
     const updated = await prisma.$queryRawUnsafe<
       { id: string; customer_id: string; assigned_to: string; status: string; updated_at: Date }[]
     >(
-      `UPDATE "conversations" SET "assigned_to" = $1, "status" = 'processing', "updated_at" = NOW() WHERE "id" = $2 AND ("assigned_to" IS NULL OR "assigned_to" = $1) RETURNING "id", "customer_id", "assigned_to", "status", "updated_at"`,
+      `UPDATE "conversations" SET "assigned_to" = $1, "status" = 'read', "updated_at" = NOW() WHERE "id" = $2 AND ("assigned_to" IS NULL OR "assigned_to" = $1) RETURNING "id", "customer_id", "assigned_to", "status", "updated_at"`,
       userId,
       id
     );
