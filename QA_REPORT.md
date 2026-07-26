@@ -640,3 +640,13 @@
 
 - 2026-07-26（继续）: 修复标签工具结果过滤后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
 
+### 98. 订单状态改为 `cancelled` 时未恢复库存，创建 `cancelled` 订单仍扣减库存
+- **位置**: `src/controllers/order.controller.ts` `createOrder` / `updateOrderStatus`
+- **现象**: 创建订单会扣减库存，但把订单状态更新为 `cancelled` 时库存没有加回来；如果 API 直接以 `cancelled` 创建订单，仍会扣减库存，导致库存数据与实际不一致。
+- **修复**: `createOrder` 仅在 `orderStatus !== 'cancelled'` 时扣减库存；`updateOrderStatus` 在状态跨入/退出 `cancelled` 时，使用事务对订单 items 逐个恢复或重新扣减库存，并在重新扣减前校验库存是否充足。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复订单取消/创建取消库存同步后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
