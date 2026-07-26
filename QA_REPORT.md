@@ -362,10 +362,10 @@
 - **修复**: 增加 `priority >= 0 && priority <= 5` 校验，非法时返回错误。
 - **状态**: 已修复
 
-### 60. `/api/users/agents` 返回所有活跃用户，包含 admin
+### 60. `/api/users/agents` 应把管理员等同于客服返回
 - **位置**: `src/controllers/user.controller.ts` `listAgents`
-- **现象**: 工作流「分配给客服」下拉列表会把管理员也列出来，因为 `listAgents` 只过滤 `isActive: true`，没有按 `role` 过滤。
-- **修复**: 增加 `role: 'agent'` 过滤，只返回客服角色。
+- **现象**: 工作流「分配给客服」下拉列表等需要选择处理人的场景，管理员也具备客服能力，但接口可能漏掉管理员或只返回普通客服。
+- **修复**: `role` 过滤改为 `{ in: ['agent', 'admin'] }`，管理员等同于客服返回。
 - **状态**: 已修复
 
 ### 61. 工作流/跟进发送的定时消息未写入会话历史
@@ -378,4 +378,22 @@
 - **位置**: `src/routes/customer.routes.ts` `PATCH /:id/tags`
 - **现象**: `add` 会调用 `tagService.ensureTags` 把中文转成拼音 id 入库，但 `remove` 直接用原始字符串从 `Set` 删除，导致中文名标签删不掉。
 - **修复**: `remove` 时先用 `tagService.resolveTagId(tag)` 解析成 id 再删除。
+- **状态**: 已修复
+
+### 63. 含 Token 的设置接口仅认证未授权
+- **位置**: `src/routes/settings.routes.ts` `PUT /ai-config`、`PUT /integration-config`、`PUT /system-config`
+- **现象**: 更新 AI API Key、WhatsApp 接入 Token、Meta Secret、系统环境变量等敏感配置只要求登录，普通客服也能修改。
+- **修复**: 三个 `PUT` 端点均增加 `authorize('admin')`，仅管理员可修改 Token/敏感配置；`GET /config` 仍保持脱敏返回给已登录用户查看。
+- **状态**: 已修复
+
+### 64. 会话详情/已读等接口未返回 24h 窗口状态
+- **位置**: `src/controllers/inbox.controller.ts` `markConversationRead`、`src/controllers/conversation.controller.ts` `getConversationById` 等
+- **现象**: 只有列表接口计算 `is24HourWindowOpen` / `canSendFreeMessage`，详情/已读返回的会话对象缺少该字段，前端在切会话或 WebSocket 更新后可能丢失 24h 窗口状态。
+- **修复**: 前端 `ChatPanel` 改为根据 `conversation.messages` 中最新客户消息时间本地计算 24h 窗口，不再依赖后端单点字段；发送按钮/输入框在窗口关闭时自动禁用。
+- **状态**: 已修复
+
+### 65. 客户详情里的会话排序未按最近活跃
+- **位置**: `src/routes/customer.routes.ts` `GET /:id`
+- **现象**: 客户详情页关联会话按 `createdAt` 排序，新消息不会排到最前，客服查看时找不到当前活跃会话。
+- **修复**: 关联 `conversations` 改为 `orderBy: { lastMessageAt: 'desc' }`。
 - **状态**: 已修复

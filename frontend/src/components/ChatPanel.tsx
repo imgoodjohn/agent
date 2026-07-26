@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import { Card, Input, Button, Space, Tag, Avatar, message, Modal, Popover, Image, Slider, Collapse } from 'antd'
 import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined, GlobalOutlined, SearchOutlined, PlayCircleOutlined, PauseCircleOutlined, BugOutlined, LockOutlined, UnlockOutlined, VerticalAlignBottomOutlined } from '@ant-design/icons'
 import api from '../utils/api'
@@ -161,7 +161,19 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
 
   useEffect(() => () => stopAudio(), [])
 
-  const canSendFreeMessage = conversation.canSendFreeMessage !== false
+  const canSendFreeMessage = useMemo(() => {
+    const windowMs = 24 * 60 * 60 * 1000
+    const msgs = conversation.messages || []
+    let lastCustomerTs = 0
+    for (const m of msgs) {
+      if (m.from === 'customer' && m.timestamp) {
+        const ts = new Date(m.timestamp).getTime()
+        if (!isNaN(ts) && ts > lastCustomerTs) lastCustomerTs = ts
+      }
+    }
+    const isWindowOpen = lastCustomerTs > 0 && Date.now() - lastCustomerTs < windowMs
+    return isWindowOpen || (conversation.canSendFreeMessage ?? false)
+  }, [conversation.messages, conversation.canSendFreeMessage])
 
   const filteredMessages = messageSearch.trim()
     ? conversation.messages.filter(

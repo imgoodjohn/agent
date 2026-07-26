@@ -1,5 +1,5 @@
 import { Router, Request } from 'express';
-import { authenticate } from '../middleware/auth';
+import { authenticate, authorize } from '../middleware/auth';
 import prisma from '../config/database';
 import { asyncHandler } from '../middleware/errorHandler';
 import { t } from '../utils/i18n';
@@ -95,6 +95,7 @@ router.get(
 // 更新 AI 配置（支持 chat / voice / image / embedding 多用途）
 router.put(
   '/ai-config',
+  authorize('admin'),
   asyncHandler(async (req, res) => {
     const {
       purpose = 'chat',
@@ -175,6 +176,7 @@ router.put(
 // 更新集成配置
 router.put(
   '/integration-config',
+  authorize('admin'),
   asyncHandler(async (req, res) => {
     const {
       whatsappAccessToken,
@@ -246,6 +248,7 @@ router.get(
 
 router.put(
   '/system-config',
+  authorize('admin'),
   asyncHandler(async (req, res) => {
     const { env } = req.body;
     if (typeof env !== 'object' || env === null) {

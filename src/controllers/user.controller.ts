@@ -46,7 +46,7 @@ export const listAgents = async (
 ) => {
   try {
     const agents = await prisma.user.findMany({
-      where: { isActive: true, role: 'agent' },
+      where: { isActive: true, role: { in: ['agent', 'admin'] } },
       orderBy: { name: 'asc' },
       select: { id: true, email: true, name: true, role: true },
     });
