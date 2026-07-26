@@ -301,3 +301,21 @@
 - **现象**: `GET /api/settings/config` 原样返回 `whatsappVerifyToken`；`PUT /api/settings/integration-config` 没有判断该 token 是否被脱敏，会把 `abc...xyz` 这样的占位字符串写进数据库，导致 WhatsApp webhook 验证失败。
 - **修复**: GET 时对 `whatsappVerifyToken` 也做脱敏；PUT 时只有非脱敏值才覆盖，创建新配置时要求必须提供真实 token。
 - **状态**: 已修复
+
+### 50. AI 业务模型未把 `toolCalls` 返回给调用方，导致订单上下文提取失效
+- **位置**: `src/services/ai/chatService.ts` `chat`
+- **现象**: `chat` 执行工具调用后只在 `wait_for_customer` 分支返回 `toolCalls`，正常生成回复的最终 return 没有带上 `toolCalls`。`messageQueue` / `whatsapp.routes.ts` / `ai.controller` 都靠 `result.toolCalls` 提取 `orderContext`，结果永远拿不到 `orderId`，创建的订单无法在后续轮次被识别。
+- **修复**: 在 `chat` 的两个 `return`（`wait_for_customer` 兜底与最终回复）中均加入 `toolCalls`，并保证 `ChatResult` 接口已声明该字段。
+- **状态**: 已修复
+
+### 51. 等待超时兜底回复后未合并 `orderContext`
+- **位置**: `src/services/queue/messageQueue.ts` `sendWaitFinalReply`
+- **现象**: `sendWaitFinalReply` 生成最终回复后写入 context 时，没有从 `result.toolCalls` 提取订单信息；如果最终回复里触发了 `create_order` / `check_order_status`，订单上下文会丢失。
+- **修复**: 在保存 context 前调用 `this.extractOrderContext(result.toolCalls)` 并展开合并。
+- **状态**: 已修复
+
+### 52. `ai.controller` 文本/语音入口未把订单上下文写回会话
+- **位置**: `src/controllers/ai.controller.ts` `chat` / `voiceMessage` / `whatsappVoiceMessage`
+- **现象**: 这三个直接调用 `chatService` 的入口在更新 `conversation.context` 时只写了 `aiHandling` / `requiresHuman` / `language`，没有提取工具调用里的订单信息，导致通过 API 直接处理的消息创建的订单无法在后续对话中复用。
+- **修复**: 增加 `extractOrderContext` 工具函数，在上述三个入口把 `orderId` / `orderStatus` 合并进 `context`。
+- **状态**: 已修复
