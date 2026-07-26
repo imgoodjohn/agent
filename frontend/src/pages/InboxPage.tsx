@@ -20,7 +20,7 @@ interface TagDef {
 
 interface Conversation {
   id: string
-  status: 'unread' | 'read' | 'processing' | 'resolved' | 'closed'
+  status: 'unread' | 'read' | 'processing'
   priority: number
   lastMessageAt: string | null
   lastCustomerMessageAt?: string

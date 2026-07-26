@@ -668,7 +668,6 @@ function ActionPayloadForm({ actionName, type, users }: { actionName: number; ty
           { value: 'unread', label: '未读' },
           { value: 'read', label: '已读' },
           { value: 'processing', label: '处理中' },
-          { value: 'resolved', label: '已解决' },
         ]} />
       </Form.Item>
     )

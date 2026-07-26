@@ -156,8 +156,6 @@ export function ActionPayloadFields({ action, users, allowedTypes = actionOption
             { value: 'unread', label: '未读' },
             { value: 'read', label: '已读' },
             { value: 'processing', label: '处理中' },
-            { value: 'resolved', label: '已解决' },
-            { value: 'closed', label: '已关闭' },
           ]} />
         </Form.Item>
       )}

@@ -15,9 +15,6 @@ export class FollowUpService {
     const twentyFourHoursAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
     const conversations = await prisma.conversation.findMany({
-      where: {
-        status: { notIn: ['closed', 'resolved'] },
-      },
       include: {
         customer: {
           select: { id: true, phoneNumber: true, tags: true },

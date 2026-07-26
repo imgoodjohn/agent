@@ -7,16 +7,13 @@ import { t } from '../utils/i18n';
 import { logger } from '../utils/logger';
 import { serializeDecimals } from '../utils/serialize';
 import { getWebSocketService } from '../services/websocket.service';
-import { WorkflowService } from '../services/workflow.service';
 
-
-const workflowService = new WorkflowService();
 
 // Validation schemas
 const listConversationsSchema = z.object({
   page: z.string().optional().default('1'),
   limit: z.string().optional().default('20'),
-  status: z.enum(['unread', 'read', 'processing', 'resolved', 'all']).optional(),
+  status: z.enum(['unread', 'read', 'processing', 'all']).optional(),
   assignedTo: z.string().uuid().optional(),
   priority: z.string().optional(),
   search: z.string().optional(), // 全文搜索：客户手机号、姓名、消息内容
@@ -32,7 +29,7 @@ const listConversationsSchema = z.object({
 });
 
 const updateConversationStatusSchema = z.object({
-  status: z.enum(['unread', 'read', 'processing', 'resolved']),
+  status: z.enum(['unread', 'read', 'processing']),
 });
 
 const assignConversationSchema = z.object({
@@ -52,7 +49,7 @@ const searchConversationsSchema = z.object({
   tags: z.string().optional(),
   startDate: z.string().optional(),
   endDate: z.string().optional(),
-  status: z.enum(['unread', 'read', 'processing', 'resolved', 'all']).optional(),
+  status: z.enum(['unread', 'read', 'processing', 'all']).optional(),
   page: z.string().optional().default('1'),
   limit: z.string().optional().default('20'),
 });
@@ -322,12 +319,7 @@ export const updateConversationStatus = async (
       ws.broadcastConversationUpdate(id, { status });
     }
 
-    if (status === 'resolved') {
-      await workflowService.trigger('conversation_closed', {
-        customerId: conversation.customer.id,
-        conversationId: id,
-      });
-    }
+
 
     res.json({
       status: 'success',

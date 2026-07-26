@@ -55,7 +55,7 @@ model Conversation {
   customerId String   @map("customer_id")
   messages   Json     // JSON array of message objects
   context    Json?    // Contextual information
-  status     String   @default("unread") @db.VarChar(20) // unread, read, processing, resolved, closed
+  status     String   @default("unread") @db.VarChar(20) // unread, read, processing
   assignedTo String?  @map("assigned_to") // 分配给哪个客服
   priority   Int      @default(0) // 优先级 0-5
   lastMessageAt DateTime? @map("last_message_at") // 最后一条消息时间
