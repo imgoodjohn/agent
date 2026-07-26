@@ -207,5 +207,5 @@
 ### 34. `buildSystemPrompt` 把大量动态上下文塞进 system 消息，影响 Prompt Cache 命中
 - **位置**: `src/services/ai/chatService.ts` `buildSystemPrompt` / `buildContextMessage`
 - **现象**: OpenAI / 兼容端的 prompt prefix 缓存要求请求开头有一段 ≥1024 tokens 的静态内容。当前 `system` 消息里混入了 `customerName`、`language`、`recentCategories`、`activeOrderContext`、`knowledgeContext`、`userPrompt` 等动态内容，每次请求前缀都不同，难以命中缓存。
-- **修复**: `buildSystemPrompt` 现在只返回静态 Rules；新增 `buildContextMessage` 把动态上下文拼装成一条 `user` 消息，紧跟在唯一的 `system` 消息之后。这样同一段 system 提示在多轮/多客户间复用，prefix cache 命中条件得到满足。
+- **修复**: `buildSystemPrompt` 现在只返回静态 Rules；新增 `buildContextMessage` 把动态上下文拼装成一条 `assistant` 消息，紧跟在唯一的 `system` 消息之后。`user` 角色只保留真实客户输入，避免角色串起来。这样同一段 system 提示在多轮/多客户间复用，prefix cache 命中条件得到满足。
 - **状态**: 已修复
