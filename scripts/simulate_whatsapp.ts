@@ -136,40 +136,65 @@ async function main() {
   }
   const result = await chatService.processMessage(customer.id, parts, [], 'auto');
 
-  const customerMessage = {
-    id: `msg_${Date.now()}`,
+  const customerMessages: any[] = (result.parts || []).map((part: any, i: number) => ({
+    id: `msg_${Date.now()}_${i}`,
     from: 'customer',
-    type: 'mixed',
-    content: result.originalText || '[消息]',
-    contentZh: result.originalTextZh,
-    audioUrl: result.audioUrl,
-    imageUrl: result.imageUrl,
-    audioUrls: result.audioUrls,
-    imageUrls: result.imageUrls,
-    parts: result.parts,
-    timestamp: new Date().toISOString(),
-    metadata: { confidence: result.confidence, messageType: 'mixed' },
-  };
-
-  let messages: any[] = [...((conversation.messages as any[]) || []), customerMessage];
-
-  if (!result.waitForCustomer) {
-    const aiMessage = {
-      id: `msg_${Date.now()}_reply`,
-      from: 'ai',
-      content: result.content,
-      contentZh: result.contentZh,
+    type: part.type,
+    content: part.content,
+    contentZh: part.contentZh,
+    audioUrl: part.audioUrl,
+    imageUrl: part.imageUrl,
+    timestamp: new Date(Date.now() + i).toISOString(),
+    metadata: { confidence: part.confidence },
+  }));
+  if (customerMessages.length === 0) {
+    customerMessages.push({
+      id: `msg_${Date.now()}`,
+      from: 'customer',
+      type: 'mixed',
+      content: result.originalText || '[消息]',
+      contentZh: result.originalTextZh,
+      audioUrl: result.audioUrl,
+      imageUrl: result.imageUrl,
       timestamp: new Date().toISOString(),
-      metadata: {
-        intent: result.intent,
-        confidence: result.confidence,
-        toolCallCount: result.toolCallCount,
-        replies: result.replies,
-        repliesZh: result.repliesZh,
-      },
-    };
-    messages = [...messages, aiMessage];
+      metadata: { confidence: result.confidence, messageType: 'mixed' },
+    });
   }
+
+  const aiMessages: any[] = [];
+  if (!result.waitForCustomer) {
+    if (result.messages && result.messages.length > 0) {
+      result.messages.forEach((m: any, i: number) => {
+        aiMessages.push({
+          id: `msg_${Date.now()}_reply_${i}`,
+          from: 'ai',
+          content: m.content,
+          contentZh: m.contentZh,
+          timestamp: new Date(Date.now() + i).toISOString(),
+          metadata: {
+            intent: result.intent,
+            confidence: result.confidence,
+            toolCallCount: result.toolCallCount,
+          },
+        });
+      });
+    } else {
+      aiMessages.push({
+        id: `msg_${Date.now()}_reply`,
+        from: 'ai',
+        content: result.content,
+        contentZh: result.contentZh,
+        timestamp: new Date().toISOString(),
+        metadata: {
+          intent: result.intent,
+          confidence: result.confidence,
+          toolCallCount: result.toolCallCount,
+        },
+      });
+    }
+  }
+
+  let messages: any[] = [...((conversation.messages as any[]) || []), ...customerMessages, ...aiMessages];
 
   if (conversation) {
     conversation = await prisma.conversation.update({

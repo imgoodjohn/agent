@@ -6,7 +6,7 @@ import dayjs from 'dayjs'
 
 interface MessagePart {
   type: 'text' | 'voice' | 'image' | 'document'
-  content: string
+  content?: string
   contentZh?: string
   confidence?: number
   audioUrl?: string
@@ -49,6 +49,7 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
   const [sending, setSending] = useState(false)
   const [switchingToAI, setSwitchingToAI] = useState(false)
   const [messageSearch, setMessageSearch] = useState('')
+  const [expandedMessageIds, setExpandedMessageIds] = useState<Set<string>>(new Set())
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -151,6 +152,44 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
     const isAI = msg.from === 'ai'
     const isAgent = msg.from === 'agent'
 
+    const isExpanded = expandedMessageIds.has(msg.id)
+    const toggleExpand = () => {
+      const next = new Set(expandedMessageIds)
+      if (next.has(msg.id)) next.delete(msg.id)
+      else next.add(msg.id)
+      setExpandedMessageIds(next)
+    }
+
+    const isPlaceholder = (text?: string) => !!text && /^\[.*\]$/.test(text.trim())
+
+    // Normalize message into display parts (legacy parts or whole message)
+    const displayParts: MessagePart[] = []
+    if (msg.parts && msg.parts.length > 0) {
+      displayParts.push(...msg.parts)
+    } else {
+      const urls: MessagePart[] = []
+      if (msg.audioUrls?.length) {
+        msg.audioUrls.forEach((url) => urls.push({ type: 'voice', audioUrl: url }))
+      } else if (msg.audioUrl) {
+        urls.push({ type: 'voice', audioUrl: msg.audioUrl })
+      }
+      if (msg.imageUrls?.length) {
+        msg.imageUrls.forEach((url) => urls.push({ type: 'image', imageUrl: url }))
+      } else if (msg.imageUrl) {
+        urls.push({ type: 'image', imageUrl: msg.imageUrl })
+      }
+      if (urls.length > 0) {
+        urls.forEach((p) => displayParts.push({ ...p, content: msg.content, contentZh: msg.contentZh }))
+      } else {
+        const displayType = msg.type === 'mixed' ? 'text' : (msg.type || 'text')
+        displayParts.push({
+          type: displayType as 'text' | 'voice' | 'image' | 'document',
+          content: msg.content,
+          contentZh: msg.contentZh,
+        })
+      }
+    }
+
     return (
       <div
         key={msg.id}
@@ -178,88 +217,57 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                 border: isAgent ? '1px solid #ffd591' : 'none',
               }}
             >
-              {msg.parts && msg.parts.length > 0 ? (
-                <div>
-                  {msg.parts.map((part, idx) => (
-                    <div key={idx} style={{ marginBottom: 8 }}>
-                      {part.type === 'voice' && part.audioUrl && (
-                        <audio controls src={part.audioUrl} style={{ maxWidth: '100%', display: 'block', marginBottom: 4 }} />
-                      )}
-                      {part.type === 'image' && part.imageUrl && (
-                        <Image
-                          src={part.imageUrl}
-                          alt="图片"
-                          width={200}
-                          style={{ maxWidth: '100%', borderRadius: 4 }}
-                          preview={{ mask: '查看' }}
-                        />
-                      )}
-                      {part.type === 'image' && part.caption && (
-                        <div style={{ fontSize: 12, color: '#666', marginTop: 4 }}>{part.caption}</div>
-                      )}
-                      <div>{part.content}</div>
-                      {part.contentZh && part.contentZh !== part.content && (
-                        <Popover
-                          content={<div style={{ maxWidth: 300, whiteSpace: 'pre-wrap' }}>{part.contentZh}</div>}
-                          title="中文翻译"
-                          trigger="click"
-                        >
-                          <Button type="link" size="small" icon={<GlobalOutlined />} style={{ padding: 0, height: 'auto' }}>
-                            翻译
-                          </Button>
-                        </Popover>
-                      )}
-                    </div>
-                  ))}
-                  {msg.from === 'customer' && msg.contentZh && msg.contentZh !== msg.content && (
-                    <Popover
-                      content={<div style={{ maxWidth: 300, whiteSpace: 'pre-wrap' }}>{msg.contentZh}</div>}
-                      title="中文翻译"
-                      trigger="click"
-                    >
-                      <Button type="link" size="small" icon={<GlobalOutlined />} style={{ padding: 0, height: 'auto' }}>
-                        翻译
-                      </Button>
-                    </Popover>
-                  )}
-                </div>
-              ) : (
-                <div>
-                  {(msg.audioUrl || msg.audioUrls?.length) && (
-                    <div style={{ marginBottom: 8 }}>
-                      {(msg.audioUrls || (msg.audioUrl ? [msg.audioUrl] : [])).map((url, idx) => (
-                        <audio key={idx} controls src={url} style={{ maxWidth: '100%', display: 'block', marginBottom: 4 }} />
-                      ))}
-                    </div>
-                  )}
+              {displayParts.map((part, idx) => {
+                const showContent = part.type === 'text' || part.type === 'document' || isExpanded
+                const hasTranscription = !!part.content && !isPlaceholder(part.content)
 
-                  {(msg.imageUrls || (msg.imageUrl ? [msg.imageUrl] : [])).map((url, idx) => (
-                    <div key={idx} style={{ marginBottom: 8 }}>
+                return (
+                  <div key={idx} style={{ marginBottom: 8 }}>
+                    {part.type === 'voice' && part.audioUrl && (
+                      <audio controls src={part.audioUrl} style={{ maxWidth: '100%', display: 'block', marginBottom: 4 }} />
+                    )}
+                    {part.type === 'image' && part.imageUrl && (
                       <Image
-                        src={url}
+                        src={part.imageUrl}
                         alt="图片"
                         width={200}
                         style={{ maxWidth: '100%', borderRadius: 4 }}
                         preview={{ mask: '查看' }}
                       />
-                    </div>
-                  ))}
+                    )}
+                    {part.type === 'image' && part.caption && (
+                      <div style={{ fontSize: 12, color: '#666', marginTop: 4 }}>{part.caption}</div>
+                    )}
 
-                  <div>{msg.content}</div>
-
-                  {msg.contentZh && msg.contentZh !== msg.content && (
-                    <Popover
-                      content={<div style={{ maxWidth: 300, whiteSpace: 'pre-wrap' }}>{msg.contentZh}</div>}
-                      title="中文翻译"
-                      trigger="click"
-                    >
-                      <Button type="link" size="small" icon={<GlobalOutlined />} style={{ padding: 0, height: 'auto' }}>
-                        翻译
+                    {(part.type === 'voice' || part.type === 'image') && hasTranscription && (
+                      <Button
+                        type="link"
+                        size="small"
+                        onClick={toggleExpand}
+                        style={{ padding: 0, height: 'auto' }}
+                      >
+                        {isExpanded ? '收起' : (part.type === 'voice' ? '展开转录' : '展开描述')}
                       </Button>
-                    </Popover>
-                  )}
-                </div>
-              )}
+                    )}
+
+                    {showContent && hasTranscription && (
+                      <div style={{ marginTop: 4 }}>{part.content}</div>
+                    )}
+
+                    {showContent && part.contentZh && part.contentZh !== part.content && !isPlaceholder(part.contentZh) && (
+                      <Popover
+                        content={<div style={{ maxWidth: 300, whiteSpace: 'pre-wrap' }}>{part.contentZh}</div>}
+                        title="中文翻译"
+                        trigger="click"
+                      >
+                        <Button type="link" size="small" icon={<GlobalOutlined />} style={{ padding: 0, height: 'auto' }}>
+                          翻译
+                        </Button>
+                      </Popover>
+                    )}
+                  </div>
+                )
+              })}
             </div>
 
             <div style={{ fontSize: 12, color: '#999', marginTop: 4, textAlign: isCustomer ? 'left' : 'right' }}>

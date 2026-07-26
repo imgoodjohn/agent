@@ -110,6 +110,17 @@ export class AIService {
     return config;
   }
 
+  // 检查当前 purpose 是否有独立配置（不考虑回退到 chat）
+  async hasDedicatedConfig(): Promise<boolean> {
+    const config = await prisma.aiConfig.findFirst({
+      where: {
+        isActive: true,
+        purpose: this.purpose,
+      },
+    });
+    return !!config && (!!config.modelName || !!config.openaiModel) && (!!config.apiKey || !!config.openaiApiKey || !!process.env.OPENAI_API_KEY);
+  }
+
   private async getClient(): Promise<OpenAI> {
     const config = await this.getConfig();
     if (!config.apiKey) {

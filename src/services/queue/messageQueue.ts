@@ -230,11 +230,15 @@ class WhatsAppQueue {
       this.pendingWaits.delete(customer.id);
     }
 
-    // 3. 合并窗口内所有消息，转译后作为多个 role=user 消息一次性进入主 Chat Agent
+    // 3. 合并窗口内所有消息，按原始顺序组成 parts 一次性进入主 Chat Agent
     const parts: any[] = [];
-    for (const job of batch) {
-      const part = await this.buildMessagePart(job.message);
-      if (part) parts.push(part);
+    const partToMessageId: Map<number, string> = new Map();
+    for (let i = 0; i < batch.length; i++) {
+      const part = await this.buildMessagePart(batch[i].message);
+      if (part) {
+        partToMessageId.set(parts.length, batch[i].message?.id || this.generateId());
+        parts.push(part);
+      }
     }
 
     if (parts.length === 0) return;
@@ -243,17 +247,26 @@ class WhatsAppQueue {
     const result = await this.chat.processMessage(customer.id, parts, history);
     requiresHuman = result.requiresHuman;
 
-    const messageType = (firstMessage?.type || 'text') as string;
-    const customerMessage = this.buildCustomerMessage(firstMessage?.id, messageType, result, batchSize);
+    // Each input part becomes its own customer message in the conversation history
+    const customerMessages: any[] = [];
+    if (result.parts && result.parts.length > 0) {
+      for (let i = 0; i < result.parts.length; i++) {
+        const part = result.parts[i];
+        customerMessages.push(this.buildPartCustomerMessage(part, partToMessageId.get(i) || this.generateId(), batchSize));
+      }
+    } else {
+      // Fallback for single-part results without the per-part array
+      customerMessages.push(this.buildCustomerMessage(firstMessage?.id, (firstMessage?.type || 'text') as string, result, batchSize));
+    }
 
     // 如果 AI 判断客户还没说完，只保存客户消息，不回复，等超时后自动生成最终回复
     if (result.waitForCustomer) {
       logger.info('AI waiting for more customer input', { customerId: customer.id, phone });
-      messages = [...messages, customerMessage];
+      messages = [...messages, ...customerMessages];
       this.scheduleWaitTimeout(phone, customer.id, conversation.id);
     } else {
-      const aiMessage = this.buildAiMessage(result);
-      messages = [...messages, customerMessage, aiMessage];
+      const aiMessages = this.buildAiMessages(result);
+      messages = [...messages, ...customerMessages, ...aiMessages];
 
       if (result.messages && result.messages.length > 0) {
         for (const part of result.messages) {
@@ -335,8 +348,8 @@ class WhatsAppQueue {
       return;
     }
 
-    const aiMessage = this.buildAiMessage(result);
-    const updatedMessages = [...messages, aiMessage];
+    const aiMessages = this.buildAiMessages(result);
+    const updatedMessages = [...messages, ...aiMessages];
 
     await prisma.conversation.update({
       where: { id: conversationId },
@@ -410,13 +423,21 @@ class WhatsAppQueue {
     return 'text';
   }
 
-  private buildCustomerMessage(messageId: string, messageType: string, result: any, batchSize: number): any {
-    const metadata: any = { messageType, batchSize };
-    if (result.audioUrl) metadata.audioUrl = result.audioUrl;
-    if (result.imageUrl) metadata.imageUrl = result.imageUrl;
-    if (Array.isArray(result.audioUrls)) metadata.audioUrls = result.audioUrls;
-    if (Array.isArray(result.imageUrls)) metadata.imageUrls = result.imageUrls;
+  private buildPartCustomerMessage(part: any, messageId: string, batchSize: number): any {
+    return {
+      id: messageId || this.generateId(),
+      from: 'customer',
+      type: this.normalizeCustomerMessageType(part.type),
+      content: part.content,
+      contentZh: part.contentZh,
+      audioUrl: part.audioUrl,
+      imageUrl: part.imageUrl,
+      timestamp: new Date().toISOString(),
+      metadata: { batchSize, confidence: part.confidence },
+    };
+  }
 
+  private buildCustomerMessage(messageId: string, messageType: string, result: any, batchSize: number): any {
     return {
       id: messageId || this.generateId(),
       from: 'customer',
@@ -429,12 +450,28 @@ class WhatsAppQueue {
       imageUrls: Array.isArray(result.imageUrls) ? result.imageUrls : undefined,
       parts: result.parts,
       timestamp: new Date().toISOString(),
-      metadata: { ...metadata, confidence: result.confidence },
+      metadata: { batchSize, confidence: result.confidence },
     };
   }
 
-  private buildAiMessage(result: any): any {
-    return {
+  private buildAiMessages(result: any): any[] {
+    const baseTs = Date.now();
+    if (result.messages && result.messages.length > 0) {
+      return result.messages.map((m: any, i: number) => ({
+        id: this.generateId(),
+        from: 'ai',
+        content: m.content,
+        contentZh: m.contentZh,
+        timestamp: new Date(baseTs + i).toISOString(),
+        metadata: {
+          intent: result.intent,
+          confidence: result.confidence,
+          toolCallCount: result.toolCallCount,
+          partIndex: i,
+        },
+      }));
+    }
+    return [{
       id: this.generateId(),
       from: 'ai',
       content: result.content,
@@ -445,7 +482,7 @@ class WhatsAppQueue {
         confidence: result.confidence,
         toolCallCount: result.toolCallCount,
       },
-    };
+    }];
   }
 
   private buildHistory(messages: any[]): any[] {
