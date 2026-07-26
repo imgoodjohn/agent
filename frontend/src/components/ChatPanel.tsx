@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { Card, Input, Button, Space, Tag, Avatar, message, Modal, Popover, Image, Slider } from 'antd'
+import { Card, Input, Button, Space, Tag, Avatar, message, Modal, Popover, Image, Slider, Collapse } from 'antd'
 import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined, GlobalOutlined, SearchOutlined, PlayCircleOutlined, PauseCircleOutlined, BugOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import dayjs from 'dayjs'
@@ -385,20 +385,42 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                 </Tag>
               ) : null}
             </div>
-            {debugMode && isAI && msg.metadata?.toolCalls?.length > 0 && (
-              <div style={{ marginTop: 8, textAlign: 'left', background: '#f6ffed', border: '1px solid #b7eb8f', borderRadius: 4, padding: 8 }}>
-                <div style={{ fontSize: 12, color: '#52c41a', fontWeight: 'bold', marginBottom: 4 }}>Tool Calls ({msg.metadata.toolCalls.length})</div>
-                {msg.metadata.toolCalls.map((tc: any, i: number) => {
-                  const resultStr = JSON.stringify(tc.result, null, 2)
-                  const displayResult = resultStr.length > 2000 ? `${resultStr.slice(0, 2000)}...` : resultStr
-                  return (
-                    <div key={i} style={{ marginBottom: 8 }}>
-                      <div style={{ fontSize: 12, color: '#333' }}><strong>{tc.name}</strong></div>
-                      <pre style={{ fontSize: 11, margin: '4px 0', whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: '#fff', padding: 4, borderRadius: 2 }}>输入: {JSON.stringify(tc.params, null, 2)}</pre>
-                      <pre style={{ fontSize: 11, margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: '#fff', padding: 4, borderRadius: 2 }}>输出: {displayResult}</pre>
-                    </div>
-                  )
-                })}
+            {debugMode && msg.metadata?.toolCalls?.length > 0 && (
+              <div style={{ marginTop: 12, textAlign: 'left' }}>
+                <Collapse
+                  ghost
+                  defaultActiveKey={['0']}
+                  items={msg.metadata.toolCalls.map((tc: any, i: number) => {
+                    const success = tc.result?.error ? false : tc.result !== undefined
+                    const resultStr = JSON.stringify(tc.result, null, 2)
+                    const displayResult = resultStr.length > 2000 ? `${resultStr.slice(0, 2000)}...` : resultStr
+                    return {
+                      key: String(i),
+                      label: (
+                        <span style={{ fontSize: 12, color: success ? '#52c41a' : '#ff4d4f' }}>
+                          <strong>{tc.name}</strong>
+                          {success ? '' : ' (失败)'}
+                        </span>
+                      ),
+                      children: (
+                        <Space direction="vertical" style={{ width: '100%' }} size={8}>
+                          <div>
+                            <div style={{ fontSize: 11, color: '#999', marginBottom: 4 }}>输入</div>
+                            <pre style={{ fontSize: 11, margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: '#f6ffed', padding: 8, borderRadius: 4, border: '1px solid #b7eb8f' }}>
+                              {JSON.stringify(tc.params, null, 2)}
+                            </pre>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: 11, color: '#999', marginBottom: 4 }}>输出</div>
+                            <pre style={{ fontSize: 11, margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: '#fff', padding: 8, borderRadius: 4, border: '1px solid #d9d9d9' }}>
+                              {displayResult}
+                            </pre>
+                          </div>
+                        </Space>
+                      ),
+                    }
+                  })}
+                />
               </div>
             )}
           </div>

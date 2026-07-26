@@ -497,23 +497,35 @@ export class KnowledgeBaseService {
       searchBuckets.push({ query: rawQuery, language: detectedLanguage, results: detectedLangResults });
     }
 
-    // 4. 向量 + 原语言召回不足时，逐个语言翻译召回，够了就提前停止
-    let collected = vectorResults.length + detectedLangResults.length;
-    if (collected < limit) {
+    // 4. 向量 + 原语言召回不足时，批量翻译并并行召回其他语言
+    const needCrossLingual = vectorResults.length + detectedLangResults.length < limit;
+    if (needCrossLingual) {
       const fallbackLanguages = docLanguages.filter((lang) => lang && lang !== detectedLanguage);
-      for (const lang of fallbackLanguages) {
-        try {
-          const searchQuery = await this.translateQuery(rawQuery, lang);
-          if (!searchQuery) continue;
-          const results = await this.fullTextSearch(searchQuery, type, category, status, limit * 3, minScore, lang, includeArchived);
-          if (results.length > 0) {
-            searchBuckets.push({ query: searchQuery, language: lang, results });
-            collected += results.length;
+      const translatedQueries = await Promise.all(
+        fallbackLanguages.map(async (lang) => {
+          try {
+            const query = await this.translateQuery(rawQuery, lang);
+            return { lang, query };
+          } catch (error: any) {
+            logger.warn(`Query translation failed for language ${lang}`, { error: error.message });
+            return { lang, query: null as string | null };
           }
-          if (collected >= limit) break;
-        } catch (error: any) {
-          logger.warn(`Full-text search failed for language ${lang}`, { error: error.message });
-        }
+        })
+      );
+      const crossSearchPromises = translatedQueries
+        .filter((item): item is { lang: string; query: string } => !!item.query)
+        .map(async (item) => {
+          try {
+            const results = await this.fullTextSearch(item.query, type, category, status, limit * 3, minScore, item.lang, includeArchived);
+            return results.length > 0 ? { query: item.query, language: item.lang, results } : null;
+          } catch (error: any) {
+            logger.warn(`Full-text search failed for language ${item.lang}`, { error: error.message });
+            return null;
+          }
+        });
+      const crossResults = await Promise.all(crossSearchPromises);
+      for (const bucket of crossResults) {
+        if (bucket) searchBuckets.push(bucket);
       }
     }
 
