@@ -147,3 +147,9 @@
 - **现象**: `action=assignedTo` 原先用 `updateMany` 只更新 `assignedTo` 和 `status`，没有改 `context.aiHandling/requiresHuman`；且直接写 `{ aiHandling: false, requiresHuman: false, assignedBy: 'batch' }` 会丢失 `language`、`orderId` 等已有上下文。
 - **修复**: 批量分配改为先查出当前会话的 `context`，逐条 `prisma.$transaction` 更新，合并原有 `context` 并设置 `aiHandling=false`、`requiresHuman=false`、`assignedBy='batch'`。
 - **状态**: 已修复
+
+### 25. WhatsApp 模拟接口覆盖会话上下文并丢失 `waitForCustomerUntil` / 最后客户消息时间
+- **位置**: `src/routes/whatsapp.routes.ts` `/api/whatsapp/simulate`
+- **现象**: 模拟 WhatsApp 消息时直接用新的 `context` 对象覆盖原有上下文，会丢失 `language`、`orderId`、`waitForCustomerUntil` 等；且 `lastCustomerMessageAt` 用 `new Date()` 而不是本次客户消息的真实时间，影响 24h 窗口判断。
+- **修复**: 在 `processMessage` 后重新读取会话获取工具（如 `wait_for_customer`）对 `context` 的更新；合并 `prevContext`；`lastCustomerMessageAt` 改为取最后一条客户消息时间戳；`waitForCustomerUntil` 仅在 `result.waitForCustomer` 时保留。
+- **状态**: 已修复

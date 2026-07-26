@@ -188,6 +188,11 @@ router.post(
       const chatService = new ChatService();
       const result = await chatService.processMessage(customer.id, parts, history, language);
 
+      // 重新读取会话，以获取 wait_for_customer 等工具对 context 的更新
+      conversation = await prisma.conversation.findUnique({
+        where: { id: conversation!.id },
+      });
+
       // Each input part becomes its own customer message; the AI reply may be split into multiple messages
       const customerMessages: any[] = (result.parts || []).map((part: any, i: number) => ({
         id: `msg_${Date.now()}_${i}`,
@@ -251,11 +256,17 @@ router.post(
       }
 
       let allMessages = [...((conversation?.messages as any[]) || []), ...customerMessages, ...aiMessages];
+      const lastCustomerMessageAt = customerMessages.length > 0
+        ? new Date(customerMessages[customerMessages.length - 1].timestamp)
+        : new Date();
+      const prevContext = (conversation?.context as any) || {};
       const context = {
+        ...prevContext,
         aiHandling: !result.requiresHuman,
         requiresHuman: !!result.requiresHuman,
         reason: result.requiresHumanReason || '',
         language: result.language,
+        waitForCustomerUntil: result.waitForCustomer ? prevContext.waitForCustomerUntil : undefined,
       };
       const includeCustomer = {
         customer: {
@@ -270,7 +281,7 @@ router.post(
             messages: allMessages,
             status: 'unread',
             lastMessageAt: new Date(),
-            lastCustomerMessageAt: new Date(),
+            lastCustomerMessageAt,
             context,
           },
           include: includeCustomer,
@@ -282,7 +293,7 @@ router.post(
             messages: allMessages,
             status: 'unread',
             lastMessageAt: new Date(),
-            lastCustomerMessageAt: new Date(),
+            lastCustomerMessageAt,
             context,
           },
           include: includeCustomer,
