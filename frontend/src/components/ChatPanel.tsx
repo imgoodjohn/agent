@@ -355,17 +355,6 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
 
             <div style={{ fontSize: 12, color: '#999', marginTop: 4, textAlign: isCustomer ? 'left' : 'right' }}>
               {dayjs(msg.timestamp).format('MM-DD HH:mm:ss')}
-              {isCustomer && (
-                <Tag color={msg.read !== false ? 'blue' : 'red'} style={{ marginLeft: 8 }}>
-                  {msg.read !== false ? '已读' : '未读'}
-                </Tag>
-              )}
-              {isAI && (
-                <>
-                  {' '}
-                  <Tag color="green" style={{ marginLeft: 4 }}>AI</Tag>
-                </>
-              )}
               {isAgent && <Tag color="orange" style={{ marginLeft: 8 }}>真人客服</Tag>}
               {msg.metadata?.confidence ? (
                 <Tag color={msg.metadata.confidence > 0.7 ? 'green' : 'orange'} style={{ marginLeft: 8 }}>

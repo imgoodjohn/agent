@@ -202,9 +202,9 @@ export default function InboxPage() {
   const getStatusText = (conv: Conversation) => {
     if (conv.status === 'unread') return '未读'
     if (conv.status === 'read') return '已读'
-    if (conv.status === 'processing') return conv.assignedTo ? '人工中' : '待接手'
+    if (conv.status === 'processing') return conv.assignedTo ? '人工中' : 'AI接管中'
     if (conv.status === 'resolved') return null
-    if (conv.status === 'closed') return '已超时'
+    if (conv.status === 'closed') return null
     return conv.status
   }
 
@@ -214,7 +214,7 @@ export default function InboxPage() {
     if (conv.status === 'processing') {
       return conv.assignedTo
         ? '真人客服已接管，可随时切回 AI'
-        : 'AI 处理中或需要真人客服接管'
+        : 'AI 自动接管中，可随时切换为真人'
     }
     if (conv.status === 'resolved') return '订单/需求已处理完成'
     if (conv.status === 'closed') return '会话已关闭或超过24小时未互动'
