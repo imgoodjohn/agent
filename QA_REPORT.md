@@ -493,10 +493,17 @@
 - **修复**: 允许按字段部分更新；仅当真正提供新 token/字段时才写入，脱敏值不会覆盖；创建时只要提供任意一个有效字段即可，避免必须一次填齐所有配置。
 - **状态**: 已修复
 
+### 81. Meta 广告写操作未限制 admin
+- **位置**: `src/routes/meta.routes.ts`
+- **现象**: Meta 广告账户、预算规则、同步、应用规则等写操作仅要求登录，普通客服可创建/修改广告账户、修改预算规则并触发 Meta API 同步/投放调整。
+- **修复**: `POST /accounts`、`PUT /accounts/:id`、`DELETE /accounts/:id`、`POST /sync/:id`、`POST /sync-all`、`POST /budget-rules`、`PUT /budget-rules/:id`、`DELETE /budget-rules/:id`、`POST /apply-budget-rules` 统一加 `authorize('admin')`；查询类接口保持 `authenticate` 不变。
+- **状态**: 已修复
+
 ## 验证记录
 
 - 2026-07-26: `npx tsc --noEmit` 通过；`npm test` 89/89 通过；`frontend npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
 - 2026-07-26（新一轮）: 修复 WhatsApp 媒体路径遍历与消息历史无截断问题后，`npx tsc --noEmit`、`npm test` 89/89、`frontend npm run build`、后端 `npm run build` + 重启 + `/health`、`api-crud-qa.js` 19/19、`ui-smoke/inbox/orders/settings` 9/9 全部通过。
 - 2026-07-26（再一轮）: 修复 `customer_created` 工作流触发器未触发后，`npx tsc --noEmit`、`npm test` 89/89、`frontend npm run build`、后端 `npm run build` + 重启 + `/health`、`api-crud-qa.js` 19/19、`ui-smoke/inbox/orders/settings` 9/9 全部通过。
 - 2026-07-26（继续）: 修复集成配置 `PUT /integration-config` 部分更新问题后，上述验证全部通过。
+- 2026-07-26（继续）: 修复 Meta 广告写操作 admin 鉴权后，上述验证全部通过。
 
