@@ -557,6 +557,47 @@ export class WorkflowService {
     });
   }
 
+  private async appendScheduledMessageToConversation(
+    customerId: string,
+    content: string,
+    metadata: any
+  ): Promise<void> {
+    try {
+      const conversation = await prisma.conversation.findFirst({
+        where: { customerId },
+        orderBy: { lastMessageAt: 'desc' },
+      });
+      if (!conversation) return;
+
+      const messages = (conversation.messages as any[]) || [];
+      const context = (conversation.context as any) || {};
+      messages.push({
+        id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+        from: 'ai',
+        type: 'text',
+        content,
+        contentZh: content,
+        language: context.language || 'auto',
+        timestamp: new Date().toISOString(),
+        read: false,
+        metadata,
+      });
+
+      const updated = await prisma.conversation.update({
+        where: { id: conversation.id },
+        data: { messages: messages as any, lastMessageAt: new Date() },
+        include: { customer: { select: { phoneNumber: true, name: true } } },
+      });
+
+      const wsService = getWebSocketService();
+      if (wsService) {
+        wsService.broadcastConversationUpdate(updated.id, { messages: updated.messages, lastMessageAt: updated.lastMessageAt });
+      }
+    } catch (error: any) {
+      logger.error('Append scheduled message to conversation failed', { customerId, error: error.message });
+    }
+  }
+
   async runScheduledMessages(): Promise<number> {
     if (!isWorkflowEnabled()) {
       logger.debug('Workflow scheduled messages are disabled');
@@ -608,6 +649,11 @@ export class WorkflowService {
               logger.warn('Scheduled template message failed', { messageId: msg.id, customerId: msg.customerId, reason: sendResult.reason });
               continue;
             }
+            await this.appendScheduledMessageToConversation(
+              msg.customerId,
+              msg.content || `[Template: ${msg.templateName}]`,
+              { scheduled: true, templateName: msg.templateName, ruleId: msg.ruleId }
+            );
           } else {
             const content = await messageVariableService.resolveVariables(msg.content, context);
             const sendResult = await this.sender.sendText(msg.customer.phoneNumber, content);
@@ -624,6 +670,11 @@ export class WorkflowService {
               logger.warn('Scheduled free-form message failed', { messageId: msg.id, customerId: msg.customerId, reason: sendResult.reason });
               continue;
             }
+            await this.appendScheduledMessageToConversation(
+              msg.customerId,
+              content,
+              { scheduled: true, ruleId: msg.ruleId }
+            );
           }
 
           await prisma.scheduledMessage.update({
