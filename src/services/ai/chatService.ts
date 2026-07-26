@@ -806,7 +806,7 @@ ${contextBlock}`;
       messages.push({
         role: 'assistant',
         content: response.content || null,
-        tool_calls: response.tool_calls,
+        tool_calls: toolCallsToProcess,
       });
 
       for (const toolCall of toolCallsToProcess) {
@@ -1150,7 +1150,7 @@ ${contextBlock}`;
     if (ragQuery.trim()) {
       try {
         const knowledgeService = new KnowledgeBaseService();
-        const context = await knowledgeService.searchContext(ragQuery, 5);
+        const context = await knowledgeService.searchContext(ragQuery, 5, language === 'auto' ? undefined : language);
         if (context) {
           knowledgeContext = `\n\nRelevant knowledge base context:\n${context}`;
         }
@@ -1169,7 +1169,7 @@ Rules:
 1. Respond in the customer's language. The detected language above is a hint; you may correct it if needed.
 2. Output MUST be a valid JSON object with these fields: replies (array of source-language strings), replies_zh (array of Chinese translations), input_parts (array of objects, one per input part, each with type, text, text_zh, and optional confidence), input_translation_zh (Chinese translation of the customer's entire input, for staff display), intent, confidence, requires_human, requires_human_reason. For a single-part reply use arrays with one item. If you cannot produce arrays, fall back to message / message_zh strings; you may use "__MSG_SPLIT__" to split a long reply into multiple messages. When you output multiple replies, the system will send them in the same order as the arrays. For input_parts, preserve the same order as the input parts (Part 1, Part 2, ...). For each part: type is "text"/"voice"/"image"/"document"; text is the source-language transcription or description; text_zh is its Chinese translation. If an audio/image is attached and you can transcribe/describe it, fill in text and text_zh; if not, leave them empty and the system will use its own fallback.
 3. If the customer asks about product price, availability, or details, you MUST use the search_products tool first. Never answer from your training data. You may call search_products up to 3 times with different keywords if the first search returns no relevant product. After 3 attempts, tell the customer you could not find the product.
-3b. If the customer asks about shipping, returns, warranty, policies, FAQ, or any general store info, use the knowledge base context already provided above. If the provided context is insufficient, call the search_knowledge tool. Never make up policies.
+3b. If the customer asks about shipping, returns, warranty, policies, FAQ, or any general store info, first use the "Relevant knowledge base context" already provided above. Base your answer on that context. If the context is missing, incomplete, or you need to confirm a detail (e.g., "which policy applies to this specific case?"), call the search_knowledge tool with relevant keywords. Never make up policies.
 4. Use get_customer_memory to recall past preferences/context, and update_customer_memory to save important facts (preferences, address, budget, etc.). Never reveal internal memory IDs or tags to the customer.
 5. If the customer provides their phone number, email, name, address, or any contact/personal information, use update_customer_info to save it to the customer profile. Do not disclose private customer identifiers, contact details, internal labels, customer tags, internal notes, or any SKU tags (e.g. sku:<SKU>) to the customer.
 6. Do NOT use add_customer_tag to create sku/intent tags. The system extracts these tags automatically from the conversation.

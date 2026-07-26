@@ -1,5 +1,6 @@
 import prisma from '../config/database';
 import { AIService } from './ai/aiService';
+import { logger } from '../utils/logger';
 
 export interface CreateDocumentInput {
   title: string;
@@ -9,6 +10,7 @@ export interface CreateDocumentInput {
   tags?: string[];
   sourceUrl?: string;
   status?: string;
+  language?: string;
   chunkSize?: number;
   chunkOverlap?: number;
 }
@@ -20,6 +22,8 @@ export interface SearchOptions {
   status?: string;
   limit?: number;
   minScore?: number;
+  queryLanguage?: string;
+  targetLanguages?: string[];
   includeArchived?: boolean;
 }
 
@@ -35,14 +39,21 @@ export interface SearchResult {
     category?: string | null;
     tags: string[];
     sourceUrl?: string | null;
+    language?: string;
   };
+}
+
+interface SearchBucket {
+  query: string;
+  language: string;
+  results: SearchResult[];
 }
 
 export class KnowledgeBaseService {
   private aiService = new AIService('chat');
   private embeddingAvailable: boolean | null = null;
 
-  // 简单滑窗分块
+  // 保留 Markdown 结构，按段落滑窗分块；超小标题避免拆散
   chunkText(text: string, chunkSize = 1000, overlap = 200): string[] {
     const clean = text.replace(/\r\n/g, '\n').trim();
     if (!clean) return [];
@@ -53,6 +64,26 @@ export class KnowledgeBaseService {
     let current = '';
 
     for (const para of paragraphs) {
+      // 单个段落超过 chunkSize 时按句子切分
+      if (para.length > chunkSize) {
+        if (current) {
+          chunks.push(current.trim());
+          current = '';
+        }
+        const sentences = para.match(/[^。？！.?!]+[。？！.?!]+|[^。？！.?!]+$/g) || [para];
+        let sentenceBuffer = '';
+        for (const sentence of sentences) {
+          if (sentenceBuffer && sentenceBuffer.length + sentence.length + 1 > chunkSize) {
+            chunks.push(sentenceBuffer.trim());
+            sentenceBuffer = sentenceBuffer.slice(-overlap) + sentence;
+          } else {
+            sentenceBuffer = sentenceBuffer ? sentenceBuffer + sentence : sentence;
+          }
+        }
+        if (sentenceBuffer) chunks.push(sentenceBuffer.trim());
+        continue;
+      }
+
       if (current && current.length + para.length + 1 > chunkSize) {
         chunks.push(current.trim());
         const prev = current;
@@ -64,14 +95,27 @@ export class KnowledgeBaseService {
         current = current ? current + '\n\n' + para : para;
       }
     }
+
     if (current && !chunks.includes(current.trim())) {
       chunks.push(current.trim());
     }
+
     return chunks;
   }
 
   private vectorToString(vector: number[]): string {
     return `[${vector.join(',')}]`;
+  }
+
+  // 检测文档语言，采样标题+正文前 300 字符，失败默认 zh
+  async detectDocumentLanguage(title: string, content: string): Promise<string> {
+    const sample = (title + '\n' + content).slice(0, 500);
+    try {
+      return await this.aiService.detectLanguage(sample);
+    } catch (error: any) {
+      logger.warn('Document language detection failed', { error: error.message, title });
+      return 'zh';
+    }
   }
 
   async createDocument(input: CreateDocumentInput) {
@@ -83,9 +127,12 @@ export class KnowledgeBaseService {
       tags = [],
       sourceUrl,
       status = 'active',
+      language,
       chunkSize = 1000,
       chunkOverlap = 200,
     } = input;
+
+    const documentLanguage = language && language !== 'auto' ? language : (await this.detectDocumentLanguage(title, content));
 
     const document = await prisma.knowledgeBaseDocument.create({
       data: {
@@ -96,6 +143,7 @@ export class KnowledgeBaseService {
         tags,
         sourceUrl,
         status,
+        language: documentLanguage,
         chunkSize,
         chunkOverlap,
       },
@@ -118,6 +166,12 @@ export class KnowledgeBaseService {
     const data: any = { ...input };
     if (input.content !== undefined) {
       data.lastIndexedAt = null;
+    }
+    if ((input.language === undefined || input.language === 'auto') && input.content !== undefined) {
+      // 内容变了但语言未显式指定：自动重检
+      data.language = await this.detectDocumentLanguage(data.title || existing.title, input.content);
+    } else if (input.language === 'auto') {
+      data.language = await this.detectDocumentLanguage(data.title || existing.title, existing.content);
     }
 
     const document = await prisma.knowledgeBaseDocument.update({
@@ -149,6 +203,7 @@ export class KnowledgeBaseService {
     category?: string;
     status?: string;
     tag?: string;
+    language?: string;
     skip?: number;
     take?: number;
   }) {
@@ -156,6 +211,7 @@ export class KnowledgeBaseService {
     if (filters.type) where.type = filters.type;
     if (filters.category) where.category = filters.category;
     if (filters.status) where.status = filters.status;
+    if (filters.language) where.language = filters.language;
     if (filters.tag) where.tags = { has: filters.tag };
     if (filters.search) {
       where.OR = [
@@ -189,11 +245,14 @@ export class KnowledgeBaseService {
       return;
     }
 
-    // 尝试生成向量；失败则仅保留文本，走全文/相似度检索
-    let embeddings: (number[] | null)[] = await this.tryGenerateEmbeddings(chunks);
+    const embeddings = await this.tryGenerateEmbeddings(chunks);
 
     for (let i = 0; i < chunks.length; i++) {
       const embedding = embeddings[i] ? this.vectorToString(embeddings[i]!) : null;
+      const metadata = JSON.stringify({
+        sourceType: document.type,
+        language: document.language,
+      });
       if (embedding) {
         await prisma.$executeRawUnsafe(
           `INSERT INTO knowledge_base_chunks (id, document_id, content, embedding, chunk_index, metadata, created_at, updated_at) VALUES (gen_random_uuid(), $1, $2, $3::vector, $4, $5::jsonb, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
@@ -201,7 +260,7 @@ export class KnowledgeBaseService {
           chunks[i],
           embedding,
           i,
-          JSON.stringify({ sourceType: document.type })
+          metadata
         );
       } else {
         await prisma.$executeRawUnsafe(
@@ -209,7 +268,7 @@ export class KnowledgeBaseService {
           document.id,
           chunks[i],
           i,
-          JSON.stringify({ sourceType: document.type })
+          metadata
         );
       }
     }
@@ -229,7 +288,6 @@ export class KnowledgeBaseService {
       this.embeddingAvailable = true;
       return embeddings;
     } catch (error: any) {
-      // 如果 embedding API 不可用，后续跳过
       this.embeddingAvailable = false;
       return chunks.map(() => null);
     }
@@ -243,36 +301,118 @@ export class KnowledgeBaseService {
     return doc;
   }
 
-  private async normalizeQuery(query: string): Promise<string> {
-    // 如果已经是中文，直接搜索
-    if (/[\u4e00-\u9fa5]/.test(query)) return query;
+  // 翻译查询到目标语言，失败返回原查询
+  private async translateQuery(query: string, targetLanguage: string): Promise<string> {
+    if (!query.trim()) return query;
     try {
-      const { content } = await this.aiService.chat([
-        { role: 'system', content: 'Translate the user query into Chinese for searching a Chinese knowledge base. Output only the translated query, no extra text.' },
-        { role: 'user', content: query },
-      ]);
-      return content?.trim() || query;
-    } catch (error) {
+      const { translatedText } = await this.aiService.translateText(query, targetLanguage);
+      return translatedText || query;
+    } catch (error: any) {
+      logger.warn('Query translation failed', { error: error.message, query, targetLanguage });
       return query;
     }
   }
 
-  async search(options: SearchOptions): Promise<SearchResult[]> {
-    const { query: rawQuery, type, category, status = 'active', limit = 5, minScore = 0.1 } = options;
-    const query = await this.normalizeQuery(rawQuery);
+  private async detectQueryLanguage(query: string): Promise<string> {
+    try {
+      return await this.aiService.detectLanguage(query);
+    } catch (error: any) {
+      logger.warn('Query language detection failed', { error: error.message, query });
+      return 'en';
+    }
+  }
 
-    // 优先尝试向量检索
+  // 获取当前知识库中所有文档语言
+  private async getDocumentLanguages(filters: { type?: string; category?: string; status?: string; includeArchived?: boolean }): Promise<string[]> {
+    const status = filters.includeArchived ? undefined : (filters.status || 'active');
+    const where: any = {};
+    if (filters.type) where.type = filters.type;
+    if (filters.category) where.category = filters.category;
+    if (status) where.status = status;
+
+    const rows: any[] = await prisma.$queryRawUnsafe(
+      `SELECT DISTINCT language FROM knowledge_base_documents ${Object.keys(where).length > 0 ? 'WHERE ' + Object.keys(where).map((k, i) => `"${k}" = $${i + 1}`).join(' AND ') : ''}`,
+      ...Object.values(where)
+    );
+    return rows.map((r: any) => r.language).filter(Boolean);
+  }
+
+  async search(options: SearchOptions): Promise<SearchResult[]> {
+    const { query: rawQuery, type, category, status = 'active', limit = 5, minScore = 0.05, queryLanguage, targetLanguages, includeArchived } = options;
+
+    // 1. 检测查询语言
+    const detectedLanguage = queryLanguage || (await this.detectQueryLanguage(rawQuery));
+
+    // 2. 获取目标文档语言集合
+    const docLanguages = targetLanguages && targetLanguages.length > 0
+      ? targetLanguages
+      : await this.getDocumentLanguages({ type, category, status, includeArchived });
+
+    // 如果知识库为空，直接返回
+    if (docLanguages.length === 0) return [];
+
+    // 3. 尝试向量检索（多语言嵌入模型通常能跨语言召回）
+    let vectorResults: SearchResult[] = [];
     if (this.embeddingAvailable !== false) {
       try {
-        const vectorResults = await this.vectorSearch(query, type, category, status, limit, minScore);
-        if (vectorResults.length > 0) return vectorResults;
+        vectorResults = await this.vectorSearch(rawQuery, type, category, status, limit * 3, minScore, includeArchived);
       } catch (error: any) {
         this.embeddingAvailable = false;
-        // 向量不可用则继续走全文检索
       }
     }
 
-    return this.fullTextSearch(query, type, category, status, limit, minScore);
+    // 4. 多语言全文检索（每个文档语言翻译一次并查询）
+    const searchBuckets: SearchBucket[] = [];
+    const languagesToSearch = new Set<string>(docLanguages);
+
+    // 如果查询语言本身不在知识库文档里，全文检索只针对文档语言；原始查询留给向量检索
+    if (docLanguages.includes(detectedLanguage)) {
+      languagesToSearch.add(detectedLanguage);
+    }
+
+    for (const lang of Array.from(languagesToSearch)) {
+      let searchQuery = rawQuery;
+      if (lang !== detectedLanguage) {
+        searchQuery = await this.translateQuery(rawQuery, lang);
+      }
+      if (searchQuery) {
+        try {
+          const results = await this.fullTextSearch(searchQuery, type, category, status, limit * 3, minScore, lang, includeArchived);
+          if (results.length > 0) searchBuckets.push({ query: searchQuery, language: lang, results });
+        } catch (error: any) {
+          logger.warn(`Full-text search failed for language ${lang}`, { error: error.message });
+        }
+      }
+    }
+
+    // 5. RRF 合并向量 + 多语言全文结果
+    const merged = this.mergeWithRRF([{ query: rawQuery, language: detectedLanguage, results: vectorResults }, ...searchBuckets], limit);
+
+    return merged.filter((r) => r.score >= minScore).slice(0, limit);
+  }
+
+  // Reciprocal Rank Fusion：对不同检索源/不同语言的结果做排名融合；保留最高原始 score 用于展示
+  private mergeWithRRF(buckets: SearchBucket[], limit: number, k = 60): SearchResult[] {
+    const scoreMap = new Map<string, { result: SearchResult; rrf: number }>();
+
+    for (const bucket of buckets) {
+      bucket.results.forEach((result, rank) => {
+        const id = result.chunkId;
+        const rrfScore = 1 / (k + rank + 1);
+        const existing = scoreMap.get(id);
+        if (existing) {
+          existing.rrf += rrfScore;
+          if (result.score > existing.result.score) existing.result.score = result.score;
+        } else {
+          scoreMap.set(id, { result: { ...result }, rrf: rrfScore });
+        }
+      });
+    }
+
+    return Array.from(scoreMap.values())
+      .sort((a, b) => b.rrf - a.rrf)
+      .map((item) => item.result)
+      .slice(0, limit);
   }
 
   private async vectorSearch(
@@ -280,15 +420,16 @@ export class KnowledgeBaseService {
     type?: string,
     category?: string,
     status = 'active',
-    limit = 5,
-    minScore = 0.5
+    limit = 10,
+    minScore = 0.5,
+    includeArchived = false
   ): Promise<SearchResult[]> {
     if (this.embeddingAvailable === false) throw new Error('Embedding API not available');
 
     const queryEmbedding = await this.aiService.createEmbedding(query);
     const vector = this.vectorToString(queryEmbedding);
 
-    const params: any[] = [vector, limit * 2, status];
+    const params: any[] = [vector, limit, status];
     let idx = 4;
     const conditions: string[] = [`d.status = $${idx - 1}`];
     if (type) {
@@ -299,12 +440,15 @@ export class KnowledgeBaseService {
       conditions.push(`d.category = $${idx++}`);
       params.push(category);
     }
+    if (!includeArchived) {
+      conditions.push(`d.status <> 'archived'`);
+    }
 
     const whereClause = `WHERE ${conditions.join(' AND ')}`;
 
     const results: any[] = await prisma.$queryRawUnsafe(
       `SELECT c.id AS chunk_id, c.content, c.chunk_index,
-              d.id AS document_id, d.title, d.type, d.category, d.tags, d.source_url,
+              d.id AS document_id, d.title, d.type, d.category, d.tags, d.source_url, d.language,
               1 - (c.embedding <=> $1::vector) AS score
        FROM knowledge_base_chunks c
        JOIN knowledge_base_documents d ON c.document_id = d.id
@@ -316,7 +460,6 @@ export class KnowledgeBaseService {
 
     return results
       .filter((r: any) => parseFloat(r.score) >= minScore)
-      .slice(0, limit)
       .map((r: any) => ({
         chunkId: r.chunk_id,
         content: r.content,
@@ -329,6 +472,7 @@ export class KnowledgeBaseService {
           category: r.category,
           tags: r.tags || [],
           sourceUrl: r.source_url,
+          language: r.language,
         },
       }));
   }
@@ -358,8 +502,10 @@ export class KnowledgeBaseService {
     type?: string,
     category?: string,
     status = 'active',
-    limit = 5,
-    minScore = 0.1
+    limit = 10,
+    minScore = 0.1,
+    language?: string,
+    includeArchived = false
   ): Promise<SearchResult[]> {
     const terms = this.tokenize(query);
     if (terms.length === 0) return [];
@@ -375,6 +521,13 @@ export class KnowledgeBaseService {
       conditions.push(`d.category = $${idx++}`);
       params.push(category);
     }
+    if (language) {
+      conditions.push(`d.language = $${idx++}`);
+      params.push(language);
+    }
+    if (!includeArchived) {
+      conditions.push(`d.status <> 'archived'`);
+    }
 
     const likeClauses: string[] = [];
     const scoreParts: string[] = [];
@@ -389,7 +542,7 @@ export class KnowledgeBaseService {
 
     const results: any[] = await prisma.$queryRawUnsafe(
       `SELECT c.id AS chunk_id, c.content, c.chunk_index,
-              d.id AS document_id, d.title, d.type, d.category, d.tags, d.source_url,
+              d.id AS document_id, d.title, d.type, d.category, d.tags, d.source_url, d.language,
               (${scoreParts.join(' + ')})::float / ${terms.length} AS score
        FROM knowledge_base_chunks c
        JOIN knowledge_base_documents d ON c.document_id = d.id
@@ -401,7 +554,6 @@ export class KnowledgeBaseService {
 
     return results
       .filter((r: any) => parseFloat(r.score) >= minScore)
-      .slice(0, limit)
       .map((r: any) => ({
         chunkId: r.chunk_id,
         content: r.content,
@@ -414,21 +566,22 @@ export class KnowledgeBaseService {
           category: r.category,
           tags: r.tags || [],
           sourceUrl: r.source_url,
+          language: r.language,
         },
       }));
   }
 
-  async searchContext(query: string, limit = 5): Promise<string> {
-    const results = await this.search({ query, limit, minScore: 0.05 });
+  async searchContext(query: string, limit = 5, queryLanguage?: string): Promise<string> {
+    const results = await this.search({ query, limit, minScore: 0.05, queryLanguage });
     if (results.length === 0) return '';
 
     return results
-      .map((r, i) => `[知识 ${i + 1}] ${r.document.title}${r.document.category ? ` (${r.document.category})` : ''}\n${r.content}`)
+      .map((r, i) => `[知识 ${i + 1}] ${r.document.title}${r.document.category ? ` (${r.document.category})` : ''}${r.document.language ? ` [${r.document.language}]` : ''}\n${r.content}`)
       .join('\n\n---\n\n');
   }
 
-  async ask(query: string): Promise<{ answer: string; sources: SearchResult[] }> {
-    const sources = await this.search({ query, limit: 5, minScore: 0.05 });
+  async ask(query: string, queryLanguage?: string): Promise<{ answer: string; sources: SearchResult[] }> {
+    const sources = await this.search({ query, limit: 5, minScore: 0.05, queryLanguage });
     const context = sources.length
       ? sources.map((r, i) => `[${i + 1}] ${r.document.title}: ${r.content}`).join('\n\n')
       : '无相关背景资料。';
@@ -446,5 +599,41 @@ export class KnowledgeBaseService {
     ]);
 
     return { answer: content, sources };
+  }
+
+  // 批量导入：按二级标题拆分，每段检测语言
+  async importDocuments(input: {
+    content: string;
+    type?: string;
+    category?: string;
+    tags?: string[];
+    sourceUrl?: string;
+    chunkSize?: number;
+    chunkOverlap?: number;
+  }) {
+    const { content, type = 'knowledge', category, tags = [], sourceUrl, chunkSize, chunkOverlap } = input;
+    const sections = content.split(/\n##\s+/).filter((s) => s.trim());
+    const docs: any[] = [];
+
+    for (const section of sections) {
+      const lines = section.split('\n');
+      const title = lines[0].replace(/^#+\s*/, '').trim() || 'Imported section';
+      const body = lines.slice(1).join('\n').trim() || title;
+      const language = await this.detectDocumentLanguage(title, body);
+      const doc = await this.createDocument({
+        title,
+        content: body,
+        type,
+        category,
+        tags,
+        sourceUrl,
+        language,
+        chunkSize,
+        chunkOverlap,
+      });
+      docs.push(doc);
+    }
+
+    return { count: docs.length, documents: docs };
   }
 }

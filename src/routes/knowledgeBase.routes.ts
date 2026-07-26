@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import multer from 'multer';
 import { authenticate } from '../middleware/auth';
 import { asyncHandler } from '../middleware/errorHandler';
 import { KnowledgeBaseService } from '../services/knowledgeBase.service';
@@ -6,23 +7,37 @@ import { KnowledgeBaseService } from '../services/knowledgeBase.service';
 const router = Router();
 const service = new KnowledgeBaseService();
 
+const upload = multer({
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const allowed = ['text/plain', 'text/markdown', 'text/x-markdown', 'application/markdown', 'application/octet-stream'];
+    const ext = file.originalname.split('.').pop()?.toLowerCase();
+    if (allowed.includes(file.mimetype) || ext === 'txt' || ext === 'md' || ext === 'markdown') {
+      cb(null, true);
+    } else {
+      cb(new Error('Only .txt and .md files are supported'));
+    }
+  },
+});
+
 router.use(authenticate);
 
 // 获取文档列表（支持搜索、筛选、分页）
 router.get(
   '/documents',
   asyncHandler(async (req, res) => {
-    const { search, type, category, status, tag, skip, take } = req.query;
+    const { search, type, category, status, language, tag, skip, take } = req.query;
     const result = await service.listDocuments({
       search: search as string | undefined,
       type: type as string | undefined,
       category: category as string | undefined,
       status: status as string | undefined,
+      language: language as string | undefined,
       tag: tag as string | undefined,
       skip: skip ? parseInt(skip as string, 10) : undefined,
       take: take ? parseInt(take as string, 10) : undefined,
     });
-    res.json(result);
+    return res.json(result);
   })
 );
 
@@ -40,7 +55,7 @@ router.get(
 router.post(
   '/documents',
   asyncHandler(async (req, res) => {
-    const { title, content, type, category, tags, sourceUrl, status, chunkSize, chunkOverlap } = req.body;
+    const { title, content, type, category, tags, sourceUrl, status, language, chunkSize, chunkOverlap } = req.body;
     const doc = await service.createDocument({
       title,
       content,
@@ -49,6 +64,7 @@ router.post(
       tags,
       sourceUrl,
       status,
+      language,
       chunkSize,
       chunkOverlap,
     });
@@ -83,7 +99,7 @@ router.post(
   })
 );
 
-// 批量导入：将文本按二级标题拆分为多个文档
+// 批量粘贴导入：将文本按二级标题拆分为多个文档
 router.post(
   '/import',
   asyncHandler(async (req, res) => {
@@ -92,25 +108,61 @@ router.post(
       return res.status(400).json({ message: 'content is required' });
     }
 
-    // 简单按 "## " 拆分并取第一行作为标题
-    const sections = content.split(/\n##\s+/).filter((s) => s.trim());
+    const result = await service.importDocuments({
+      content,
+      type,
+      category,
+      tags,
+      sourceUrl,
+      chunkSize,
+      chunkOverlap,
+    });
+
+    return res.status(201).json(result);
+  })
+);
+
+// 文件上传导入
+router.post(
+  '/import/file',
+  upload.single('file'),
+  asyncHandler(async (req, res) => {
+    if (!req.file) {
+      return res.status(400).json({ message: 'file is required' });
+    }
+
+    const { type = 'knowledge', category, tags, sourceUrl, chunkSize, chunkOverlap } = req.body;
+    const content = req.file.buffer.toString('utf-8');
+
+    const tagList = tags ? tags.split(',').map((t: string) => t.trim()).filter(Boolean) : [];
+
+    // 按二级标题拆分，没有则作为单篇文档
+    const sections = content.split(/\n##\s+/).filter((s: string) => s.trim());
     const docs: any[] = [];
 
-    for (const section of sections) {
-      const lines = section.split('\n');
-      const title = lines[0].replace(/^#+\s*/, '').trim() || 'Imported section';
-      const body = lines.slice(1).join('\n').trim() || title;
+    if (sections.length <= 1) {
       const doc = await service.createDocument({
-        title,
-        content: body,
+        title: req.file.originalname.replace(/\.[^.]+$/, '') || 'Imported file',
+        content,
         type,
         category,
-        tags,
+        tags: tagList,
         sourceUrl,
-        chunkSize,
-        chunkOverlap,
+        chunkSize: chunkSize ? parseInt(chunkSize, 10) : undefined,
+        chunkOverlap: chunkOverlap ? parseInt(chunkOverlap, 10) : undefined,
       });
       docs.push(doc);
+    } else {
+      const result = await service.importDocuments({
+        content,
+        type,
+        category,
+        tags: tagList,
+        sourceUrl,
+        chunkSize: chunkSize ? parseInt(chunkSize, 10) : undefined,
+        chunkOverlap: chunkOverlap ? parseInt(chunkOverlap, 10) : undefined,
+      });
+      docs.push(...(result.documents || []));
     }
 
     return res.status(201).json({ count: docs.length, documents: docs });
@@ -121,7 +173,7 @@ router.post(
 router.post(
   '/search',
   asyncHandler(async (req, res) => {
-    const { query, type, category, status, limit, minScore } = req.body;
+    const { query, type, category, status, limit, minScore, queryLanguage } = req.body;
     if (!query) return res.status(400).json({ message: 'Query is required' });
     const results = await service.search({
       query,
@@ -130,6 +182,7 @@ router.post(
       status,
       limit: limit ? parseInt(limit, 10) : 5,
       minScore: minScore !== undefined ? parseFloat(minScore) : 0.05,
+      queryLanguage,
     });
     return res.json({ results });
   })
@@ -139,9 +192,9 @@ router.post(
 router.post(
   '/ask',
   asyncHandler(async (req, res) => {
-    const { query } = req.body;
+    const { query, queryLanguage } = req.body;
     if (!query) return res.status(400).json({ message: 'Query is required' });
-    const answer = await service.ask(query);
+    const answer = await service.ask(query, queryLanguage);
     return res.json(answer);
   })
 );

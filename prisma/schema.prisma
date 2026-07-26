@@ -297,6 +297,7 @@ model KnowledgeBaseDocument {
   tags          String[] @default([])
   sourceUrl     String?  @map("source_url") @db.VarChar(500)
   status        String   @default("active") @db.VarChar(20) // active, draft, archived
+  language      String   @default("zh") @db.VarChar(10)
   chunkSize     Int      @default(1000) @map("chunk_size")
   chunkOverlap  Int      @default(200) @map("chunk_overlap")
   lastIndexedAt DateTime? @map("last_indexed_at")

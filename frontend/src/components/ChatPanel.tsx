@@ -231,14 +231,17 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
       } else if (msg.imageUrl) {
         urls.push({ type: 'image', imageUrl: msg.imageUrl })
       }
+      const isAgentMsg = msg.from === 'agent'
+      const displayContent = isAgentMsg && msg.customerContent ? msg.customerContent : msg.content
+      const displayContentZh = isAgentMsg ? msg.content : msg.contentZh
       if (urls.length > 0) {
-        urls.forEach((p) => displayParts.push({ ...p, content: msg.content, contentZh: msg.contentZh }))
+        urls.forEach((p) => displayParts.push({ ...p, content: displayContent, contentZh: displayContentZh }))
       } else {
         const displayType = msg.type === 'mixed' ? 'text' : (msg.type || 'text')
         displayParts.push({
           type: displayType as 'text' | 'voice' | 'image' | 'document',
-          content: msg.content,
-          contentZh: msg.contentZh,
+          content: displayContent,
+          contentZh: displayContentZh,
         })
       }
     }
@@ -357,11 +360,11 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                       <div style={{ textAlign: 'right', marginTop: 4 }}>
                         <Popover
                           content={<div style={{ maxWidth: 300, whiteSpace: 'pre-wrap' }}>{part.contentZh}</div>}
-                          title="中文翻译"
+                          title={isAgent ? '源语言' : '中文翻译'}
                           trigger="click"
                         >
                           <Button type="link" size="small" icon={<GlobalOutlined />} style={{ padding: 0, height: 'auto', color: '#52c41a' }}>
-                            翻译
+                            {isAgent ? '源语言' : '翻译'}
                           </Button>
                         </Popover>
                       </div>
@@ -369,19 +372,7 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                   </div>
                 )
               })}
-              {isAgent && msg.customerContent && msg.customerContent !== msg.content && (
-                <div style={{ textAlign: 'right', marginTop: 4 }}>
-                  <Popover
-                    content={<div style={{ maxWidth: 300, whiteSpace: 'pre-wrap' }}>{msg.customerContent}</div>}
-                    title="客户语言"
-                    trigger="click"
-                  >
-                    <Button type="link" size="small" icon={<GlobalOutlined />} style={{ padding: 0, height: 'auto', color: '#52c41a' }}>
-                      客户语言
-                    </Button>
-                  </Popover>
-                </div>
-              )}
+
             </div>
 
             <div style={{ fontSize: 12, color: '#999', marginTop: 4, textAlign: isCustomer ? 'left' : 'right' }}>

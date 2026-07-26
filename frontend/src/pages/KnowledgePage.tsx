@@ -40,6 +40,7 @@ interface Document {
   tags: string[]
   sourceUrl?: string
   status: string
+  language: string
   chunkSize: number
   chunkOverlap: number
   lastIndexedAt?: string
@@ -74,6 +75,20 @@ const STATUS_OPTIONS = [
   { label: '已归档', value: 'archived' },
 ]
 
+const LANGUAGE_OPTIONS = [
+  { label: '中文', value: 'zh' },
+  { label: 'English', value: 'en' },
+  { label: 'Português', value: 'pt' },
+  { label: 'Español', value: 'es' },
+  { label: 'Français', value: 'fr' },
+  { label: 'Deutsch', value: 'de' },
+  { label: '日本語', value: 'ja' },
+  { label: '한국어', value: 'ko' },
+  { label: 'العربية', value: 'ar' },
+  { label: 'Русский', value: 'ru' },
+  { label: '自动检测', value: 'auto' },
+]
+
 export default function KnowledgePage() {
   const [activeTab, setActiveTab] = useState('documents')
   const [items, setItems] = useState<Document[]>([])
@@ -82,6 +97,7 @@ export default function KnowledgePage() {
   const [searchText, setSearchText] = useState('')
   const [filterType, setFilterType] = useState<string | undefined>(undefined)
   const [filterStatus, setFilterStatus] = useState<string | undefined>(undefined)
+  const [filterLanguage, setFilterLanguage] = useState<string | undefined>(undefined)
 
   const [modalVisible, setModalVisible] = useState(false)
   const [editingItem, setEditingItem] = useState<Document | null>(null)
@@ -98,6 +114,7 @@ export default function KnowledgePage() {
 
   const [importText, setImportText] = useState('')
   const [importVisible, setImportVisible] = useState(false)
+  const [importFile, setImportFile] = useState<File | null>(null)
 
   const loadDocuments = async () => {
     setLoading(true)
@@ -107,6 +124,7 @@ export default function KnowledgePage() {
           search: searchText || undefined,
           type: filterType,
           status: filterStatus,
+          language: filterLanguage,
           take: 50,
         },
       })
@@ -121,7 +139,7 @@ export default function KnowledgePage() {
 
   useEffect(() => {
     loadDocuments()
-  }, [searchText, filterType, filterStatus])
+  }, [searchText, filterType, filterStatus, filterLanguage])
 
   const handleEdit = (item: Document) => {
     setEditingItem(item)
@@ -133,6 +151,7 @@ export default function KnowledgePage() {
       tags: item.tags?.join(','),
       sourceUrl: item.sourceUrl,
       status: item.status,
+      language: item.language,
       chunkSize: item.chunkSize,
       chunkOverlap: item.chunkOverlap,
     })
@@ -222,15 +241,27 @@ export default function KnowledgePage() {
   }
 
   const handleImport = async () => {
-    if (!importText.trim()) return
     try {
-      const response = await api.post('/knowledge-base/import', {
-        content: importText,
-        type: 'knowledge',
-      })
-      message.success(`导入 ${response.count} 篇文档`)
+      if (importFile) {
+        const formData = new FormData()
+        formData.append('file', importFile)
+        formData.append('type', 'knowledge')
+        const response = await api.post('/knowledge-base/import/file', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        })
+        message.success(`上传导入 ${response.count} 篇文档`)
+      } else if (importText.trim()) {
+        const response = await api.post('/knowledge-base/import', {
+          content: importText,
+          type: 'knowledge',
+        })
+        message.success(`粘贴导入 ${response.count} 篇文档`)
+      } else {
+        return
+      }
       setImportVisible(false)
       setImportText('')
+      setImportFile(null)
       loadDocuments()
     } catch (error) {
       message.error('导入失败')
@@ -275,6 +306,13 @@ export default function KnowledgePage() {
           ))}
         </Space>
       ),
+    },
+    {
+      title: '语言',
+      dataIndex: 'language',
+      key: 'language',
+      width: 100,
+      render: (lang: string) => LANGUAGE_OPTIONS.find((l) => l.value === lang)?.label || lang || '自动检测',
     },
     {
       title: '状态',
@@ -343,6 +381,14 @@ export default function KnowledgePage() {
           options={STATUS_OPTIONS}
           style={{ width: 120 }}
         />
+        <Select
+          placeholder="语言"
+          allowClear
+          value={filterLanguage}
+          onChange={setFilterLanguage}
+          options={LANGUAGE_OPTIONS.filter((l) => l.value !== 'auto')}
+          style={{ width: 120 }}
+        />
         <Button type="primary" onClick={loadDocuments}>
           搜索
         </Button>
@@ -352,7 +398,7 @@ export default function KnowledgePage() {
           onClick={() => {
             setEditingItem(null)
             form.resetFields()
-            form.setFieldsValue({ type: 'knowledge', status: 'active', chunkSize: 1000, chunkOverlap: 200 })
+            form.setFieldsValue({ type: 'knowledge', status: 'active', language: 'auto', chunkSize: 1000, chunkOverlap: 200 })
             setModalVisible(true)
           }}
         >
@@ -496,6 +542,9 @@ export default function KnowledgePage() {
             <Form.Item name="status" label="状态" style={{ width: 140 }}>
               <Select options={STATUS_OPTIONS} />
             </Form.Item>
+            <Form.Item name="language" label="语言" style={{ width: 160 }}>
+              <Select options={LANGUAGE_OPTIONS} />
+            </Form.Item>
             <Form.Item name="category" label="分类" style={{ width: 200 }}>
               <Input placeholder="例如：售后" />
             </Form.Item>
@@ -524,9 +573,18 @@ export default function KnowledgePage() {
         onCancel={() => {
           setImportVisible(false)
           setImportText('')
+          setImportFile(null)
         }}
         width={700}
       >
+        <p>支持粘贴 Markdown/纯文本，或上传 .txt / .md 文件。文件/文本中以 "## " 开头的章节会被拆分为独立文档。</p>
+        <Space direction="vertical" style={{ width: '100%', marginBottom: 16 }}>
+          <input
+            type="file"
+            accept=".txt,.md,.markdown"
+            onChange={(e) => setImportFile(e.target.files?.[0] || null)}
+          />
+        </Space>
         <TextArea
           rows={12}
           value={importText}
