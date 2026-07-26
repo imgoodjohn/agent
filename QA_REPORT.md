@@ -117,3 +117,9 @@
 - **现象**: 保存 AI 回复时直接用新的 `context` 对象写入，会覆盖工作流之前写入的 `orderId`、标签、语言等上下文，影响后续业务判断和模板语言。
 - **修复**: 三个入口都先读取原有 `context` 再 `...prevContext` 合并，保留既有业务上下文。
 - **状态**: 已修复
+
+### 20. WhatsApp 队列处理同样覆盖 conversation.context 且未清理等待标记
+- **位置**: `src/services/queue/messageQueue.ts` `processIncomingBatch` / `sendWaitFinalReply`
+- **现象**: 入站消息队列保存会话时也是直接写新 `context`，丢失原有上下文；非等待分支和超时兜底回复后没有清理 `waitForCustomerUntil`，可能让后续流程误判仍在等待。
+- **修复**: 两处都先 `...prevContext` 合并，非等待场景把 `waitForCustomerUntil` 置为 `undefined` 清理。
+- **状态**: 已修复

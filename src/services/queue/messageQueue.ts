@@ -266,6 +266,8 @@ class WhatsAppQueue {
       if (lastTs) lastCustomerMessageAt = new Date(lastTs);
     }
 
+    const prevContext = (conversation?.context as any) || {};
+
     // 如果 AI 判断客户还没说完，只保存客户消息，不回复，等超时后自动生成最终回复
     let aiMessages: any[] = [];
     let context: any = null;
@@ -281,6 +283,7 @@ class WhatsAppQueue {
       waitSeconds = cfg?.waitForCustomerMaxSeconds ?? 10;
       const waitUntil = Date.now() + waitSeconds * 1000;
       context = {
+        ...prevContext,
         aiHandling: true,
         requiresHuman: false,
         waitForCustomerUntil: waitUntil,
@@ -315,10 +318,12 @@ class WhatsAppQueue {
         aiMessages = [];
         messages = [...messages, ...customerMessages];
         context = {
+          ...prevContext,
           aiHandling: false,
           requiresHuman: true,
           reason: `send_failed:${sendFailureReason}`,
           language: result.language,
+          waitForCustomerUntil: undefined,
         };
       } else {
         aiMessages = this.buildAiMessages(result);
@@ -330,10 +335,12 @@ class WhatsAppQueue {
     let updatedConversationId = conversation?.id;
     if (!context) {
       context = {
+        ...prevContext,
         aiHandling: !requiresHuman,
         requiresHuman: !!requiresHuman,
         reason: result.requiresHumanReason || '',
         language: result.language,
+        waitForCustomerUntil: undefined,
       };
     }
     if (conversation) {
@@ -465,6 +472,7 @@ class WhatsAppQueue {
     if (!allSent) return;
 
     const updatedMessages = [...messages, ...aiMessages];
+    const prevContext2 = (conversation.context as any) || {};
 
     await prisma.conversation.update({
       where: { id: conversationId },
@@ -472,10 +480,12 @@ class WhatsAppQueue {
         messages: { set: updatedMessages },
         lastMessageAt: new Date(),
         context: {
+          ...prevContext2,
           aiHandling: !result.requiresHuman,
           requiresHuman: !!result.requiresHuman,
           reason: result.requiresHumanReason || '',
           language: result.language,
+          waitForCustomerUntil: undefined,
         },
       },
     });
