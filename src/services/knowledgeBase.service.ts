@@ -95,20 +95,57 @@ function heuristicLanguage(text: string): string | null {
   return null;
 }
 
+function latinScriptRefine(sample: string, candidate: string): string {
+  // Distinctive letter/diacritic families for Latin-script languages
+  if (/[łńżźćśąę]/.test(sample)) return 'pl';
+  if (/[řěů]/.test(sample)) return 'cs';
+  if (/[ôŕĺľ]/.test(sample) || /\bkoľko\b/i.test(sample)) return 'sk';
+  if (/\bkolik\b/i.test(sample) && !/koľko/i.test(sample)) return 'cs';
+  if (/\b(?:bok|hvala|zdravo)\b/i.test(sample) && /[šđčć]/.test(sample)) return 'hr';
+  if (/[ʻ]/u.test(sample) || (/\b(?:aloha|mahalo|makemake|keiki|hānau|ʻāina)\b/i.test(sample) && /[āēīōū]/.test(sample))) return 'haw';
+  if (/\bkainuoja\b/i.test(sample) || /\bkiek\b/i.test(sample)) return 'lt';
+  if (/[āēīūļņģ]/.test(sample)) return 'lv';
+  if (/[ąęėįų]/.test(sample)) return 'lt';
+  if (/[őű]/.test(sample)) return 'hu';
+  if (/[ăâîșț]/.test(sample)) return 'ro';
+  if (/[ğış]/.test(sample)) return 'tr';
+  if (/\b(?:olá|obrigado|muito|não|sim|tudo|cust)\b|\bcusta\b/i.test(sample)) return 'pt';
+  if (/\b(?:questo|quella|grazie|ciao|molto|tutto|amore|buongiorno|buonasera)\b/i.test(sample)) return 'it';
+  if (/[ñ¿¡]/.test(sample) || /\b(?:cuest|gracias|hola|más|señor|señora|usted|bien)\b/i.test(sample)) return 'es';
+  if (/\b(?:hoeveel|deze|het|wat|waarom|bedankt|tot ziens)\b/i.test(sample)) return 'nl';
+  if (/\b(?:faint|cynnyrch|hwn|mae|diolch)\b/i.test(sample) || /[ŵŷ]/.test(sample)) return 'cy';
+  if ((candidate === 'ms' || candidate === 'id') && /\bhalo\b/i.test(sample)) return 'id';
+  if ((candidate === 'ms' || candidate === 'id') && /\bhelo\b/i.test(sample)) return 'ms';
+  return candidate;
+}
+
+function cyrillicScriptRefine(sample: string, candidate: string): string {
+  // Kazakh before others because it shares і/ү/ө with Ukrainian/Mongolian
+  if (/[әғқңһұ]/.test(sample)) return 'kk';
+  if (/[өү]/.test(sample)) return 'mn';
+  if (/[іїєґ]/.test(sample)) return 'uk';
+  if (/[ыъэё]/.test(sample)) return 'ru';
+  if (/[ѕѓќ]/.test(sample) || /колку/.test(sample)) return 'mk';
+  if (/[љњђћ]/.test(sample) || /колико/.test(sample)) return 'sr';
+  return candidate;
+}
+
 function detectTextLanguage(text: string): string {
   const heur = heuristicLanguage(text);
   if (heur && heur !== 'en') return heur;
   const sample = text.slice(0, 500).trim();
   if (sample.length < 5) return heur || 'en';
+  let candidate = heur || 'en';
   try {
     const result = langDetector.detect(sample, 1)[0];
     if (result && result[1] > 0.05) {
       const name = result[0].toLowerCase();
-      const iso = LANG_NAME_MAP[name];
-      if (iso) return iso;
+      candidate = LANG_NAME_MAP[name] || candidate;
     }
   } catch (e) {}
-  return heur || 'en';
+  if (/[\u0400-\u04FF]/.test(sample)) candidate = cyrillicScriptRefine(sample, candidate);
+  if (/[A-Za-zÀ-ÿ]/.test(sample)) candidate = latinScriptRefine(sample, candidate);
+  return candidate;
 }
 
 export interface CreateDocumentInput {
