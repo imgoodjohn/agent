@@ -325,3 +325,9 @@
 - **现象**: 工作流 `wait` 动作恢复执行后，如果后续 `send_message` 创建了新的 `scheduledMessage`，原方法只跑完当前 pending 列表就结束了，新消息要等到下一次 cron 才能发出，导致 follow-up 消息延迟。
 - **修复**: 把 `runScheduledMessages` 改为循环，持续处理新创建的定时消息，最多 10 轮，避免链式工作流断档。
 - **状态**: 已修复
+
+### 54. 客户列表/客户详情里的会话仍按创建时间排序
+- **位置**: `src/routes/customer.routes.ts`
+- **现象**: 客户列表按 `createdAt` 排序，最近有互动的老客户会沉底；客户详情里的 `conversations` 也按 `createdAt` 排序，导致客服点进客户后看不到最新会话。
+- **修复**: 客户列表/按标签搜索改为 `updatedAt: 'desc'`，客户详情里的会话改为 `lastMessageAt: 'desc'`。
+- **状态**: 已修复
