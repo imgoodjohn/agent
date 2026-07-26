@@ -355,3 +355,9 @@
 - **现象**: 通过 `POST /api/messages` 模拟客户消息时只更新了 `lastMessageAt`，没有更新 `lastCustomerMessageAt`，后续 24h 窗口判断会误判。
 - **修复**: `sender === 'customer'` 时同步写入 `lastCustomerMessageAt: new Date()`。
 - **状态**: 已修复
+
+### 59. 工作流 `set_priority` 未校验范围，可写入非法优先级
+- **位置**: `src/services/workflow.service.ts` `set_priority`
+- **现象**: `priority` 字段只做了 `Number.isNaN` 校验，可写入负数或超大值，影响列表排序和显示。
+- **修复**: 增加 `priority >= 0 && priority <= 5` 校验，非法时返回错误。
+- **状态**: 已修复
