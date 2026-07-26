@@ -1163,35 +1163,10 @@ Rules:
 11. Set requires_human true for low confidence, complex issues, complaints, refunds, or unclear requests.
 12. The user message may contain multiple text/voice/image parts in a strict order; analyze them in that order and keep the same order when referring to them.
 
-The next assistant message contains customer context and additional instructions for this request.`;
+The next assistant message contains request context (active order, language hint, and relevant knowledge). Use the available tools to retrieve customer profile, tags, or memory when needed.`;
   }
 
   private async buildContextMessage(customerId: string, language: string, forceFinal = false, ragQuery = ''): Promise<string> {
-    const customer = await prisma.customer.findUnique({
-      where: { id: customerId },
-      include: {
-        orders: {
-          take: 5,
-          orderBy: { createdAt: 'desc' },
-          include: {
-            items: {
-              include: {
-                product: { select: { category: true } },
-              },
-            },
-          },
-        },
-      },
-    });
-
-    const recentCategories = [
-      ...new Set(
-        customer?.orders
-          .flatMap((o) => o.items.map((i) => i.product.category))
-          .filter(Boolean) || []
-      ),
-    ].slice(0, 3);
-
     const conversation = await prisma.conversation.findFirst({
       where: { customerId },
       orderBy: { lastMessageAt: 'desc' },
@@ -1201,8 +1176,6 @@ The next assistant message contains customer context and additional instructions
     const activeOrderContext = convContext.orderId
       ? `\n- Active order: ${convContext.orderId} (status: ${convContext.orderStatus || 'unknown'})`
       : '';
-
-    const customerName = customer?.name || 'the customer';
 
     const config = await this.chatService.getConfig();
     const userPrompt = config.userPrompt?.trim();
@@ -1220,10 +1193,8 @@ The next assistant message contains customer context and additional instructions
       }
     }
 
-    return `Customer context for this request:
-- Customer name: ${customerName}
-- Detected customer language: ${language === 'auto' ? 'auto (infer from the user message)' : language}
-- Recent product interests: ${recentCategories.join(', ') || 'None'} (inferred from the customer's recent order product categories)${activeOrderContext}${knowledgeContext}
+    return `Request context for this request:
+- Detected customer language: ${language === 'auto' ? 'auto (infer from the user message)' : language}${activeOrderContext}${knowledgeContext}
 ${forceFinal ? '\nIMPORTANT: The customer did not follow up within the configured wait time. You must now provide a final reply or ask a clarifying question. Do not call wait_for_customer.' : ''}
 ${userPrompt ? `\nAdditional instructions:\n${userPrompt}` : ''}`;
   }

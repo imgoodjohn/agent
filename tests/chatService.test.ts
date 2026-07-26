@@ -54,7 +54,9 @@ describe('ChatService prompt role ordering', () => {
 
       expect(messages[0].role).toBe('system');
       expect(messages[1].role).toBe('assistant');
-      expect(messages[1].content).toContain('Customer context for this request');
+      expect(messages[1].content).toContain('Request context for this request');
+      expect(messages[1].content).not.toContain('Customer name');
+      expect(messages[1].content).not.toContain('Recent product interests');
 
       const systemCount = messages.filter((m: any) => m.role === 'system').length;
       expect(systemCount).toBe(1);

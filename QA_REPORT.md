@@ -410,7 +410,16 @@
 - **修复**: 回退多余的邮箱冲突校验，保持与 schema 一致。
 - **状态**: 已回退
 
+### 68. 动态 assistant context 混入客户信息
+- **位置**: `src/services/ai/chatService.ts` `buildContextMessage`
+- **现象**: assistant context 消息里直接注入了 `Customer name` 和 `Recent product interests`（从客户订单推断的品类），把客户个人信息/购买历史混进了 prompt；同时未提供工具让客户资料按需获取。
+- **修复**: 
+  - 移除 `buildContextMessage` 中的 `Customer name` 和 `Recent product interests`，不再查询 `customer` 表，只保留语言提示、当前 `orderId/orderStatus`、知识库上下文和 `userPrompt`。
+  - `system` 提示改为说明下一条 assistant 消息只包含请求上下文（订单/语言/知识），客户资料请通过 `get_customer_info` / `list_customer_tags` / `get_customer_memory` 等工具按需获取。
+  - 新增 `tests/chatService.test.ts` 验证 system/assistant/user 角色顺序，且 assistant context 不含 `Customer name`、`Recent product interests`。
+- **状态**: 已修复
+
 ## 验证记录
 
-- 2026-07-26: `npx tsc --noEmit` 通过；`npm test` 87/87 通过；`frontend npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+- 2026-07-26: `npx tsc --noEmit` 通过；`npm test` 89/89 通过；`frontend npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
 
