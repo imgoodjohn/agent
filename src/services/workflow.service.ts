@@ -368,20 +368,6 @@ export class WorkflowService {
           return { success: true, data: { broadcast: true, conversationId: conversation.id } };
         }
 
-        case 'close_conversation': {
-          const conversation = await this.findOrCreateConversation(context.customerId, context.conversationId);
-          const updated = await prisma.conversation.update({
-            where: { id: conversation.id },
-            data: { status: 'read', assignedTo: null },
-          });
-          const wsService = getWebSocketService();
-          if (wsService) {
-            wsService.broadcastConversationUpdate(updated.id, { status: 'read', assignedTo: null, aiHandling: false, requiresHuman: false });
-          }
-          await this.trigger('conversation_closed', { customerId: conversation.customerId, conversationId: conversation.id });
-          return { success: true, data: { status: 'read' } };
-        }
-
         case 'set_priority': {
           const priority = Number(payload.priority);
           if (Number.isNaN(priority)) return { success: false, error: 'Invalid priority' };

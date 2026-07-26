@@ -82,7 +82,6 @@ function summarizeAction(action: WorkflowAction): string {
   if (action.type === 'wait') return `${label}: ${action.payload?.minutes || 0} 分钟`
   if (action.type === 'parallel') return `${label} (${(action.payload?.branches || []).length} 分支)`
   if (action.type === 'update_status') return `${label}: ${action.payload?.status || ''}`
-  if (action.type === 'close_conversation') return label
   if (action.type === 'set_priority') return `${label}: ${action.payload?.priority ?? ''}`
   if (action.type === 'notify_webhook') return `${label}: ${action.payload?.url || ''}`
   if (['request_takeover', 'assign_to_user'].includes(action.type)) {

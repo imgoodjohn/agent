@@ -14,7 +14,6 @@ export const actionOptions = [
   { value: 'request_takeover', label: '请求人工接管' },
   { value: 'assign_to_user', label: '指定分配客服' },
   { value: 'set_priority', label: '设置优先级' },
-  { value: 'close_conversation', label: '结束会话' },
   { value: 'update_status', label: '更新会话状态' },
   { value: 'notify_webhook', label: 'Webhook 通知' },
   { value: 'wait', label: '等待' },
@@ -31,7 +30,6 @@ export const actionLabelMap: Record<string, string> = {
   request_takeover: '请求人工接管',
   assign_to_user: '指定分配客服',
   set_priority: '设置优先级',
-  close_conversation: '结束会话',
   update_status: '更新会话状态',
   notify_webhook: 'Webhook 通知',
   wait: '等待',
@@ -47,7 +45,6 @@ export function defaultPayload(type: string): Record<string, any> {
     case 'wait': return { minutes: 5 }
     case 'parallel': return { branches: [] }
     case 'update_status': return { status: 'processing' }
-    case 'close_conversation': return {}
     case 'set_priority': return { priority: 1 }
     case 'assign_to_user': return { userId: '', reason: 'workflow_assign' }
     case 'notify_webhook': return { url: '' }

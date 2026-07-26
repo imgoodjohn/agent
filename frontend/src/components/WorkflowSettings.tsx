@@ -70,7 +70,6 @@ const actionOptions = [
   { value: 'request_takeover', label: '请求人工接管' },
   { value: 'assign_to_user', label: '指定分配客服' },
   { value: 'set_priority', label: '设置优先级' },
-  { value: 'close_conversation', label: '结束会话' },
   { value: 'update_status', label: '更新会话状态' },
   { value: 'notify_webhook', label: 'Webhook 通知' },
   { value: 'wait', label: '等待' },
@@ -96,7 +95,6 @@ const actionColor: Record<string, string> = {
   request_takeover: 'purple',
   assign_to_user: 'geekblue',
   set_priority: 'orange',
-  close_conversation: 'volcano',
   update_status: 'gold',
   notify_webhook: 'blue',
   wait: 'gold',
@@ -111,7 +109,6 @@ const actionLabelMap: Record<string, string> = {
   request_takeover: '请求人工接管',
   assign_to_user: '指定分配客服',
   set_priority: '设置优先级',
-  close_conversation: '结束会话',
   update_status: '更新会话状态',
   notify_webhook: 'Webhook 通知',
   wait: '等待',
@@ -655,10 +652,6 @@ function ActionPayloadForm({ actionName, type, users }: { actionName: number; ty
         <InputNumber min={0} max={5} style={{ width: '100%' }} />
       </Form.Item>
     )
-  }
-
-  if (type === 'close_conversation') {
-    return null
   }
 
   if (type === 'update_status') {
