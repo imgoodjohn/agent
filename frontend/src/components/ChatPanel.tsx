@@ -284,8 +284,10 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                           icon={isPlaying ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
                           onClick={() => toggleAudio(audioId, part.audioUrl)}
                           style={{ padding: 0, height: 'auto' }}
-                        />
-                        {isPlaying ? (
+                        >
+                          {isPlaying ? '播放中...' : '播放语音'}
+                        </Button>
+                        {isPlaying && (
                           <div style={{ width: 160 }}>
                             <Slider
                               min={0}
@@ -304,8 +306,6 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                               {audioCurrentTime.toFixed(1)}s / {audioDuration.toFixed(1)}s
                             </div>
                           </div>
-                        ) : (
-                          <span style={{ fontSize: 12, color: '#1890ff' }}>播放语音</span>
                         )}
                       </div>
                     )}
