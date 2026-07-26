@@ -227,3 +227,9 @@
 - **现象**: 工作流消息里的 `{{customerName}}`、`{{orderNumber}}`、`{{context.xxx}}` 等占位符没有被替换，实际发送的消息会原样包含 `{{...}}`，影响用户体验。
 - **修复**: 修正 `extractVariables` 和 `resolveVariables` 中的正则，使 `{{` 和 `}}` 正确匹配，变量现在能正常替换。
 - **状态**: 已修复
+
+### 38. 公开注册接口允许传入 `role: admin`，非首个用户可注册为管理员
+- **位置**: `src/controllers/auth.controller.ts` `register`
+- **现象**: `/api/auth/register` 的 schema 接受 `role` 字段，且 `assignedRole = existingUserCount === 0 ? 'admin' : role || 'agent'`。首个用户之后，任何人注册时传 `role: 'admin'` 就能直接成为管理员。
+- **修复**: 从注册 schema 移除 `role` 字段，首个用户自动为 admin，其余公开注册统一为 `agent`。
+- **状态**: 已修复
