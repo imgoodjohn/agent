@@ -536,3 +536,25 @@
 
 - 2026-07-26（本轮）: 修复会话归属校验、禁用用户分配、AI 客户信息过度暴露问题后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
 
+### 86. AI 标签工具 `add/update/delete_customer_tag` 向模型返回完整客户记录，泄露内部信息
+- **位置**: `src/services/ai/toolExecutor.ts` `addCustomerTag` / `updateCustomerTag` / `deleteCustomerTag`
+- **现象**: 三个工具在更新客户标签后把 `prisma.customer.update` 的完整返回值作为 `data` 传回给 LLM，返回值包含 `notes`、`phoneNumber`、`tags` 等；AI 可借此读取到内部客服备注等不应披露的信息。
+- **修复**: 三个工具的查询与更新都改用 `select: { tags: true }`，返回结果统一为 `{ customerId, tags }`，不再暴露其他客户字段。
+- **状态**: 已修复
+
+### 87. AI 标签工具未过滤/保护系统内部标签，且 `list_customer_tags` 会暴露内部标签
+- **位置**: `src/services/ai/toolExecutor.ts` `listCustomerTags`、`updateCustomerTag`、`deleteCustomerTag`
+- **现象**: `list_customer_tags` 直接返回客户 `tags` 数组，其中可能包含 `intent:`、`sku:`、`phone:`、`time:` 等系统自动提取的内部标签；`update_customer_tag` 和 `delete_customer_tag` 可对这些内部标签进行改名或删除，破坏系统意图/记忆。
+- **修复**: 提取 `INTERNAL_TAG_PREFIXES` 和 `isInternalTag` 公共判断；`list_customer_tags` 过滤掉内部标签；`update/delete_customer_tag` 命中内部标签时返回错误，禁止通过该工具修改系统标签。
+- **状态**: 已修复
+
+### 88. `create_order` 工具返回的订单商品包含完整 `Product` 字段
+- **位置**: `src/services/ai/toolExecutor.ts` `createOrder`
+- **现象**: `createOrder` 在返回订单数据时 `include` 了 `items.product: true`，会把 `stock`、`details`、`tags` 等内部/额外商品字段也返回给 LLM，存在泄露库存等内部数据的风险。
+- **修复**: 订单项中的商品只 select `name`、`sku`、`price`、`imageUrl` 四个对外确认订单所需字段。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复 AI 标签工具客户信息泄露、内部标签保护、订单商品字段精简后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+

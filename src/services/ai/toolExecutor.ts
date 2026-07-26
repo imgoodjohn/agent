@@ -15,6 +15,12 @@ interface ToolResult {
   error?: string;
 }
 
+const INTERNAL_TAG_PREFIXES = ['intent:', '意向：', 'sku:', 'sku：', 'phone:', '电话：', 'time:', '时间：'];
+
+function isInternalTag(tag: string): boolean {
+  return INTERNAL_TAG_PREFIXES.some((p) => tag.toLowerCase().startsWith(p.toLowerCase()));
+}
+
 export class ToolExecutor {
   // 搜索商品（支持多关键词、标签过滤、批量查询，类似 RAG 召回排序）
   async searchProducts(params: {
@@ -434,7 +440,14 @@ export class ToolExecutor {
           include: {
             items: {
               include: {
-                product: true,
+                product: {
+                  select: {
+                    name: true,
+                    sku: true,
+                    price: true,
+                    imageUrl: true,
+                  },
+                },
               },
             },
           },
@@ -478,7 +491,8 @@ export class ToolExecutor {
       if (!customer) {
         return { success: false, error: 'Customer not found' };
       }
-      return { success: true, data: [...new Set(customer.tags || [])] };
+      const tags = [...new Set((customer.tags || []) as string[])].filter((t) => !isInternalTag(t));
+      return { success: true, data: tags };
     } catch (error: any) {
       logger.error('List customer tags failed', { error: error.message, params });
       return { success: false, error: error.message };
@@ -493,9 +507,9 @@ export class ToolExecutor {
   }): Promise<ToolResult> {
     try {
       const { customerId, tag, allowInternal } = params;
+      if (!tag || !tag.trim()) return { success: false, error: 'Tag is required' };
 
-      const internalPrefixes = ['intent:', '意向：', 'sku:', 'sku：', 'phone:', '电话：', 'time:', '时间：'];
-      if (!allowInternal && internalPrefixes.some((p) => tag.toLowerCase().startsWith(p.toLowerCase()))) {
+      if (!allowInternal && isInternalTag(tag)) {
         return { success: false, error: 'Tags starting with intent:/sku:/phone:/time: are reserved for system-managed data. Use update_customer_info for contact details, and add_customer_tag for custom business tags only.' };
       }
 
@@ -503,6 +517,7 @@ export class ToolExecutor {
 
       const customer = await prisma.customer.findUnique({
         where: { id: customerId },
+        select: { tags: true },
       });
 
       if (!customer) {
@@ -518,22 +533,23 @@ export class ToolExecutor {
       if (currentTags.includes(tagId)) {
         return {
           success: true,
-          data: { message: 'Tag already exists' },
+          data: { customerId, tags: currentTags },
         };
       }
 
-      const updatedCustomer = await prisma.customer.update({
+      const updated = await prisma.customer.update({
         where: { id: customerId },
         data: {
           tags: {
             push: tagId,
           },
         },
+        select: { tags: true },
       });
 
       return {
         success: true,
-        data: updatedCustomer,
+        data: { customerId, tags: updated.tags },
       };
     } catch (error: any) {
       logger.error('Add customer tag failed', { error: error.message, params });
@@ -577,9 +593,15 @@ export class ToolExecutor {
           error: `Tag "${oldTag}" not found on this customer. Call list_customer_tags first, then retry update_customer_tag.`,
         };
       }
+      if (isInternalTag(matchedId)) {
+        return { success: false, error: 'Internal system tags cannot be renamed via this tool' };
+      }
 
       const newTagIds = await tagService.ensureTags([newTag]);
       const newTagId = newTagIds[0];
+      if (isInternalTag(newTagId)) {
+        return { success: false, error: 'Tags starting with intent:/sku:/phone:/time: are reserved for system-managed data' };
+      }
       if (newTagId === matchedId) {
         return { success: true, data: { tags: currentTagIds } };
       }
@@ -588,8 +610,9 @@ export class ToolExecutor {
       const updated = await prisma.customer.update({
         where: { id: customerId },
         data: { tags: { set: [...new Set(tags)] } },
+        select: { tags: true },
       });
-      return { success: true, data: updated };
+      return { success: true, data: { customerId, tags: updated.tags } };
     } catch (error: any) {
       logger.error('Update customer tag failed', { error: error.message, params });
       return { success: false, error: error.message };
@@ -627,13 +650,17 @@ export class ToolExecutor {
           error: `Tag "${tag}" not found on this customer. Call list_customer_tags first, then retry delete_customer_tag.`,
         };
       }
+      if (isInternalTag(matchedId)) {
+        return { success: false, error: 'Internal system tags cannot be deleted via this tool' };
+      }
 
       const tags = currentTagIds.filter((id) => id !== matchedId);
       const updated = await prisma.customer.update({
         where: { id: customerId },
         data: { tags: { set: tags } },
+        select: { tags: true },
       });
-      return { success: true, data: updated };
+      return { success: true, data: { customerId, tags: updated.tags } };
     } catch (error: any) {
       logger.error('Delete customer tag failed', { error: error.message, params });
       return { success: false, error: error.message };
