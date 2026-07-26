@@ -18,7 +18,7 @@ export class FollowUpService {
     const conversations = await prisma.conversation.findMany({
       include: {
         customer: {
-          select: { id: true, phoneNumber: true, tags: true },
+          select: { id: true, phoneNumber: true, name: true, tags: true },
         },
       },
     });

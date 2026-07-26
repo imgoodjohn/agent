@@ -302,6 +302,7 @@ export const updateConversationStatus = async (
           select: {
             id: true,
             phoneNumber: true,
+            name: true,
             tags: true,
           },
         },
@@ -370,6 +371,7 @@ export const assignConversation = async (
           select: {
             id: true,
             phoneNumber: true,
+            name: true,
             tags: true,
           },
         },

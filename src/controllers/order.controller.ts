@@ -113,7 +113,7 @@ export const createOrder = async (
         },
         include: {
           customer: {
-            select: { id: true, phoneNumber: true },
+            select: { id: true, phoneNumber: true, name: true },
           },
           items: {
             include: { product: true },
@@ -163,7 +163,7 @@ export const getOrderById = async (
       where: { id },
       include: {
         customer: {
-          select: { id: true, phoneNumber: true },
+          select: { id: true, phoneNumber: true, name: true },
         },
         items: {
           include: { product: true },

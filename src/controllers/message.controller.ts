@@ -44,7 +44,7 @@ export const sendMessage = async (
       where: { id: conversationId },
       include: {
         customer: {
-          select: { id: true, phoneNumber: true },
+          select: { id: true, phoneNumber: true, name: true },
         },
       },
     });
@@ -93,7 +93,7 @@ export const sendMessage = async (
       }
 
       const senderService = new WhatsAppSenderService();
-      const sendResult = await senderService.sendText(conversation.customer.phoneNumber, customerContent);
+      const sendResult = await senderService.sendText(conversation.customer.phoneNumber, customerContent, conversation.lastCustomerMessageAt || undefined);
       if (!sendResult.sent && !sendResult.testMode) {
         const errorMessage = sendResult.reason === 'window_closed'
           ? 'WhatsApp 24-hour conversation window is closed; use a template message instead'
@@ -133,6 +133,7 @@ export const sendMessage = async (
           select: {
             id: true,
             phoneNumber: true,
+            name: true,
             tags: true,
           },
         },
