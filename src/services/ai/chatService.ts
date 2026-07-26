@@ -72,7 +72,7 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'search_knowledge',
-      description: 'Search the knowledge base (FAQ, product docs, policies) for relevant context. Use when the customer asks about shipping, returns, warranty, policies, or any general info that is not in the product catalog.',
+      description: 'Search the knowledge base (FAQ, product docs, policies) for relevant context. Use when the customer asks about shipping, returns, warranty, policies, or any general info that is NOT in the product catalog. This is separate from search_products which searches the product catalog.',
       parameters: {
         type: 'object',
         properties: {
@@ -124,7 +124,7 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'wait_for_customer',
-      description: 'Use ONLY when the customer\'s combined message is clearly incomplete (e.g. a trailing or cut-off sentence, a voice message that abruptly ends) and you are at least 80% confident they will continue. Do NOT call this if the customer has already asked a clear question, given a clear request (price, buy, order, appointment, complaint), or if an image/voice is accompanied by text that completes the intent. You may call this at most 1 time in the same conversation; if the customer does not follow up promptly (within about 5-10 seconds), provide a final reply or ask a clarifying question.',
+      description: 'Use ONLY when the customer\'s combined message is clearly incomplete (e.g. a trailing or cut-off sentence, a voice message that abruptly ends) and you are at least 80% confident they will continue. Do NOT call this if the customer has already asked a clear question, given a clear request (price, buy, order, appointment, complaint), or if an image/voice is accompanied by text that completes the intent. CRITICAL: wait_for_customer must NEVER be called together with search_products, search_knowledge, or any other action tool in the same response. If you use it, it must be the ONLY tool call. If you are unsure, do not call wait_for_customer and provide a final reply or ask a clarifying question.',
       parameters: {
         type: 'object',
         properties: {

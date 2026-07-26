@@ -3,6 +3,7 @@ import multer from 'multer';
 import { authenticate } from '../middleware/auth';
 import { asyncHandler } from '../middleware/errorHandler';
 import { KnowledgeBaseService } from '../services/knowledgeBase.service';
+import { logger } from '../utils/logger';
 
 const router = Router();
 const service = new KnowledgeBaseService();
@@ -10,15 +11,179 @@ const service = new KnowledgeBaseService();
 const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    const allowed = ['text/plain', 'text/markdown', 'text/x-markdown', 'application/markdown', 'application/octet-stream'];
+    const allowed = [
+      'text/plain',
+      'text/markdown',
+      'text/x-markdown',
+      'application/markdown',
+      'text/csv',
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/msword',
+      'application/octet-stream',
+    ];
     const ext = file.originalname.split('.').pop()?.toLowerCase();
-    if (allowed.includes(file.mimetype) || ext === 'txt' || ext === 'md' || ext === 'markdown') {
+    const allowedExts = ['txt', 'md', 'markdown', 'csv', 'pdf', 'docx', 'doc'];
+    if (allowed.includes(file.mimetype) || allowedExts.includes(ext || '')) {
       cb(null, true);
     } else {
-      cb(new Error('Only .txt and .md files are supported'));
+      cb(new Error('Only .txt, .md, .csv, .pdf and .docx files are supported'));
     }
   },
 });
+
+function getFileExt(fileName: string): string {
+  return (fileName.split('.').pop() || '').toLowerCase();
+}
+
+async function parsePdfBuffer(buffer: Buffer): Promise<string> {
+  const pdf = require('pdf-parse');
+  const { PDFParse } = pdf;
+  const parser = new PDFParse({ data: buffer });
+  try {
+    const result = await parser.getText();
+    await parser.destroy();
+    return result?.text || '';
+  } catch (error: any) {
+    await parser.destroy();
+    throw error;
+  }
+}
+
+async function parseDocxBuffer(buffer: Buffer): Promise<string> {
+  const mammoth = require('mammoth');
+  const result = await mammoth.extractRawText({ buffer });
+  return result.value || '';
+}
+
+function normalizeCsvHeader(header: string): string {
+  return header
+    .toLowerCase()
+    .replace(/\s+/g, '_')
+    .replace(/[^a-z0-9_]/g, '');
+}
+
+interface CsvDocumentInput {
+  title?: string;
+  content?: string;
+  type?: string;
+  category?: string;
+  tags?: string;
+  language?: string;
+  status?: string;
+  sourceUrl?: string;
+  source_url?: string;
+  chunkSize?: string;
+  chunk_size?: string;
+  chunkOverlap?: string;
+  chunk_overlap?: string;
+  [key: string]: string | undefined;
+}
+
+function getCsvField(record: CsvDocumentInput, names: string[]): string | undefined {
+  for (const name of names) {
+    const normalized = normalizeCsvHeader(name);
+    for (const [key, value] of Object.entries(record)) {
+      if (normalizeCsvHeader(key) === normalized && value !== undefined && value !== '') {
+        return value;
+      }
+    }
+  }
+  return undefined;
+}
+
+async function parseCsvBuffer(buffer: Buffer, baseFileName: string): Promise<Array<{ title: string; content: string; metadata: any }>> {
+  const { parse } = require('csv-parse/sync');
+  const text = buffer.toString('utf-8');
+  let rows: any[];
+  try {
+    rows = parse(text, { columns: true, skip_empty_lines: true, trim: true, bom: true });
+  } catch (error: any) {
+    logger.warn('CSV header parse failed, fallback to array rows', { error: error.message });
+    rows = parse(text, { skip_empty_lines: true, trim: true });
+  }
+
+  const docs: Array<{ title: string; content: string; metadata: any }> = [];
+  const titleNames = ['title', '标题', 'name', '名称', 'subject'];
+  const contentNames = ['content', '正文', 'text', '内容', 'body', 'description'];
+  const typeNames = ['type', '类型', 'kind'];
+  const categoryNames = ['category', '分类'];
+  const tagsNames = ['tags', '标签', 'tag'];
+  const languageNames = ['language', '语言', 'lang'];
+  const statusNames = ['status', '状态'];
+  const sourceUrlNames = ['source_url', 'sourceurl', 'source_url', '来源链接', 'url'];
+  const chunkSizeNames = ['chunk_size', 'chunksize', '分块大小'];
+  const chunkOverlapNames = ['chunk_overlap', 'chunkoverlap', '重叠大小'];
+
+  rows.forEach((row: any, index: number) => {
+    let title = getCsvField(row, titleNames);
+    let content = getCsvField(row, contentNames);
+    let type = getCsvField(row, typeNames);
+    let category = getCsvField(row, categoryNames);
+    let tags = getCsvField(row, tagsNames);
+    let language = getCsvField(row, languageNames);
+    let status = getCsvField(row, statusNames);
+    let sourceUrl = getCsvField(row, sourceUrlNames);
+    let chunkSize = getCsvField(row, chunkSizeNames);
+    let chunkOverlap = getCsvField(row, chunkOverlapNames);
+
+    if (!title || !content) {
+      const values = Object.values(row).map((v) => String(v || '').trim()).filter(Boolean);
+      if (values.length >= 2) {
+        if (!title) title = values[0];
+        if (!content) content = values.slice(1).join('\n');
+      } else if (values.length === 1) {
+        if (!content) content = values[0];
+      } else {
+        return;
+      }
+    }
+    if (!title) title = `${baseFileName} 第 ${index + 1} 条`;
+
+    docs.push({
+      title,
+      content: content || '',
+      metadata: {
+        type: type || 'knowledge',
+        category,
+        tags: tags ? tags.split(/[,，;]/).map((t: string) => t.trim()).filter(Boolean) : [],
+        language,
+        status,
+        sourceUrl,
+        chunkSize: chunkSize ? parseInt(chunkSize, 10) : undefined,
+        chunkOverlap: chunkOverlap ? parseInt(chunkOverlap, 10) : undefined,
+      },
+    });
+  });
+
+  return docs;
+}
+
+async function extractFileDocuments(file: Express.Multer.File): Promise<Array<{ title: string; content: string; metadata: any }>> {
+  const ext = getFileExt(file.originalname);
+  const baseTitle = file.originalname.replace(/\.[^.]+$/, '');
+
+  if (ext === 'csv') {
+    return parseCsvBuffer(file.buffer, baseTitle);
+  }
+
+  let content = '';
+  if (ext === 'pdf') {
+    content = await parsePdfBuffer(file.buffer);
+  } else if (ext === 'docx' || ext === 'doc') {
+    content = await parseDocxBuffer(file.buffer);
+  } else if (['txt', 'md', 'markdown'].includes(ext)) {
+    content = file.buffer.toString('utf-8');
+  } else {
+    content = file.buffer.toString('utf-8');
+  }
+
+  if (!content.trim()) {
+    return [];
+  }
+
+  return [{ title: baseTitle, content, metadata: {} }];
+}
 
 router.use(authenticate);
 
@@ -122,7 +287,7 @@ router.post(
   })
 );
 
-// 文件上传导入
+// 文件上传导入（支持 .txt .md .csv .pdf .docx .doc）
 router.post(
   '/import/file',
   upload.single('file'),
@@ -132,40 +297,91 @@ router.post(
     }
 
     const { type = 'knowledge', category, tags, sourceUrl, chunkSize, chunkOverlap } = req.body;
-    const content = req.file.buffer.toString('utf-8');
+    const defaultTagList = tags ? tags.split(',').map((t: string) => t.trim()).filter(Boolean) : [];
 
-    const tagList = tags ? tags.split(',').map((t: string) => t.trim()).filter(Boolean) : [];
+    const extracted = await extractFileDocuments(req.file);
+    if (!extracted || extracted.length === 0) {
+      return res.status(400).json({ message: 'Could not extract any text from the file' });
+    }
 
-    // 按二级标题拆分，没有则作为单篇文档
-    const sections = content.split(/\n##\s+/).filter((s: string) => s.trim());
     const docs: any[] = [];
+    for (const item of extracted) {
+      const meta = item.metadata || {};
+      const content = item.content;
 
-    if (sections.length <= 1) {
-      const doc = await service.createDocument({
-        title: req.file.originalname.replace(/\.[^.]+$/, '') || 'Imported file',
-        content,
-        type,
-        category,
-        tags: tagList,
-        sourceUrl,
-        chunkSize: chunkSize ? parseInt(chunkSize, 10) : undefined,
-        chunkOverlap: chunkOverlap ? parseInt(chunkOverlap, 10) : undefined,
-      });
-      docs.push(doc);
-    } else {
-      const result = await service.importDocuments({
-        content,
-        type,
-        category,
-        tags: tagList,
-        sourceUrl,
-        chunkSize: chunkSize ? parseInt(chunkSize, 10) : undefined,
-        chunkOverlap: chunkOverlap ? parseInt(chunkOverlap, 10) : undefined,
-      });
-      docs.push(...(result.documents || []));
+      // CSV 内嵌元数据优先；UI 表单参数作为默认值
+      if (item.metadata && Object.keys(item.metadata).length > 0) {
+        const sections = content.split(/\n##\s+/).filter((s: string) => s.trim());
+        if (sections.length <= 1) {
+          const doc = await service.createDocument({
+            title: item.title,
+            content,
+            type: meta.type || type,
+            category: meta.category || category,
+            tags: meta.tags?.length ? meta.tags : defaultTagList,
+            sourceUrl: meta.sourceUrl || sourceUrl,
+            language: meta.language,
+            status: meta.status,
+            chunkSize: meta.chunkSize ? parseInt(meta.chunkSize, 10) : chunkSize ? parseInt(chunkSize, 10) : undefined,
+            chunkOverlap: meta.chunkOverlap ? parseInt(meta.chunkOverlap, 10) : chunkOverlap ? parseInt(chunkOverlap, 10) : undefined,
+          });
+          docs.push(doc);
+        } else {
+          const result = await service.importDocuments({
+            content,
+            title: item.title,
+            type: meta.type || type,
+            category: meta.category || category,
+            tags: meta.tags?.length ? meta.tags : defaultTagList,
+            sourceUrl: meta.sourceUrl || sourceUrl,
+            language: meta.language,
+            status: meta.status,
+            chunkSize: meta.chunkSize ? parseInt(meta.chunkSize, 10) : chunkSize ? parseInt(chunkSize, 10) : undefined,
+            chunkOverlap: meta.chunkOverlap ? parseInt(meta.chunkOverlap, 10) : chunkOverlap ? parseInt(chunkOverlap, 10) : undefined,
+          });
+          docs.push(...(result.documents || []));
+        }
+      } else {
+        // PDF/Word/txt/md：整体作为一篇文档，再由服务按 chunk 切分
+        const sections = content.split(/\n##\s+/).filter((s: string) => s.trim());
+        if (sections.length <= 1) {
+          const doc = await service.createDocument({
+            title: item.title,
+            content,
+            type,
+            category,
+            tags: defaultTagList,
+            sourceUrl,
+            chunkSize: chunkSize ? parseInt(chunkSize, 10) : undefined,
+            chunkOverlap: chunkOverlap ? parseInt(chunkOverlap, 10) : undefined,
+          });
+          docs.push(doc);
+        } else {
+          const result = await service.importDocuments({
+            content,
+            title: item.title,
+            type,
+            category,
+            tags: defaultTagList,
+            sourceUrl,
+            chunkSize: chunkSize ? parseInt(chunkSize, 10) : undefined,
+            chunkOverlap: chunkOverlap ? parseInt(chunkOverlap, 10) : undefined,
+          });
+          docs.push(...(result.documents || []));
+        }
+      }
     }
 
     return res.status(201).json({ count: docs.length, documents: docs });
+  })
+);
+
+// 获取知识库中已有的类型、分类、标签去重列表（作为 base list）
+router.get(
+  '/meta/unique-values',
+  asyncHandler(async (_req, res) => {
+    const values = await service.getUniqueValues();
+    return res.json(values);
   })
 );
 

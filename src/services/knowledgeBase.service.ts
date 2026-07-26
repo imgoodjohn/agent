@@ -233,6 +233,19 @@ export class KnowledgeBaseService {
     return { items, total };
   }
 
+  async getUniqueValues() {
+    const [typeRows, categoryRows, tagRows] = await Promise.all([
+      prisma.knowledgeBaseDocument.findMany({ distinct: ['type'], select: { type: true } }),
+      prisma.knowledgeBaseDocument.findMany({ distinct: ['category'], select: { category: true }, where: { category: { not: null } } }),
+      prisma.$queryRawUnsafe<{ tag: string }[]>(`SELECT DISTINCT unnest(tags) AS tag FROM knowledge_base_documents WHERE array_length(tags, 1) > 0`),
+    ]);
+    return {
+      types: [...new Set(typeRows.map((r: any) => r.type).filter(Boolean))],
+      categories: [...new Set(categoryRows.map((r: any) => r.category).filter(Boolean))],
+      tags: [...new Set(tagRows.map((r: any) => r.tag).filter(Boolean))],
+    };
+  }
+
   private async indexDocument(document: any, chunkSize: number, chunkOverlap: number) {
     await prisma.knowledgeBaseChunk.deleteMany({ where: { documentId: document.id } });
 
@@ -604,22 +617,27 @@ export class KnowledgeBaseService {
   // 批量导入：按二级标题拆分，每段检测语言
   async importDocuments(input: {
     content: string;
+    title?: string;
     type?: string;
     category?: string;
     tags?: string[];
     sourceUrl?: string;
+    language?: string;
+    status?: string;
     chunkSize?: number;
     chunkOverlap?: number;
   }) {
-    const { content, type = 'knowledge', category, tags = [], sourceUrl, chunkSize, chunkOverlap } = input;
+    const { content, title: baseTitle, type = 'knowledge', category, tags = [], sourceUrl, language, status, chunkSize, chunkOverlap } = input;
     const sections = content.split(/\n##\s+/).filter((s) => s.trim());
     const docs: any[] = [];
 
-    for (const section of sections) {
+    for (let i = 0; i < sections.length; i++) {
+      const section = sections[i];
       const lines = section.split('\n');
-      const title = lines[0].replace(/^#+\s*/, '').trim() || 'Imported section';
+      const sectionTitle = lines[0].replace(/^#+\s*/, '').trim() || 'Imported section';
+      const title = sections.length === 1 && baseTitle ? baseTitle : (baseTitle ? `${baseTitle} - ${sectionTitle}` : sectionTitle);
       const body = lines.slice(1).join('\n').trim() || title;
-      const language = await this.detectDocumentLanguage(title, body);
+      const docLanguage = language || (await this.detectDocumentLanguage(title, body));
       const doc = await this.createDocument({
         title,
         content: body,
@@ -627,7 +645,8 @@ export class KnowledgeBaseService {
         category,
         tags,
         sourceUrl,
-        language,
+        language: docLanguage,
+        status,
         chunkSize,
         chunkOverlap,
       });

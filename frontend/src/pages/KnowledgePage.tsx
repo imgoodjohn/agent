@@ -15,6 +15,7 @@ import {
   Typography,
   List,
   Badge,
+  AutoComplete,
 } from 'antd'
 import {
   SearchOutlined,
@@ -112,9 +113,18 @@ export default function KnowledgePage() {
   const [askSources, setAskSources] = useState<SearchResult[]>([])
   const [asking, setAsking] = useState(false)
 
+  const [uniqueValues, setUniqueValues] = useState<{ types: string[]; categories: string[]; tags: string[] }>({
+    types: [],
+    categories: [],
+    tags: [],
+  })
+
   const [importText, setImportText] = useState('')
   const [importVisible, setImportVisible] = useState(false)
   const [importFile, setImportFile] = useState<File | null>(null)
+  const [importType, setImportType] = useState<string>('knowledge')
+  const [importCategory, setImportCategory] = useState<string>('')
+  const [importTags, setImportTags] = useState<string[]>([])
 
   const loadDocuments = async () => {
     setLoading(true)
@@ -137,8 +147,18 @@ export default function KnowledgePage() {
     }
   }
 
+  const loadUniqueValues = async () => {
+    try {
+      const response = await api.get('/knowledge-base/meta/unique-values')
+      setUniqueValues(response || { types: [], categories: [], tags: [] })
+    } catch (error) {
+      // ignore optional metadata
+    }
+  }
+
   useEffect(() => {
     loadDocuments()
+    loadUniqueValues()
   }, [searchText, filterType, filterStatus, filterLanguage])
 
   const handleEdit = (item: Document) => {
@@ -148,7 +168,7 @@ export default function KnowledgePage() {
       content: item.content,
       type: item.type,
       category: item.category,
-      tags: item.tags?.join(','),
+      tags: item.tags || [],
       sourceUrl: item.sourceUrl,
       status: item.status,
       language: item.language,
@@ -187,10 +207,11 @@ export default function KnowledgePage() {
   const handleSubmit = async () => {
     try {
       const values = await form.validateFields()
-      const data = {
-        ...values,
-        tags: values.tags ? values.tags.split(',').map((t: string) => t.trim()).filter(Boolean) : [],
-      }
+      const tagValue = values.tags || []
+      const tags = Array.isArray(tagValue)
+        ? tagValue.map((t: string) => t.trim()).filter(Boolean)
+        : tagValue.split(',').map((t: string) => t.trim()).filter(Boolean)
+      const data = { ...values, tags }
 
       if (editingItem) {
         await api.put(`/knowledge-base/documents/${editingItem.id}`, data)
@@ -204,6 +225,7 @@ export default function KnowledgePage() {
       form.resetFields()
       setEditingItem(null)
       loadDocuments()
+      loadUniqueValues()
     } catch (error) {
       message.error('操作失败')
     }
@@ -245,7 +267,9 @@ export default function KnowledgePage() {
       if (importFile) {
         const formData = new FormData()
         formData.append('file', importFile)
-        formData.append('type', 'knowledge')
+        formData.append('type', importType)
+        if (importCategory) formData.append('category', importCategory)
+        if (importTags.length > 0) formData.append('tags', importTags.join(','))
         const response = await api.post('/knowledge-base/import/file', formData, {
           headers: { 'Content-Type': 'multipart/form-data' },
         })
@@ -253,7 +277,9 @@ export default function KnowledgePage() {
       } else if (importText.trim()) {
         const response = await api.post('/knowledge-base/import', {
           content: importText,
-          type: 'knowledge',
+          type: importType,
+          category: importCategory || undefined,
+          tags: importTags.join(','),
         })
         message.success(`粘贴导入 ${response.count} 篇文档`)
       } else {
@@ -262,7 +288,11 @@ export default function KnowledgePage() {
       setImportVisible(false)
       setImportText('')
       setImportFile(null)
+      setImportType('knowledge')
+      setImportCategory('')
+      setImportTags([])
       loadDocuments()
+      loadUniqueValues()
     } catch (error) {
       message.error('导入失败')
     }
@@ -370,7 +400,12 @@ export default function KnowledgePage() {
           allowClear
           value={filterType}
           onChange={setFilterType}
-          options={DOCUMENT_TYPES}
+          options={[
+            ...DOCUMENT_TYPES,
+            ...uniqueValues.types
+              .filter((t) => !DOCUMENT_TYPES.find((d) => d.value === t))
+              .map((t) => ({ label: t, value: t })),
+          ]}
           style={{ width: 140 }}
         />
         <Select
@@ -537,7 +572,16 @@ export default function KnowledgePage() {
           </Form.Item>
           <Space wrap style={{ width: '100%' }}>
             <Form.Item name="type" label="类型" style={{ width: 160 }}>
-              <Select options={DOCUMENT_TYPES} />
+              <AutoComplete
+                options={[
+                  ...DOCUMENT_TYPES,
+                  ...uniqueValues.types
+                    .filter((t) => !DOCUMENT_TYPES.find((d) => d.value === t))
+                    .map((t) => ({ label: t, value: t })),
+                ]}
+                placeholder="选择或输入类型"
+                allowClear
+              />
             </Form.Item>
             <Form.Item name="status" label="状态" style={{ width: 140 }}>
               <Select options={STATUS_OPTIONS} />
@@ -546,11 +590,19 @@ export default function KnowledgePage() {
               <Select options={LANGUAGE_OPTIONS} />
             </Form.Item>
             <Form.Item name="category" label="分类" style={{ width: 200 }}>
-              <Input placeholder="例如：售后" />
+              <AutoComplete
+                options={uniqueValues.categories.map((c) => ({ label: c, value: c }))}
+                placeholder="例如：售后"
+                allowClear
+              />
             </Form.Item>
           </Space>
-          <Form.Item name="tags" label="标签（逗号分隔）">
-            <Input placeholder="例如：退货,换货,质保" />
+          <Form.Item name="tags" label="标签">
+            <Select
+              mode="tags"
+              options={uniqueValues.tags.map((t) => ({ label: t, value: t }))}
+              placeholder="输入后回车，可复用已有标签"
+            />
           </Form.Item>
           <Form.Item name="sourceUrl" label="来源链接">
             <Input placeholder="https://..." />
@@ -574,14 +626,46 @@ export default function KnowledgePage() {
           setImportVisible(false)
           setImportText('')
           setImportFile(null)
+          setImportType('knowledge')
+          setImportCategory('')
+          setImportTags([])
         }}
         width={700}
       >
-        <p>支持粘贴 Markdown/纯文本，或上传 .txt / .md 文件。文件/文本中以 "## " 开头的章节会被拆分为独立文档。</p>
+        <p>支持粘贴 Markdown/纯文本，或上传 .txt / .md / .csv / .pdf / .docx 文件。CSV 支持 title/content/type/category/tags/language 等列。</p>
         <Space direction="vertical" style={{ width: '100%', marginBottom: 16 }}>
+          <Space wrap>
+            <AutoComplete
+              style={{ width: 160 }}
+              value={importType}
+              onChange={setImportType}
+              options={[
+                ...DOCUMENT_TYPES,
+                ...uniqueValues.types
+                  .filter((t) => !DOCUMENT_TYPES.find((d) => d.value === t))
+                  .map((t) => ({ label: t, value: t })),
+              ]}
+              placeholder="类型（可选）"
+            />
+            <AutoComplete
+              style={{ width: 160 }}
+              value={importCategory}
+              onChange={setImportCategory}
+              options={uniqueValues.categories.map((c) => ({ label: c, value: c }))}
+              placeholder="分类（可选）"
+            />
+            <Select
+              mode="tags"
+              style={{ width: 240 }}
+              value={importTags}
+              onChange={setImportTags}
+              options={uniqueValues.tags.map((t) => ({ label: t, value: t }))}
+              placeholder="标签（可选）"
+            />
+          </Space>
           <input
             type="file"
-            accept=".txt,.md,.markdown"
+            accept=".txt,.md,.markdown,.csv,.pdf,.docx,.doc"
             onChange={(e) => setImportFile(e.target.files?.[0] || null)}
           />
         </Space>
@@ -589,7 +673,7 @@ export default function KnowledgePage() {
           rows={12}
           value={importText}
           onChange={(e) => setImportText(e.target.value)}
-          placeholder={`以 "## " 开头的章节会被拆分为独立文档。例如：\n\n## 退换货政策\n内容...\n\n## 发货说明\n内容...`}
+          placeholder={`以 "## " 开头的章节会被拆分为独立文档。例如：\n\n## 退换货政策\n内容...\n\n## 发货说明\n内容...\n\nCSV 示例：title,content,type,category,tags\n退换货政策,7天无理由...,policy,售后,退货 退款`}
         />
       </Modal>
     </Card>
