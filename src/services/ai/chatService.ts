@@ -793,7 +793,7 @@ ${contextBlock}`;
     const chatConfig = await this.chatService.getConfig();
     const messages: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
-      { role: 'user', content: contextMessage },
+      { role: 'assistant', content: contextMessage },
       ...conversationHistory.filter((m) => m.role === 'user' || m.role === 'assistant'),
       ...userMessages.map(({ content, inputType }) => {
         if (Array.isArray(content)) {
@@ -1161,7 +1161,7 @@ Rules:
 11. Set requires_human true for low confidence, complex issues, complaints, refunds, or unclear requests.
 12. The user message may contain multiple text/voice/image parts in a strict order; analyze them in that order and keep the same order when referring to them.
 
-The next user message contains customer context and additional instructions for this request.`;
+The next assistant message contains customer context and additional instructions for this request.`;
   }
 
   private async buildContextMessage(customerId: string, language: string, forceFinal = false, ragQuery = ''): Promise<string> {
