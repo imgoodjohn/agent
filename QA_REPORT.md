@@ -271,3 +271,9 @@
 - **现象**: `PATCH /orders/:id/status` 直接 `update` 不存在的订单会抛 P2025 错误；`PUT /users/:id` 和 `DELETE /users/:id` 缺少存在性/自我保护；`inbox` 的状态、分配、优先级、切回 AI 以及批量分配均未校验目标会话/用户是否存在，可能产生 500 或误报成功。
 - **修复**: 在更新/删除前加 `findUnique` 存在性检查；用户删除禁止自删和删除最后一个 active admin；inbox 批量分配也校验目标用户存在。
 - **状态**: 已修复
+
+### 45. 工作流规则更新/删除接口缺少存在性校验
+- **位置**: `src/controllers/workflow.controller.ts`
+- **现象**: `PUT /workflows/rules/:id` 和 `DELETE /workflows/rules/:id` 直接调用 Prisma update/delete，不存在的 id 会触发 P2025，返回 500 而非 404。
+- **修复**: 在修改/删除前 `findUnique` 校验工作流规则是否存在。
+- **状态**: 已修复
