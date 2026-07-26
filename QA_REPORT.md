@@ -209,3 +209,15 @@
 - **现象**: OpenAI / 兼容端的 prompt prefix 缓存要求请求开头有一段 ≥1024 tokens 的静态内容。当前 `system` 消息里混入了 `customerName`、`language`、`recentCategories`、`activeOrderContext`、`knowledgeContext`、`userPrompt` 等动态内容，每次请求前缀都不同，难以命中缓存。
 - **修复**: `buildSystemPrompt` 现在只返回静态 Rules；新增 `buildContextMessage` 把动态上下文拼装成一条 `assistant` 消息，紧跟在唯一的 `system` 消息之后。`user` 角色只保留真实客户输入，避免角色串起来。这样同一段 system 提示在多轮/多客户间复用，prefix cache 命中条件得到满足。
 - **状态**: 已修复
+
+### 35. 多处会话/消息/订单 API 返回的客户信息缺少 `name`
+- **位置**: `src/controllers/conversation.controller.ts`、`message.controller.ts`、`inbox.controller.ts`、`order.controller.ts`、`src/services/followUp.service.ts`
+- **现象**: 这些接口在 `customer` 的 `select` 里只选了 `id` / `phoneNumber` / `tags`，没有 `name`。前端 `InboxPage`、`ChatPanel` 等位置使用 `customer.name` 显示时会永远 fallback 到手机号，且通知/弹窗无法展示客户姓名。
+- **修复**: 统一把相关 `customer.select` 加上 `name: true`。
+- **状态**: 已修复
+
+### 36. 人工发送消息未按真实 `lastCustomerMessageAt` 判断 WhatsApp 24h 窗口
+- **位置**: `src/controllers/message.controller.ts` `sendMessage`
+- **现象**: 客服手动发消息时调用 `senderService.sendText(phone, content)`，没传 `windowReferenceTime`，`WhatsAppSenderService.canSendFreeForm` 会默认用当前时间，导致超过 24h 窗口仍误发自由消息，WhatsApp 会返回错误/扣费失败。
+- **修复**: 手动发送时把 `conversation.lastCustomerMessageAt` 作为第三个参数传入 `sendText`。
+- **状态**: 已修复
