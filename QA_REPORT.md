@@ -367,3 +367,9 @@
 - **现象**: 工作流「分配给客服」下拉列表会把管理员也列出来，因为 `listAgents` 只过滤 `isActive: true`，没有按 `role` 过滤。
 - **修复**: 增加 `role: 'agent'` 过滤，只返回客服角色。
 - **状态**: 已修复
+
+### 61. 工作流/跟进发送的定时消息未写入会话历史
+- **位置**: `src/services/workflow.service.ts` `runScheduledMessages`
+- **现象**: `send_message` / `followUp` 通过 scheduled message 发送后只标记 `sent: true`，没有把消息追加到 `conversation.messages`，客服和 AI 后续都看不到这条消息。
+- **修复**: 发送成功后调用 `appendScheduledMessageToConversation`，把消息以 `from: 'ai'` 形式写入会话并广播更新。
+- **状态**: 已修复
