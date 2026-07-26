@@ -162,7 +162,10 @@ router.patch(
       addIds.forEach((tag: string) => tags.add(tag));
     }
     if (Array.isArray(remove)) {
-      remove.forEach((tag: string) => tags.delete(tag));
+      for (const tag of remove) {
+        const resolvedId = await tagService.resolveTagId(tag);
+        tags.delete(resolvedId || tag);
+      }
     }
 
     const updated = await prisma.customer.update({
