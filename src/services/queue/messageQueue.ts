@@ -510,6 +510,12 @@ class WhatsAppQueue {
 
   private buildAiMessages(result: any): any[] {
     const baseTs = Date.now();
+    const meta = {
+      intent: result.intent,
+      confidence: result.confidence,
+      toolCallCount: result.toolCallCount,
+      toolCalls: result.toolCalls,
+    };
     if (result.messages && result.messages.length > 0) {
       return result.messages.map((m: any, i: number) => ({
         id: this.generateId(),
@@ -518,9 +524,7 @@ class WhatsAppQueue {
         contentZh: m.contentZh,
         timestamp: new Date(baseTs + i).toISOString(),
         metadata: {
-          intent: result.intent,
-          confidence: result.confidence,
-          toolCallCount: result.toolCallCount,
+          ...meta,
           partIndex: i,
         },
       }));
@@ -531,18 +535,14 @@ class WhatsAppQueue {
       content: result.content,
       contentZh: result.contentZh,
       timestamp: new Date().toISOString(),
-      metadata: {
-        intent: result.intent,
-        confidence: result.confidence,
-        toolCallCount: result.toolCallCount,
-      },
+      metadata: meta,
     }];
   }
 
   private buildHistory(messages: any[]): any[] {
     if (!Array.isArray(messages)) return [];
     return messages
-      .filter((m) => m.content || m.contentZh || m.parts?.length)
+      .filter((m) => (m.from === 'customer' || m.from === 'ai') && (m.content || m.contentZh || m.parts?.length))
       .map((m) => {
         let content = m.content || m.contentZh || '';
         if (m.parts && m.parts.length > 0) {

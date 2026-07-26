@@ -58,7 +58,7 @@ router.get(
   asyncHandler(async (req, res) => {
     // 获取 AI 配置（按用途拆分：业务回复 / 语音识别 / 图像识别）
     const aiConfigs = await prisma.aiConfig.findMany({
-      where: { purpose: { in: ['chat', 'voice', 'image'] } },
+      where: { purpose: { in: ['chat', 'voice', 'image', 'embedding'] } },
     });
 
     const aiConfigMap = aiConfigs.reduce<Record<string, ReturnType<typeof serializeAiConfig>>>(
@@ -120,7 +120,7 @@ router.put(
     const finalApiUrl = apiUrl || customEndpoint;
     const finalModelName = modelName || openaiModel;
 
-    if (confidenceThreshold === undefined || !finalModelName) {
+    if (!finalModelName) {
       return res.status(400).json({ message: t('errors.missing_required_fields') });
     }
 
@@ -142,7 +142,7 @@ router.put(
       customEndpoint: finalApiUrl || null,
       audioModel: audioModel || null,
       imageModel: imageModel || null,
-      confidenceThreshold,
+      confidenceThreshold: confidenceThreshold ?? 0.7,
       waitForCustomerMaxSeconds: waitForCustomerMaxSeconds ?? 10,
       agentMode: agentMode === 'separate' ? 'separate' : 'unified',
       temperature: temperature ?? null,

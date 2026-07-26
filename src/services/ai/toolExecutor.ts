@@ -530,7 +530,7 @@ export class ToolExecutor {
     }
   }
 
-  // 更新客户标签（先 list/read 校验）
+  // 更新客户标签：若目标标签不在当前客户标签中，返回错误并提示先 list
   async updateCustomerTag(params: {
     customerId: string;
     oldTag: string;
@@ -538,21 +538,39 @@ export class ToolExecutor {
   }): Promise<ToolResult> {
     try {
       const { customerId, oldTag, newTag } = params;
-      const customer = await prisma.customer.findUnique({ where: { id: customerId } });
+      const customer = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { tags: true },
+      });
       if (!customer) return { success: false, error: 'Customer not found' };
 
-      const oldTagId = await tagService.resolveTagId(oldTag);
-      const tags = customer.tags || [];
-      if (!oldTagId || !tags.includes(oldTagId)) {
+      const currentTagIds = [...new Set((customer.tags || []) as string[])];
+      const normalizedOld = oldTag.trim().toLowerCase();
+
+      // 优先按 id 匹配；若是名称，需要读取当前客户标签定义来比对
+      let matchedId = currentTagIds.find((id) => id.toLowerCase() === normalizedOld);
+      if (!matchedId) {
+        const currentTags = await prisma.tag.findMany({
+          where: { id: { in: currentTagIds } },
+          select: { id: true, name: true },
+        });
+        matchedId = currentTags.find((t) => t.name.toLowerCase() === normalizedOld)?.id;
+      }
+
+      if (!matchedId) {
         return {
           success: false,
-          error: `Tag "${oldTag}" not found on this customer. Call list_customer_tags first.`,
+          error: `Tag "${oldTag}" not found on this customer. Call list_customer_tags first, then retry update_customer_tag.`,
         };
       }
 
-      const index = tags.indexOf(oldTagId);
       const newTagIds = await tagService.ensureTags([newTag]);
-      tags[index] = newTagIds[0];
+      const newTagId = newTagIds[0];
+      if (newTagId === matchedId) {
+        return { success: true, data: { tags: currentTagIds } };
+      }
+
+      const tags = currentTagIds.map((id) => (id === matchedId ? newTagId : id));
       const updated = await prisma.customer.update({
         where: { id: customerId },
         data: { tags: { set: [...new Set(tags)] } },
@@ -564,26 +582,39 @@ export class ToolExecutor {
     }
   }
 
-  // 删除客户标签（先 list/read 校验）
+  // 删除客户标签：若目标标签不在当前客户标签中，返回错误并提示先 list
   async deleteCustomerTag(params: {
     customerId: string;
     tag: string;
   }): Promise<ToolResult> {
     try {
       const { customerId, tag } = params;
-      const customer = await prisma.customer.findUnique({ where: { id: customerId } });
+      const customer = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { tags: true },
+      });
       if (!customer) return { success: false, error: 'Customer not found' };
 
-      const tagId = await tagService.resolveTagId(tag);
-      const existingTags = customer.tags || [];
-      if (!tagId || !existingTags.includes(tagId)) {
+      const currentTagIds = [...new Set((customer.tags || []) as string[])];
+      const normalizedTag = tag.trim().toLowerCase();
+
+      let matchedId = currentTagIds.find((id) => id.toLowerCase() === normalizedTag);
+      if (!matchedId) {
+        const currentTags = await prisma.tag.findMany({
+          where: { id: { in: currentTagIds } },
+          select: { id: true, name: true },
+        });
+        matchedId = currentTags.find((t) => t.name.toLowerCase() === normalizedTag)?.id;
+      }
+
+      if (!matchedId) {
         return {
           success: false,
-          error: `Tag "${tag}" not found on this customer. Call list_customer_tags first.`,
+          error: `Tag "${tag}" not found on this customer. Call list_customer_tags first, then retry delete_customer_tag.`,
         };
       }
 
-      const tags = existingTags.filter((t) => t !== tagId);
+      const tags = currentTagIds.filter((id) => id !== matchedId);
       const updated = await prisma.customer.update({
         where: { id: customerId },
         data: { tags: { set: tags } },

@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { Card, Input, Button, Space, Tag, Avatar, message, Modal, Popover, Image, Slider } from 'antd'
-import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined, GlobalOutlined, SearchOutlined, PlayCircleOutlined, PauseCircleOutlined } from '@ant-design/icons'
+import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined, GlobalOutlined, SearchOutlined, PlayCircleOutlined, PauseCircleOutlined, BugOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import dayjs from 'dayjs'
 import { formatLocalTime, formatLocalDate } from '../utils/time'
@@ -54,6 +54,7 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
   const [takingOver, setTakingOver] = useState(false)
   const [messageSearch, setMessageSearch] = useState('')
   const [expandedMessageIds, setExpandedMessageIds] = useState<Set<string>>(new Set())
+  const [debugMode, setDebugMode] = useState(false)
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null)
   const [audioCurrentTime, setAudioCurrentTime] = useState(0)
   const [audioDuration, setAudioDuration] = useState(0)
@@ -384,6 +385,22 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                 </Tag>
               ) : null}
             </div>
+            {debugMode && isAI && msg.metadata?.toolCalls?.length > 0 && (
+              <div style={{ marginTop: 8, textAlign: 'left', background: '#f6ffed', border: '1px solid #b7eb8f', borderRadius: 4, padding: 8 }}>
+                <div style={{ fontSize: 12, color: '#52c41a', fontWeight: 'bold', marginBottom: 4 }}>Tool Calls ({msg.metadata.toolCalls.length})</div>
+                {msg.metadata.toolCalls.map((tc: any, i: number) => {
+                  const resultStr = JSON.stringify(tc.result, null, 2)
+                  const displayResult = resultStr.length > 2000 ? `${resultStr.slice(0, 2000)}...` : resultStr
+                  return (
+                    <div key={i} style={{ marginBottom: 8 }}>
+                      <div style={{ fontSize: 12, color: '#333' }}><strong>{tc.name}</strong></div>
+                      <pre style={{ fontSize: 11, margin: '4px 0', whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: '#fff', padding: 4, borderRadius: 2 }}>输入: {JSON.stringify(tc.params, null, 2)}</pre>
+                      <pre style={{ fontSize: 11, margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: '#fff', padding: 4, borderRadius: 2 }}>输出: {displayResult}</pre>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
           </div>
         </Space>
       </div>
@@ -421,6 +438,13 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
             onClick={handleViewOrders}
           >
             查看订单
+          </Button>
+          <Button
+            icon={<BugOutlined />}
+            type={debugMode ? 'primary' : 'default'}
+            onClick={() => setDebugMode(!debugMode)}
+          >
+            {debugMode ? '关闭调试' : '调试'}
           </Button>
         </Space>
       }

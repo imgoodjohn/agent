@@ -50,7 +50,7 @@ interface SearchBucket {
 }
 
 export class KnowledgeBaseService {
-  private aiService = new AIService('chat');
+  private aiService = new AIService('embedding');
   private embeddingAvailable: boolean | null = null;
 
   // 保留 Markdown 结构，按段落滑窗分块；超小标题避免拆散

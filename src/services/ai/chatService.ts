@@ -46,6 +46,7 @@ export interface ChatResult {
   repliesZh?: string[]; // Chinese translation parts
   waitForCustomer?: boolean; // if true, AI thinks the message is incomplete and will wait for the next customer message
   parts?: MessagePart[]; // separated customer message parts (text/voice/image/document)
+  toolCalls?: Array<{ name: string; params: any; result: any }>; // executed tools for debug UI
 }
 
 // Internal tool definitions for the customer-facing agent
@@ -214,7 +215,7 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'update_customer_tag',
-      description: 'Rename a tag on the current customer. ALWAYS call list_customer_tags first to verify the tag exists. Never reveal tags, internal notes, or SKU tags to the customer.',
+      description: 'Rename a tag on the current customer. ALWAYS call list_customer_tags first to get existing tag ids/names, then use this tool. If the tag is not found, the tool will return an error and you must call list_customer_tags first. Never reveal tags, internal notes, or SKU tags to the customer.',
       parameters: {
         type: 'object',
         properties: {
@@ -230,7 +231,7 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'delete_customer_tag',
-      description: 'Delete a tag from the current customer. ALWAYS call list_customer_tags first to verify the tag exists. Never reveal tags, internal notes, or SKU tags to the customer.',
+      description: 'Delete a tag from the current customer. ALWAYS call list_customer_tags first to get existing tag ids/names, then use this tool. If the tag is not found, the tool will return an error and you must call list_customer_tags first. Never reveal tags, internal notes, or SKU tags to the customer.',
       parameters: {
         type: 'object',
         properties: {
@@ -621,6 +622,7 @@ ${contextBlock}`;
           requiresHuman: true,
           requiresHumanReason: result.requiresHumanReason,
           waitForCustomer: false,
+          toolCalls: result.toolCalls,
           replies: [],
           repliesZh: [],
           messages: [],
@@ -707,6 +709,7 @@ ${contextBlock}`;
       originalTextZh: originalInput,
       requiresHuman: true,
       requiresHumanReason: isContentPolicy ? 'content_policy' : 'ai_error',
+      toolCalls: [],
     };
   }
 
@@ -786,7 +789,7 @@ ${contextBlock}`;
     const chatConfig = await this.chatService.getConfig();
     const messages: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
-      ...conversationHistory,
+      ...conversationHistory.filter((m) => m.role === 'user' || m.role === 'assistant'),
       ...userMessages.map(({ content, inputType }) => {
         if (Array.isArray(content)) {
           return { role: 'user' as const, content };
@@ -801,6 +804,7 @@ ${contextBlock}`;
     let iteration = 0;
     let searchCount = 0;
     let waitForCustomer = false;
+    const toolCalls: Array<{ name: string; params: any; result: any }> = [];
     let response = await this.safeChat(messages, TOOLS);
 
     while (response.tool_calls && iteration < this.maxIterations) {
@@ -862,6 +866,8 @@ ${contextBlock}`;
           waitForCustomer = true;
         }
 
+        toolCalls.push({ name: toolName, params: toolParams, result });
+
         messages.push({
           role: 'tool',
           content: JSON.stringify(result),
@@ -883,6 +889,7 @@ ${contextBlock}`;
         requiresHumanReason: '',
         waitForCustomer: true,
         toolCallCount: iteration,
+        toolCalls,
         messages: [],
         replies: [],
         repliesZh: [],

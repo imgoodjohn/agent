@@ -8,29 +8,33 @@ import SystemConfigSettings from '../components/SystemConfigSettings'
 import BackupSettings from '../components/BackupSettings'
 import CronSettings from '../components/CronSettings'
 
-const AI_PURPOSES = ['chat', 'voice', 'image'] as const
+const AI_PURPOSES = ['chat', 'voice', 'image', 'embedding'] as const
 type AiPurpose = (typeof AI_PURPOSES)[number]
 
 const purposeLabels: Record<AiPurpose, string> = {
   chat: '业务回复',
   voice: '语音识别',
   image: '图像识别',
+  embedding: 'Embedding 向量模型',
 }
 
 const purposeModelTips: Record<AiPurpose, string> = {
   chat: '例如：gpt-4o, gpt-4o-mini',
   voice: '例如：whisper-1（仅用于语音识别）',
   image: '例如：gpt-4o（多模态视觉模型）',
+  embedding: '例如：text-embedding-3-small（用于知识库 RAG 向量化）',
 }
 
 export default function SettingsPage() {
   const [chatForm] = Form.useForm()
   const [voiceForm] = Form.useForm()
   const [imageForm] = Form.useForm()
+  const [embeddingForm] = Form.useForm()
   const aiForms: Record<AiPurpose, typeof chatForm> = {
     chat: chatForm,
     voice: voiceForm,
     image: imageForm,
+    embedding: embeddingForm,
   }
 
   const [integrationForm] = Form.useForm()
@@ -41,6 +45,7 @@ export default function SettingsPage() {
     chat: false,
     voice: false,
     image: false,
+    embedding: false,
   })
 
   // 加载配置
@@ -292,6 +297,11 @@ export default function SettingsPage() {
                     key: 'image',
                     label: '图像识别',
                     children: renderAiForm('image'),
+                  },
+                  {
+                    key: 'embedding',
+                    label: 'Embedding 模型',
+                    children: renderAiForm('embedding'),
                   },
                 ]}
               />

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import {
   Card,
   Table,
@@ -32,7 +32,7 @@ import {
 import api from '../utils/api'
 import { formatLocalTime } from '../utils/time'
 import type { ColumnsType } from 'antd/es/table'
-import { BarChart, Bar, XAxis, YAxis, Tooltip as RechartsTooltip, CartesianGrid, ResponsiveContainer, Legend } from 'recharts'
+import { Column } from '@ant-design/plots'
 
 const { TextArea } = Input
 const { Text } = Typography
@@ -122,6 +122,38 @@ export default function KnowledgePage() {
   const [evalReport, setEvalReport] = useState<any>(null)
   const [evaluating, setEvaluating] = useState(false)
   const kValues = [1, 3, 5, 10]
+
+  const evalChartData = useMemo(() => {
+    if (!evalReport?.summary) return []
+    return kValues.flatMap((k) => [
+      { k: `K=${k}`, type: '召回率', value: Number((evalReport.summary.recallAtK[k] * 100).toFixed(1)) },
+      { k: `K=${k}`, type: '精确率', value: Number((evalReport.summary.precisionAtK[k] * 100).toFixed(1)) },
+      { k: `K=${k}`, type: '命中率', value: Number((evalReport.summary.hitRateAtK[k] * 100).toFixed(1)) },
+    ])
+  }, [evalReport])
+
+  const evalChartConfig = useMemo(
+    () => ({
+      data: evalChartData,
+      xField: 'k',
+      yField: 'value',
+      seriesField: 'type',
+      color: ['#1890ff', '#52c41a', '#faad14'],
+      yAxis: {
+        max: 100,
+        label: { formatter: (v: any) => `${v}%` },
+      },
+      tooltip: {
+        title: 'k',
+      },
+      legend: {
+        position: 'top-right',
+      },
+      animation: false,
+      height: 300,
+    }),
+    [evalChartData]
+  )
 
   const [uniqueValues, setUniqueValues] = useState<{ types: string[]; categories: string[]; tags: string[] }>({
     types: [],
@@ -572,15 +604,6 @@ export default function KnowledgePage() {
   )
 
   const renderEval = () => {
-    const chartData = evalReport?.summary
-      ? kValues.map((k) => ({
-          k: `K=${k}`,
-          召回率: Number((evalReport.summary.recallAtK[k] * 100).toFixed(1)),
-          精确率: Number((evalReport.summary.precisionAtK[k] * 100).toFixed(1)),
-          命中率: Number((evalReport.summary.hitRateAtK[k] * 100).toFixed(1)),
-        }))
-      : []
-
     const resultColumns: ColumnsType<any> = [
       { title: '查询', dataIndex: 'query', key: 'query', ellipsis: true },
       { title: '延迟(ms)', dataIndex: 'latencyMs', key: 'latencyMs' },
@@ -626,20 +649,7 @@ export default function KnowledgePage() {
             </Row>
 
             <Card title="指标对比" style={{ marginTop: 16 }}>
-              <div style={{ width: '100%', height: 300 }}>
-                <ResponsiveContainer>
-                  <BarChart data={chartData}>
-                    <CartesianGrid strokeDasharray="3 3" />
-                    <XAxis dataKey="k" />
-                    <YAxis domain={[0, 100]} />
-                    <RechartsTooltip formatter={(value: any) => `${value}%`} />
-                    <Legend />
-                    <Bar dataKey="召回率" fill="#1890ff" />
-                    <Bar dataKey="精确率" fill="#52c41a" />
-                    <Bar dataKey="命中率" fill="#faad14" />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+              <Column {...evalChartConfig} />
             </Card>
 
             <Card title="逐条结果" style={{ marginTop: 16 }}>

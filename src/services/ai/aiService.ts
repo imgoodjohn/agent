@@ -43,7 +43,7 @@ export class AIService {
   private static cacheTimestamp = new Map<string, number>();
   private static readonly CACHE_TTL_MS = 5000;
 
-  constructor(private purpose: 'chat' | 'translation' | 'voice' | 'image' = 'chat') {}
+  constructor(private purpose: 'chat' | 'translation' | 'voice' | 'image' | 'embedding' = 'chat') {}
 
   // 强制刷新当前 purpose 的配置缓存
   invalidateConfig() {
@@ -331,10 +331,11 @@ IMPORTANT:
     return { description, language, confidence };
   }
 
-  // 生成文本向量（用于 RAG 检索）
+  // 生成文本向量（用于 RAG 检索），优先使用 embedding 专属配置
   async createEmbedding(text: string): Promise<number[]> {
+    const config = await this.getConfig();
     const client = await this.getClient();
-    const model = process.env.OPENAI_EMBEDDING_MODEL || 'text-embedding-3-small';
+    const model = config.modelName || process.env.OPENAI_EMBEDDING_MODEL || 'text-embedding-3-small';
     const response = await client.embeddings.create({
       model,
       input: text,
