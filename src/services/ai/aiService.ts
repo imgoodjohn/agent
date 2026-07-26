@@ -214,11 +214,19 @@ export class AIService {
 
     const message = completion.choices[0].message;
     const duration = Date.now() - startTime;
+    const usage = (completion as any).usage || {};
+    const cachedTokens =
+      usage?.prompt_tokens_details?.cached_tokens ??
+      usage?.prompt_cache_hit_tokens ??
+      0;
 
     logger.info('AI chat completed', {
       provider: config.provider,
       duration: `${duration}ms`,
       hasToolCalls: !!message.tool_calls,
+      promptTokens: usage?.prompt_tokens,
+      cachedTokens,
+      completionTokens: usage?.completion_tokens,
     });
 
     return {
