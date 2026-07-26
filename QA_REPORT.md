@@ -277,3 +277,9 @@
 - **现象**: `PUT /workflows/rules/:id` 和 `DELETE /workflows/rules/:id` 直接调用 Prisma update/delete，不存在的 id 会触发 P2025，返回 500 而非 404。
 - **修复**: 在修改/删除前 `findUnique` 校验工作流规则是否存在。
 - **状态**: 已修复
+
+### 46. 全局错误处理未捕获 Prisma P2025
+- **位置**: `src/middleware/errorHandler.ts`
+- **现象**: 多处 CRUD 在更新/删除不存在的记录时会抛出 Prisma `P2025` 错误，当前全局 error handler 统一返回 500，没有给出正确的 404。
+- **修复**: 在全局错误处理中识别 `PrismaClientKnownRequestError` 且 `code === 'P2025'`，统一返回 404 `Resource not found`。
+- **状态**: 已修复
