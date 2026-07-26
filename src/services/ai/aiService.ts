@@ -330,4 +330,15 @@ IMPORTANT:
 
     return { description, language, confidence };
   }
+
+  // 生成文本向量（用于 RAG 检索）
+  async createEmbedding(text: string): Promise<number[]> {
+    const client = await this.getClient();
+    const model = process.env.OPENAI_EMBEDDING_MODEL || 'text-embedding-3-small';
+    const response = await client.embeddings.create({
+      model,
+      input: text,
+    });
+    return response.data[0].embedding;
+  }
 }

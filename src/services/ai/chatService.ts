@@ -4,6 +4,7 @@ import type { MediaPart } from './mediaTranslationAgent';
 import { logger } from '../../utils/logger';
 import prisma from '../../config/database';
 import { tagService } from '../tag.service';
+import { KnowledgeBaseService } from '../knowledgeBase.service';
 import { WhatsAppMediaService } from '../whatsapp/mediaService';
 
 interface ChatMessage {
@@ -64,6 +65,23 @@ const TOOLS = [
           limit: { type: 'number', description: 'Maximum number of results (default: 10)' },
           customerId: { type: 'string', description: 'Current customer ID (optional, for tagging)' },
         },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'search_knowledge',
+      description: 'Search the knowledge base (FAQ, product docs, policies) for relevant context. Use when the customer asks about shipping, returns, warranty, policies, or any general info that is not in the product catalog.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'The question or keywords to search the knowledge base' },
+          category: { type: 'string', description: 'Optional category filter (e.g. 售后, 物流)' },
+          type: { type: 'string', description: 'Optional document type filter (e.g. faq, policy, product)' },
+          limit: { type: 'number', description: 'Maximum number of relevant chunks to return (default: 5)' },
+        },
+        required: ['query'],
       },
     },
   },
@@ -741,7 +759,16 @@ ${contextBlock}`;
   ): Promise<ChatResult> {
     const startTime = Date.now();
 
-    const systemPrompt = await this.buildSystemPrompt(customerId, language, forceFinal);
+    // 从本轮用户输入提取关键词用于 RAG 检索
+    const firstUser = userMessages[0]?.content;
+    let ragQuery = '';
+    if (typeof firstUser === 'string') {
+      ragQuery = firstUser;
+    } else if (Array.isArray(firstUser)) {
+      ragQuery = firstUser.filter((c: any) => c.type === 'text').map((c: any) => c.text || '').join(' ');
+    }
+
+    const systemPrompt = await this.buildSystemPrompt(customerId, language, forceFinal, ragQuery);
     const chatConfig = await this.chatService.getConfig();
     const messages: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
@@ -1088,7 +1115,7 @@ ${contextBlock}`;
     };
   }
 
-  private async buildSystemPrompt(customerId: string, language: string, forceFinal = false): Promise<string> {
+  private async buildSystemPrompt(customerId: string, language: string, forceFinal = false, ragQuery = ''): Promise<string> {
     const customer = await prisma.customer.findUnique({
       where: { id: customerId },
       include: {
@@ -1119,16 +1146,30 @@ ${contextBlock}`;
     const config = await this.chatService.getConfig();
     const userPrompt = config.userPrompt?.trim();
 
+    let knowledgeContext = '';
+    if (ragQuery.trim()) {
+      try {
+        const knowledgeService = new KnowledgeBaseService();
+        const context = await knowledgeService.searchContext(ragQuery, 5);
+        if (context) {
+          knowledgeContext = `\n\nRelevant knowledge base context:\n${context}`;
+        }
+      } catch (error: any) {
+        logger.warn('RAG context retrieval failed', { error: error.message, ragQuery });
+      }
+    }
+
     const prompt = `You are a professional e-commerce customer service assistant.
 
 Customer name: ${customerName}
 Detected customer language: ${language === 'auto' ? 'auto (infer from the user message)' : language}
-Recent product interests: ${recentCategories.join(', ') || 'None'} (inferred from the customer's recent order product categories)
+Recent product interests: ${recentCategories.join(', ') || 'None'} (inferred from the customer's recent order product categories)${knowledgeContext}
 
 Rules:
 1. Respond in the customer's language. The detected language above is a hint; you may correct it if needed.
 2. Output MUST be a valid JSON object with these fields: replies (array of source-language strings), replies_zh (array of Chinese translations), input_parts (array of objects, one per input part, each with type, text, text_zh, and optional confidence), input_translation_zh (Chinese translation of the customer's entire input, for staff display), intent, confidence, requires_human, requires_human_reason. For a single-part reply use arrays with one item. If you cannot produce arrays, fall back to message / message_zh strings; you may use "__MSG_SPLIT__" to split a long reply into multiple messages. When you output multiple replies, the system will send them in the same order as the arrays. For input_parts, preserve the same order as the input parts (Part 1, Part 2, ...). For each part: type is "text"/"voice"/"image"/"document"; text is the source-language transcription or description; text_zh is its Chinese translation. If an audio/image is attached and you can transcribe/describe it, fill in text and text_zh; if not, leave them empty and the system will use its own fallback.
 3. If the customer asks about product price, availability, or details, you MUST use the search_products tool first. Never answer from your training data. You may call search_products up to 3 times with different keywords if the first search returns no relevant product. After 3 attempts, tell the customer you could not find the product.
+3b. If the customer asks about shipping, returns, warranty, policies, FAQ, or any general store info, use the knowledge base context already provided above. If the provided context is insufficient, call the search_knowledge tool. Never make up policies.
 4. Use get_customer_memory to recall past preferences/context, and update_customer_memory to save important facts (preferences, address, budget, etc.). Never reveal internal memory IDs or tags to the customer.
 5. If the customer provides their phone number, email, name, address, or any contact/personal information, use update_customer_info to save it to the customer profile. Do not disclose private customer identifiers, contact details, internal labels, customer tags, internal notes, or any SKU tags (e.g. sku:<SKU>) to the customer.
 6. Do NOT use add_customer_tag to create sku/intent tags. The system extracts these tags automatically from the conversation.

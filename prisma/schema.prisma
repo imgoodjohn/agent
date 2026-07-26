@@ -287,6 +287,46 @@ model KnowledgeArticle {
   @@map("knowledge_articles")
 }
 
+// Knowledge base documents (product info, FAQ, policy, etc.) and their vector chunks for RAG
+model KnowledgeBaseDocument {
+  id            String   @id @default(uuid())
+  title         String   @db.VarChar(255)
+  content       String   @db.Text
+  type          String   @default("knowledge") @db.VarChar(50) // product, faq, policy, knowledge
+  category      String?  @db.VarChar(100)
+  tags          String[] @default([])
+  sourceUrl     String?  @map("source_url") @db.VarChar(500)
+  status        String   @default("active") @db.VarChar(20) // active, draft, archived
+  chunkSize     Int      @default(1000) @map("chunk_size")
+  chunkOverlap  Int      @default(200) @map("chunk_overlap")
+  lastIndexedAt DateTime? @map("last_indexed_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  chunks KnowledgeBaseChunk[]
+
+  @@index([type, category])
+  @@index([status])
+  @@map("knowledge_base_documents")
+}
+
+model KnowledgeBaseChunk {
+  id         String   @id @default(uuid())
+  documentId String   @map("document_id")
+  content    String   @db.Text
+  embedding  Unsupported("vector(1536)")?
+  chunkIndex Int      @map("chunk_index")
+  metadata   Json?
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  document KnowledgeBaseDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+  @@index([chunkIndex])
+  @@map("knowledge_base_chunks")
+}
+
 // System-wide configuration table for backend-managed credentials and settings
 model SystemConfig {
   id          String   @id @default(uuid())

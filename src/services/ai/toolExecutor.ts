@@ -5,6 +5,7 @@ import { logger } from '../../utils/logger';
 import { tagService } from '../tag.service';
 import { WorkflowService } from '../workflow.service';
 import { WhatsAppSenderService } from '../whatsappSender.service';
+import { KnowledgeBaseService } from '../knowledgeBase.service';
 
 const workflowService = new WorkflowService();
 
@@ -286,44 +287,33 @@ export class ToolExecutor {
     }
   }
 
-  // 搜索知识库
+  // 搜索知识库（向量+RAG）
   async searchKnowledgeBase(params: {
     query: string;
     category?: string;
+    type?: string;
     limit?: number;
   }): Promise<ToolResult> {
     try {
-      const { query, category, limit = 5 } = params;
-
-      logger.debug('Searching knowledge base', { query, category, limit });
-
-        const articleWhere: Prisma.KnowledgeArticleWhereInput = {
-        isPublished: true,
-        OR: [
-          { title: { contains: query, mode: Prisma.QueryMode.insensitive } },
-          { content: { contains: query, mode: Prisma.QueryMode.insensitive } },
-          { keywords: { has: query } },
-        ],
-      };
-      if (category) {
-        articleWhere.category = category;
-      }
-
-      const articles = await prisma.knowledgeArticle.findMany({
-        where: articleWhere,
-        take: limit,
-        select: {
-          id: true,
-          title: true,
-          content: true,
-          category: true,
-          keywords: true,
-        },
+      const { query, category, type, limit = 5 } = params;
+      const service = new KnowledgeBaseService();
+      const results = await service.search({
+        query,
+        category,
+        type,
+        limit,
+        minScore: 0.05,
       });
 
       return {
         success: true,
-        data: articles,
+        data: results.map((r) => ({
+          title: r.document.title,
+          type: r.document.type,
+          category: r.document.category,
+          content: r.content,
+          score: r.score,
+        })),
       };
     } catch (error: any) {
       logger.error('Knowledge base search failed', { error: error.message, params });
@@ -929,6 +919,8 @@ export class ToolExecutor {
         return this.getCustomerMemory(params);
       case 'update_customer_memory':
         return this.updateCustomerMemory(params);
+      case 'search_knowledge':
+        return this.searchKnowledgeBase(params);
       case 'search_external_network':
         return this.searchExternalNetwork(params);
       case 'send_product_image':
