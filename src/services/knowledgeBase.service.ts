@@ -130,7 +130,7 @@ function cyrillicScriptRefine(sample: string, candidate: string): string {
   return candidate;
 }
 
-function detectTextLanguage(text: string): string {
+export function detectTextLanguage(text: string): string {
   const heur = heuristicLanguage(text);
   if (heur && heur !== 'en') return heur;
   const sample = text.slice(0, 500).trim();
