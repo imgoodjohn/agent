@@ -289,3 +289,9 @@
 - **现象**: `messages` 是 `Json` 标量字段，不是 scalar list，但代码用了 `messages: { push: [...] }` 和 `messages: { set: [...] }`，结果数据库里存的实际 JSON 是 `{"push": [...]}` / `{"set": [...]}`，聊天历史会被破坏成对象而不是数组。
 - **修复**: 将现有消息数组取出、追加新消息后，直接把普通数组赋给 `messages`；移除 `{push}`/`{set}` 包装。
 - **状态**: 已修复
+
+### 48. 集成配置 `whatsappVerifyToken` 泄露且可能被脱敏值覆盖
+- **位置**: `src/routes/settings.routes.ts`
+- **现象**: `GET /api/settings/config` 原样返回 `whatsappVerifyToken`；`PUT /api/settings/integration-config` 没有判断该 token 是否被脱敏，会把 `abc...xyz` 这样的占位字符串写进数据库，导致 WhatsApp webhook 验证失败。
+- **修复**: GET 时对 `whatsappVerifyToken` 也做脱敏；PUT 时只有非脱敏值才覆盖，创建新配置时要求必须提供真实 token。
+- **状态**: 已修复
