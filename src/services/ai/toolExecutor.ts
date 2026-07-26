@@ -557,7 +557,7 @@ export class ToolExecutor {
 
       return {
         success: true,
-        data: { customerId, tags: updated.tags },
+        data: { customerId, tags: (updated.tags || []).filter((t: any) => !isInternalTag(String(t))) },
       };
     } catch (error: any) {
       logger.error('Add customer tag failed', { error: error.message, params });
@@ -611,7 +611,7 @@ export class ToolExecutor {
         return { success: false, error: 'Tags starting with intent:/sku:/phone:/time: are reserved for system-managed data' };
       }
       if (newTagId === matchedId) {
-        return { success: true, data: { tags: currentTagIds } };
+        return { success: true, data: { tags: currentTagIds.filter((t) => !isInternalTag(t)) } };
       }
 
       const tags = currentTagIds.map((id) => (id === matchedId ? newTagId : id));
@@ -620,7 +620,7 @@ export class ToolExecutor {
         data: { tags: { set: [...new Set(tags)] } },
         select: { tags: true },
       });
-      return { success: true, data: { customerId, tags: updated.tags } };
+      return { success: true, data: { customerId, tags: (updated.tags || []).filter((t: any) => !isInternalTag(String(t))) } };
     } catch (error: any) {
       logger.error('Update customer tag failed', { error: error.message, params });
       return { success: false, error: error.message };
@@ -668,7 +668,7 @@ export class ToolExecutor {
         data: { tags: { set: tags } },
         select: { tags: true },
       });
-      return { success: true, data: { customerId, tags: updated.tags } };
+      return { success: true, data: { customerId, tags: (updated.tags || []).filter((t: any) => !isInternalTag(String(t))) } };
     } catch (error: any) {
       logger.error('Delete customer tag failed', { error: error.message, params });
       return { success: false, error: error.message };

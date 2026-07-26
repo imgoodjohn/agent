@@ -630,3 +630,13 @@
 
 - 2026-07-26（继续）: 修复人工消息翻译失败兜底后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
 
+### 97. 客户标签工具返回结果未过滤内部标签
+- **位置**: `src/services/ai/toolExecutor.ts` `addCustomerTag` / `updateCustomerTag` / `deleteCustomerTag`
+- **现象**: 增删改标签的工具返回 `tags` 数组时把 `intent:`、`sku:`、`phone:`、`time:` 等系统内部标签一起返回给业务模型，造成内部客户画像信息泄露。
+- **修复**: 三个工具返回的 `tags` 数组都经过 `isInternalTag` 过滤，只向 LLM 暴露业务标签。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复标签工具结果过滤后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
