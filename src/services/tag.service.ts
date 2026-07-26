@@ -3,10 +3,8 @@ import { logger } from '../utils/logger';
 import { pinyin } from 'pinyin';
 
 const DEFAULT_TAGS: Record<string, { name: string; color?: string }> = {
-  whatsapp: { name: 'WhatsApp来源', color: 'green' },
   new_customer: { name: '新客户', color: 'blue' },
   vip: { name: 'VIP客户', color: 'gold' },
-  simulated: { name: '模拟', color: 'orange' },
 };
 
 const INTENT_NAME_MAP: Record<string, string> = {

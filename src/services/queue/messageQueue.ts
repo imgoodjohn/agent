@@ -189,7 +189,7 @@ class WhatsAppQueue {
 
     if (!customer) {
       const profile = firstMessage?.profile;
-      const tagIds = await tagService.ensureTags(['whatsapp', 'new_customer']);
+      const tagIds = await tagService.ensureTags(['new_customer']);
       customer = await prisma.customer.create({
         data: {
           phoneNumber: phone,

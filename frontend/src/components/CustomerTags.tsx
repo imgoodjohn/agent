@@ -32,7 +32,7 @@ export function getTagColor(tagId: string): string {
     if (lower.startsWith(`${prefix}:`)) return color
   }
   if (tagId === 'vip') return 'red'
-  if (tagId === 'whatsapp' || tagId === 'new_customer') return 'green'
+  if (tagId === 'new_customer') return 'green'
   return 'blue'
 }
 

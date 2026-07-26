@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { Card, Input, Button, Space, Tag, Avatar, message, Modal, Popover, Image } from 'antd'
-import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined, GlobalOutlined, SearchOutlined } from '@ant-design/icons'
+import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined, GlobalOutlined, SearchOutlined, PlayCircleOutlined, PauseCircleOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import dayjs from 'dayjs'
 
@@ -50,11 +50,41 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
   const [switchingToAI, setSwitchingToAI] = useState(false)
   const [messageSearch, setMessageSearch] = useState('')
   const [expandedMessageIds, setExpandedMessageIds] = useState<Set<string>>(new Set())
+  const [playingAudioId, setPlayingAudioId] = useState<string | null>(null)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
+
+  const stopAudio = () => {
+    if (audioRef.current) {
+      audioRef.current.pause()
+      audioRef.current = null
+    }
+    setPlayingAudioId(null)
+  }
+
+  const playAudio = (id: string, url: string) => {
+    stopAudio()
+    const a = new Audio(url)
+    a.onended = () => setPlayingAudioId(null)
+    a.onerror = () => setPlayingAudioId(null)
+    a.play().catch(() => setPlayingAudioId(null))
+    audioRef.current = a
+    setPlayingAudioId(id)
+  }
+
+  const toggleAudio = (id: string, url?: string) => {
+    if (playingAudioId === id) {
+      stopAudio()
+    } else if (url) {
+      playAudio(id, url)
+    }
+  }
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [conversation.messages])
+
+  useEffect(() => () => stopAudio(), [])
 
   const canSendFreeMessage = conversation.canSendFreeMessage !== false
 
@@ -220,11 +250,21 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
               {displayParts.map((part, idx) => {
                 const showContent = part.type === 'text' || part.type === 'document' || isExpanded
                 const hasTranscription = !!part.content && !isPlaceholder(part.content)
+                const audioId = `${msg.id}-${idx}`
+                const isPlaying = playingAudioId === audioId
 
                 return (
                   <div key={idx} style={{ marginBottom: 8 }}>
                     {part.type === 'voice' && part.audioUrl && (
-                      <audio controls src={part.audioUrl} style={{ maxWidth: '100%', display: 'block', marginBottom: 4 }} />
+                      <Button
+                        type="link"
+                        size="small"
+                        icon={isPlaying ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
+                        onClick={() => toggleAudio(audioId, part.audioUrl)}
+                        style={{ padding: 0, height: 'auto', marginBottom: 4 }}
+                      >
+                        {isPlaying ? '播放中...' : '播放语音'}
+                      </Button>
                     )}
                     {part.type === 'image' && part.imageUrl && (
                       <Image

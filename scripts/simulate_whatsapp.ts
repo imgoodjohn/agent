@@ -93,14 +93,12 @@ async function main() {
   await seedProduct();
 
   const phone = process.env.SIM_PHONE || '+5511999999999';
-  const { tagService } = await import('../src/services/tag.service');
-  const tagIds = await tagService.ensureTags(['simulated', 'whatsapp']);
   const customer = await prisma.customer.upsert({
     where: { phoneNumber: phone },
     update: {},
     create: {
       phoneNumber: phone,
-      tags: tagIds,
+      tags: [],
     },
   });
 

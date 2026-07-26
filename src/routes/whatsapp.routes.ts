@@ -132,7 +132,7 @@ router.post(
         customer = await prisma.customer.create({
           data: {
             phoneNumber: phone,
-            tags: ['whatsapp', 'simulated'],
+            tags: [],
           },
         });
       }
