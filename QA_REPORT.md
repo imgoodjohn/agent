@@ -349,3 +349,9 @@
 - **现象**: 当会话已分配给某个客服，或 `context.aiHandling === false` 等待人工时，新客户消息进来仍会走 `chat.processMessage`，导致 AI 在人工处理过程中自动回复甚至执行工具。
 - **修复**: 在调用 AI 之前判断 `assignedTo` 或 `aiHandling === false`；如果处于人工处理状态，只追加客户消息、标记 `unread` 并广播，已分配时不弹 `needsHuman`，待人工时继续广播 `conversation:needsHuman`。
 - **状态**: 已修复
+
+### 58. `/api/messages` 以 `customer` 身份发消息未更新 `lastCustomerMessageAt`
+- **位置**: `src/controllers/message.controller.ts` `sendMessage`
+- **现象**: 通过 `POST /api/messages` 模拟客户消息时只更新了 `lastMessageAt`，没有更新 `lastCustomerMessageAt`，后续 24h 窗口判断会误判。
+- **修复**: `sender === 'customer'` 时同步写入 `lastCustomerMessageAt: new Date()`。
+- **状态**: 已修复
