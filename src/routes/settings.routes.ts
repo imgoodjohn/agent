@@ -79,7 +79,7 @@ router.get(
         ? {
             whatsappAccessToken: maskApiKey(integrationConfig.whatsappAccessToken),
             whatsappPhoneNumberId: integrationConfig.whatsappPhoneNumberId,
-            whatsappVerifyToken: integrationConfig.whatsappVerifyToken,
+            whatsappVerifyToken: maskApiKey(integrationConfig.whatsappVerifyToken),
             metaAppId: integrationConfig.metaAppId,
             metaAppSecret: maskApiKey(integrationConfig.metaAppSecret),
             testMode: integrationConfig.testMode,
@@ -193,13 +193,15 @@ router.put(
 
     const updateData: any = {
       whatsappPhoneNumberId,
-      whatsappVerifyToken,
       metaAppId: metaAppId || null,
       testMode: testMode ?? false,
     };
     // 只有真正提供新 token 时才覆盖，避免前端把脱敏值存进去
     if (whatsappAccessToken && !isMaskedKey(whatsappAccessToken)) {
       updateData.whatsappAccessToken = whatsappAccessToken;
+    }
+    if (whatsappVerifyToken && !isMaskedKey(whatsappVerifyToken)) {
+      updateData.whatsappVerifyToken = whatsappVerifyToken;
     }
     if (metaAppSecret && !isMaskedKey(metaAppSecret)) {
       updateData.metaAppSecret = metaAppSecret;
@@ -211,14 +213,13 @@ router.put(
         data: updateData,
       });
     } else {
-      if (!updateData.whatsappAccessToken) {
+      if (!updateData.whatsappAccessToken || !updateData.whatsappVerifyToken) {
         return res.status(400).json({ message: t('errors.missing_whatsapp_fields') });
       }
       config = await prisma.integrationConfig.create({
         data: {
           ...updateData,
           whatsappPhoneNumberId,
-          whatsappVerifyToken,
           metaAppId: metaAppId || null,
           testMode: testMode ?? false,
         },
