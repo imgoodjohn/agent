@@ -373,3 +373,9 @@
 - **现象**: `send_message` / `followUp` 通过 scheduled message 发送后只标记 `sent: true`，没有把消息追加到 `conversation.messages`，客服和 AI 后续都看不到这条消息。
 - **修复**: 发送成功后调用 `appendScheduledMessageToConversation`，把消息以 `from: 'ai'` 形式写入会话并广播更新。
 - **状态**: 已修复
+
+### 62. 客户标签移除未做归一化，中文标签名无法删除
+- **位置**: `src/routes/customer.routes.ts` `PATCH /:id/tags`
+- **现象**: `add` 会调用 `tagService.ensureTags` 把中文转成拼音 id 入库，但 `remove` 直接用原始字符串从 `Set` 删除，导致中文名标签删不掉。
+- **修复**: `remove` 时先用 `tagService.resolveTagId(tag)` 解析成 id 再删除。
+- **状态**: 已修复
