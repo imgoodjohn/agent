@@ -156,9 +156,9 @@ export class ToolExecutor {
           p.category,
           p.tags,
           p.details,
-          ts_rank_cd(product_fulltext_vector(p), ${tsQuery}) as rank
+          ts_rank_cd(to_tsvector('pg_catalog.simple', coalesce(p.name, '') || ' ' || coalesce(p.description, '') || ' ' || coalesce(p.sku, '')), ${tsQuery}) as rank
         FROM "products" p
-        WHERE product_fulltext_vector(p) @@ ${tsQuery}
+        WHERE to_tsvector('pg_catalog.simple', coalesce(p.name, '') || ' ' || coalesce(p.description, '') || ' ' || coalesce(p.sku, '')) @@ ${tsQuery}
         ORDER BY rank DESC
         LIMIT ${limit}
       `;

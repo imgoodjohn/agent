@@ -2,6 +2,75 @@ import prisma from '../config/database';
 import { AIService } from './ai/aiService';
 import { logger } from '../utils/logger';
 
+const LanguageDetect = require('languagedetect');
+const langDetector = new LanguageDetect();
+
+const LANG_NAME_MAP: Record<string, string> = {
+  english: 'en',
+  chinese: 'zh',
+  portuguese: 'pt',
+  spanish: 'es',
+  french: 'fr',
+  german: 'de',
+  italian: 'it',
+  dutch: 'nl',
+  russian: 'ru',
+  japanese: 'ja',
+  korean: 'ko',
+  arabic: 'ar',
+  turkish: 'tr',
+  polish: 'pl',
+  swedish: 'sv',
+  norwegian: 'no',
+  danish: 'da',
+  finnish: 'fi',
+  hindi: 'hi',
+  thai: 'th',
+  vietnamese: 'vi',
+  indonesian: 'id',
+  malay: 'ms',
+  greek: 'el',
+  hebrew: 'he',
+};
+
+function heuristicLanguage(text: string): string | null {
+  if (!text || text.length < 2) return null;
+  const sample = text.slice(0, 500);
+  const chars = sample.replace(/\s/g, '');
+  if (!chars) return null;
+  let zh = 0, ja = 0, ko = 0, ar = 0, latin = 0;
+  for (const ch of chars) {
+    if (/[\u4e00-\u9fa5]/.test(ch)) zh++;
+    else if (/[\u3040-\u30ff]/.test(ch)) ja++;
+    else if (/[\uac00-\ud7af]/.test(ch)) ko++;
+    else if (/[\u0600-\u06ff]/.test(ch)) ar++;
+    else if (/[A-Za-zÀ-ÿ]/.test(ch)) latin++;
+  }
+  const len = chars.length;
+  if (zh / len > 0.3) return 'zh';
+  if (ja / len > 0.3) return 'ja';
+  if (ko / len > 0.3) return 'ko';
+  if (ar / len > 0.3) return 'ar';
+  if (latin / len > 0.5) return 'en';
+  return null;
+}
+
+function detectTextLanguage(text: string): string {
+  const heur = heuristicLanguage(text);
+  if (heur && heur !== 'en') return heur;
+  const sample = text.slice(0, 500).trim();
+  if (sample.length < 5) return heur || 'en';
+  try {
+    const result = langDetector.detect(sample, 1)[0];
+    if (result && result[1] > 0.05) {
+      const name = result[0].toLowerCase();
+      const iso = LANG_NAME_MAP[name];
+      if (iso) return iso;
+    }
+  } catch (e) {}
+  return heur || 'en';
+}
+
 export interface CreateDocumentInput {
   title: string;
   content: string;
@@ -107,14 +176,17 @@ export class KnowledgeBaseService {
     return `[${vector.join(',')}]`;
   }
 
-  // 检测文档语言，采样标题+正文前 300 字符，失败默认 zh
+  // 检测文档语言，采样标题+正文前 500 字符，本地检测失败再尝试 LLM
   async detectDocumentLanguage(title: string, content: string): Promise<string> {
     const sample = (title + '\n' + content).slice(0, 500);
+    const detected = detectTextLanguage(sample);
+    if (detected !== 'en') return detected;
     try {
-      return await this.aiService.detectLanguage(sample);
+      const ai = await this.aiService.detectLanguage(sample);
+      return ai || detected;
     } catch (error: any) {
       logger.warn('Document language detection failed', { error: error.message, title });
-      return 'zh';
+      return detected;
     }
   }
 
@@ -314,24 +386,15 @@ export class KnowledgeBaseService {
     return doc;
   }
 
-  // 翻译查询到目标语言，失败返回原查询
-  private async translateQuery(query: string, targetLanguage: string): Promise<string> {
-    if (!query.trim()) return query;
-    try {
-      const { translatedText } = await this.aiService.translateText(query, targetLanguage);
-      return translatedText || query;
-    } catch (error: any) {
-      logger.warn('Query translation failed', { error: error.message, query, targetLanguage });
-      return query;
-    }
-  }
-
   private async detectQueryLanguage(query: string): Promise<string> {
+    const detected = detectTextLanguage(query);
+    if (detected !== 'en') return detected;
     try {
-      return await this.aiService.detectLanguage(query);
+      const ai = await this.aiService.detectLanguage(query);
+      return ai || detected;
     } catch (error: any) {
       logger.warn('Query language detection failed', { error: error.message, query });
-      return 'en';
+      return detected;
     }
   }
 
@@ -374,27 +437,15 @@ export class KnowledgeBaseService {
       }
     }
 
-    // 4. 多语言全文检索（每个文档语言翻译一次并查询）
+    // 4. 全文检索只在查询语言和文档语言一致时执行，避免每次翻译多个语言；跨语言召回交给向量检索
     const searchBuckets: SearchBucket[] = [];
-    const languagesToSearch = new Set<string>(docLanguages);
 
-    // 如果查询语言本身不在知识库文档里，全文检索只针对文档语言；原始查询留给向量检索
     if (docLanguages.includes(detectedLanguage)) {
-      languagesToSearch.add(detectedLanguage);
-    }
-
-    for (const lang of Array.from(languagesToSearch)) {
-      let searchQuery = rawQuery;
-      if (lang !== detectedLanguage) {
-        searchQuery = await this.translateQuery(rawQuery, lang);
-      }
-      if (searchQuery) {
-        try {
-          const results = await this.fullTextSearch(searchQuery, type, category, status, limit * 3, minScore, lang, includeArchived);
-          if (results.length > 0) searchBuckets.push({ query: searchQuery, language: lang, results });
-        } catch (error: any) {
-          logger.warn(`Full-text search failed for language ${lang}`, { error: error.message });
-        }
+      try {
+        const results = await this.fullTextSearch(rawQuery, type, category, status, limit * 3, minScore, detectedLanguage, includeArchived);
+        if (results.length > 0) searchBuckets.push({ query: rawQuery, language: detectedLanguage, results });
+      } catch (error: any) {
+        logger.warn(`Full-text search failed for language ${detectedLanguage}`, { error: error.message });
       }
     }
 
@@ -545,9 +596,10 @@ export class KnowledgeBaseService {
     const likeClauses: string[] = [];
     const scoreParts: string[] = [];
     for (const term of terms) {
-      likeClauses.push(`c.content ILIKE $${idx}`);
-      scoreParts.push(`(CASE WHEN c.content ILIKE $${idx} THEN 1 ELSE 0 END)`);
-      params.push(`%${term}%`);
+      const lowerTerm = term.toLowerCase();
+      likeClauses.push(`LOWER(c.content) LIKE $${idx}`);
+      scoreParts.push(`(CASE WHEN LOWER(c.content) LIKE $${idx} THEN 1 ELSE 0 END)`);
+      params.push(`%${lowerTerm}%`);
       idx++;
     }
 
@@ -654,5 +706,25 @@ export class KnowledgeBaseService {
     }
 
     return { count: docs.length, documents: docs };
+  }
+}
+
+// 确保知识库检索索引存在（幂等）
+export async function ensureKnowledgeBaseIndexes() {
+  try {
+    await prisma.$executeRawUnsafe(`CREATE EXTENSION IF NOT EXISTS pg_trgm`);
+    // 先删除旧索引，确保低版本表达式索引能正确重建
+    await prisma.$executeRawUnsafe(`DROP INDEX IF EXISTS idx_kb_chunk_content_trgm`);
+    await prisma.$executeRawUnsafe(`DROP INDEX IF EXISTS idx_kb_document_title_trgm`);
+    await prisma.$executeRawUnsafe(`CREATE INDEX idx_kb_chunk_content_trgm ON knowledge_base_chunks USING gin (lower(content) gin_trgm_ops)`);
+    await prisma.$executeRawUnsafe(`CREATE INDEX idx_kb_document_title_trgm ON knowledge_base_documents USING gin (lower(title) gin_trgm_ops)`);
+  } catch (error: any) {
+    logger.warn('Failed to create trigram indexes', { error: error.message });
+  }
+
+  try {
+    await prisma.$executeRawUnsafe(`CREATE INDEX IF NOT EXISTS idx_kb_chunk_embedding_hnsw ON knowledge_base_chunks USING hnsw (embedding vector_l2_ops) WITH (m = 16, ef_construction = 64)`);
+  } catch (error: any) {
+    logger.warn('Failed to create HNSW vector index', { error: error.message });
   }
 }

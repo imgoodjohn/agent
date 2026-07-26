@@ -19,6 +19,7 @@ import {
   Row,
   Col,
   Statistic,
+  Tooltip,
 } from 'antd'
 import {
   SearchOutlined,
@@ -635,16 +636,16 @@ export default function KnowledgePage() {
           <>
             <Row gutter={16} style={{ marginTop: 16 }}>
               <Col span={6}>
-                <Card><Statistic title="查询数" value={evalReport.summary.queryCount} /></Card>
+                <Card><Statistic title={<Tooltip title="本次评估包含的查询总数">查询数</Tooltip>} value={evalReport.summary.queryCount} /></Card>
               </Col>
               <Col span={6}>
-                <Card><Statistic title="平均延迟(ms)" value={evalReport.summary.avgLatencyMs.toFixed(1)} /></Card>
+                <Card><Statistic title={<Tooltip title="单次检索端到端平均耗时（含向量化、检索、融合）">平均延迟(ms)</Tooltip>} value={evalReport.summary.avgLatencyMs.toFixed(1)} /></Card>
               </Col>
               <Col span={6}>
-                <Card><Statistic title="MRR" value={evalReport.summary.mrr.toFixed(3)} /></Card>
+                <Card><Statistic title={<Tooltip title="Mean Reciprocal Rank：首个命中结果倒数排名的平均值，越接近 1 越好">MRR</Tooltip>} value={evalReport.summary.mrr.toFixed(3)} /></Card>
               </Col>
               <Col span={6}>
-                <Card><Statistic title="Hit@5" value={`${(evalReport.summary.hitRateAtK[5] * 100).toFixed(1)}%`} /></Card>
+                <Card><Statistic title={<Tooltip title="前 5 个结果中至少命中 1 个期望文档的查询比例">Hit@5</Tooltip>} value={`${(evalReport.summary.hitRateAtK[5] * 100).toFixed(1)}%`} /></Card>
               </Col>
             </Row>
 

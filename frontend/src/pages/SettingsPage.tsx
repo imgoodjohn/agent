@@ -135,6 +135,7 @@ export default function SettingsPage() {
     const showImageModel = purpose === 'image'
     const showWait = purpose === 'chat'
     const showAgentMode = purpose === 'chat'
+    const showAdvanced = purpose !== 'embedding'
 
     return (
       <Form form={aiForms[purpose]} layout="vertical" style={{ maxWidth: 600 }}>
@@ -194,20 +195,22 @@ export default function SettingsPage() {
           </Form.Item>
         )}
 
-        <Form.Item
-          name="confidenceThreshold"
-          label="置信度阈值"
-          rules={[{ required: true, message: '请输入置信度阈值' }]}
-          tooltip="低于此值时自动转接人工，范围 0.0-1.0"
-        >
-          <InputNumber
-            min={0}
-            max={1}
-            step={0.05}
-            precision={2}
-            style={{ width: '100%' }}
-          />
-        </Form.Item>
+        {showAdvanced && (
+          <Form.Item
+            name="confidenceThreshold"
+            label="置信度阈值"
+            rules={[{ required: true, message: '请输入置信度阈值' }]}
+            tooltip="低于此值时自动转接人工，范围 0.0-1.0"
+          >
+            <InputNumber
+              min={0}
+              max={1}
+              step={0.05}
+              precision={2}
+              style={{ width: '100%' }}
+            />
+          </Form.Item>
+        )}
 
         {showWait && (
           <Form.Item
@@ -233,30 +236,34 @@ export default function SettingsPage() {
           </Form.Item>
         )}
 
-        <Form.Item name="temperature" label="Temperature" tooltip="采样温度，范围 0.0-2.0">
-          <InputNumber
-            min={0}
-            max={2}
-            step={0.1}
-            precision={2}
-            style={{ width: '100%' }}
-          />
-        </Form.Item>
+        {showAdvanced && (
+          <>
+            <Form.Item name="temperature" label="Temperature" tooltip="采样温度，范围 0.0-2.0">
+              <InputNumber
+                min={0}
+                max={2}
+                step={0.1}
+                precision={2}
+                style={{ width: '100%' }}
+              />
+            </Form.Item>
 
-        <Form.Item name="maxTokens" label="Max Tokens" tooltip="单次回复最大 token 数">
-          <InputNumber min={1} step={100} style={{ width: '100%' }} />
-        </Form.Item>
+            <Form.Item name="maxTokens" label="Max Tokens" tooltip="单次回复最大 token 数">
+              <InputNumber min={1} step={100} style={{ width: '100%' }} />
+            </Form.Item>
 
-        <Form.Item
-          name="userPrompt"
-          label="自定义提示词"
-          tooltip="追加在系统提示词之后，可设定语气、风格、额外规则等"
-        >
-          <Input.TextArea
-            rows={4}
-            placeholder="例如：语气亲切活泼，优先推荐库存充足的商品，遇到价格问题请转人工。"
-          />
-        </Form.Item>
+            <Form.Item
+              name="userPrompt"
+              label="自定义提示词"
+              tooltip="追加在系统提示词之后，可设定语气、风格、额外规则等"
+            >
+              <Input.TextArea
+                rows={4}
+                placeholder="例如：语气亲切活泼，优先推荐库存充足的商品，遇到价格问题请转人工。"
+              />
+            </Form.Item>
+          </>
+        )}
 
         <Form.Item>
           <Button

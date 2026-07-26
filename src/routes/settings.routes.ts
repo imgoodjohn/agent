@@ -92,7 +92,7 @@ router.get(
   })
 );
 
-// 更新 AI 配置（支持 chat / voice / image 多用途）
+// 更新 AI 配置（支持 chat / voice / image / embedding 多用途）
 router.put(
   '/ai-config',
   asyncHandler(async (req, res) => {

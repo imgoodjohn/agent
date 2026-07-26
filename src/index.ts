@@ -12,6 +12,7 @@ import { initializeI18n } from './utils/i18n';
 import { initializeWebSocket } from './services/websocket.service';
 import { getCronService } from './services/cron.service';
 import { loadSystemConfig } from './config/system';
+import { ensureKnowledgeBaseIndexes } from './services/knowledgeBase.service';
 import cluster from 'cluster';
 
 // Import routes
@@ -155,6 +156,7 @@ if (process.env.NODE_ENV !== 'test') {
         logger.info(`Worker ${process.pid} running on port ${PORT}`);
       });
     } else {
+      await ensureKnowledgeBaseIndexes();
       await cronService.start();
       logger.info('Cron jobs started');
       server.listen(PORT, () => {

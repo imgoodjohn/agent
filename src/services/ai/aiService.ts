@@ -112,6 +112,59 @@ export class AIService {
     return config;
   }
 
+  // 始终使用 chat 配置的客户端（给 detect/translate 等 chat-completion 任务用）
+  private async getChatConfig(): Promise<AIConfig> {
+    const now = Date.now();
+    const cached = AIService.cache.get('chat');
+    const cachedAt = AIService.cacheTimestamp.get('chat');
+    if (cached && cachedAt && now - cachedAt < AIService.CACHE_TTL_MS) {
+      return cached;
+    }
+
+    const dbConfig = await prisma.aiConfig.findFirst({
+      where: { isActive: true, purpose: 'chat' },
+    });
+
+    const isCustom = (dbConfig?.provider || 'openai') === 'custom' || !!dbConfig?.customEndpoint;
+    const apiKey = dbConfig?.apiKey || dbConfig?.openaiApiKey || process.env.OPENAI_API_KEY || undefined;
+    const apiUrl = dbConfig?.apiUrl || dbConfig?.customEndpoint || process.env.OPENAI_BASE_URL || undefined;
+    const modelName = dbConfig?.modelName || dbConfig?.openaiModel || process.env.OPENAI_MODEL || 'gpt-4';
+    const audioModel = dbConfig?.audioModel || process.env.OPENAI_AUDIO_MODEL || 'whisper-1';
+    const imageModel = dbConfig?.imageModel || process.env.OPENAI_IMAGE_MODEL || modelName;
+
+    const config: AIConfig = {
+      provider: isCustom ? 'custom' : 'openai',
+      apiUrl,
+      apiKey,
+      modelName,
+      audioModel,
+      imageModel,
+      temperature: dbConfig?.temperature?.toNumber() ?? 0.7,
+      maxTokens: dbConfig?.maxTokens ?? 1000,
+      confidenceThreshold: dbConfig?.confidenceThreshold?.toNumber() ?? 0.7,
+      waitForCustomerMaxSeconds: dbConfig?.waitForCustomerMaxSeconds ?? 10,
+      agentMode: (dbConfig?.agentMode as 'unified' | 'separate') || 'unified',
+      userPrompt: dbConfig?.userPrompt || undefined,
+    };
+
+    AIService.cache.set('chat', config);
+    AIService.cacheTimestamp.set('chat', now);
+    return config;
+  }
+
+  private async getChatClient(): Promise<OpenAI> {
+    const config = await this.getChatConfig();
+    if (!config.apiKey) {
+      throw new Error('AI API key is not configured');
+    }
+    return new OpenAI({
+      apiKey: config.apiKey,
+      baseURL: config.apiUrl,
+      timeout: 60000,
+      maxRetries: 2,
+    });
+  }
+
   // 检查当前 purpose 是否有独立配置（不考虑回退到 chat）
   async hasDedicatedConfig(): Promise<boolean> {
     const config = await prisma.aiConfig.findFirst({
@@ -174,12 +227,12 @@ export class AIService {
     };
   }
 
-  // 检测语言
+  // 检测语言（始终使用 chat 模型，避免 embedding 配置误用）
   async detectLanguage(text: string): Promise<string> {
-    const client = await this.getClient();
+    const client = await this.getChatClient();
 
     const completion = await client.chat.completions.create({
-      model: (await this.getConfig()).modelName,
+      model: (await this.getChatConfig()).modelName,
       messages: [
         {
           role: 'system',
@@ -231,7 +284,7 @@ export class AIService {
     return { text, confidence, language };
   }
 
-  // 翻译文本
+  // 翻译文本（始终使用 chat 模型，避免 embedding 配置误用）
   async translateText(text: string, targetLanguage: string): Promise<{
     translatedText: string;
     confidence: number;
@@ -240,10 +293,10 @@ export class AIService {
       return { translatedText: text, confidence: 0.95 };
     }
 
-    const client = await this.getClient();
+    const client = await this.getChatClient();
 
     const completion = await client.chat.completions.create({
-      model: (await this.getConfig()).modelName,
+      model: (await this.getChatConfig()).modelName,
       messages: [
         {
           role: 'system',
@@ -333,9 +386,12 @@ IMPORTANT:
 
   // 生成文本向量（用于 RAG 检索），优先使用 embedding 专属配置
   async createEmbedding(text: string): Promise<number[]> {
+    const hasDedicated = await this.hasDedicatedConfig();
     const config = await this.getConfig();
     const client = await this.getClient();
-    const model = config.modelName || process.env.OPENAI_EMBEDDING_MODEL || 'text-embedding-3-small';
+    const model = hasDedicated
+      ? (config.modelName || process.env.OPENAI_EMBEDDING_MODEL || 'text-embedding-3-small')
+      : (process.env.OPENAI_EMBEDDING_MODEL || 'text-embedding-3-small');
     const response = await client.embeddings.create({
       model,
       input: text,
