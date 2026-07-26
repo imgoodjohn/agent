@@ -243,6 +243,7 @@ router.get(
 // 更新工作流全局开关
 router.put(
   '/workflow-enabled',
+  authorize('admin'),
   asyncHandler(async (req, res) => {
     const { workflowEnabled } = req.body;
     await saveSystemConfig({ WORKFLOW_ENABLED: String(!!workflowEnabled) });

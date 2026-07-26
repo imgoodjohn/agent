@@ -451,6 +451,24 @@
 - **修复**: 改为调用新的 `/settings/workflow-enabled` 读取和更新开关。
 - **状态**: 已修复
 
+### 74. `check_order_status` 工具回滚后未绑定当前客户（按手机号重新校验）
+- **位置**: `src/services/ai/toolExecutor.ts` `checkOrderStatus`
+- **现象**: 回滚后工具再次仅按 `orderId` 或 `phoneNumber` 查询，任何模型/调用方仍可能通过任意 orderId 或手机号查询他人订单。
+- **修复**: 强制使用 `chatService` 注入的 `customerId`；按 `customerId` 查询订单，可选 `orderId` 时再校验该订单属于该客户；若模型显式传入 `phoneNumber`，校验其必须与当前客户手机号一致；返回结果不再带出 `customer` 对象。
+- **状态**: 已修复
+
+### 75. cron / workflow 手动触发与执行接口未限制 admin
+- **位置**: `src/routes/cron.routes.ts`、`src/routes/workflow.routes.ts`
+- **现象**: `/cron/run-follow-ups`、`/cron/run-scheduled-messages`、`/cron/run-meta-sync`、`/cron/run-budget-rules`、`/cron/reload`，以及 `/workflows/trigger`、`/workflows/run-scheduled`、`/workflows/run-follow-ups`、`/workflows/rules/:id/trigger` 仅要求登录即可手动触发，普通客服可操作全局批量消息与规则。
+- **修复**: 上述路由统一增加 `authorize('admin')`，仅管理员可手动触发。
+- **状态**: 已修复
+
+### 76. `PUT /settings/workflow-enabled` 未限制 admin
+- **位置**: `src/routes/settings.routes.ts`
+- **现象**: 工作流全局开关更新接口仅要求登录。
+- **修复**: 增加 `authorize('admin')`。
+- **状态**: 已修复
+
 ## 验证记录
 
 - 2026-07-26: `npx tsc --noEmit` 通过；`npm test` 89/89 通过；`frontend npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { basename } from 'path';
 import { validate } from 'node-cron';
-import { authenticate } from '../middleware/auth';
+import { authenticate, authorize } from '../middleware/auth';
 import { getCronService } from '../services/cron.service';
 import { CronConfigService } from '../services/cronConfig.service';
 import { BackupService } from '../services/backup.service';
@@ -13,6 +13,7 @@ const backupService = new BackupService();
 const cronConfigService = new CronConfigService();
 
 router.use(authenticate);
+router.use(authorize('admin'));
 
 router.post('/run-follow-ups', async (_req, res, next) => {
   try {
