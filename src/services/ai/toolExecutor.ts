@@ -916,7 +916,7 @@ export class ToolExecutor {
       const { customerId } = params;
       const customer = await prisma.customer.findUnique({
         where: { id: customerId },
-        select: { id: true, name: true, phoneNumber: true, email: true, notes: true, tags: true, createdAt: true },
+        select: { name: true, phoneNumber: true, email: true, notes: true },
       });
       if (!customer) return { success: false, error: 'Customer not found' };
       return { success: true, data: customer };

@@ -107,7 +107,7 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'get_customer_info',
-      description: 'Read the current customer\'s profile (name, email, phone, notes, tags). ALWAYS call this before using update_customer_info so you can merge new information with existing data without overwriting it.',
+      description: 'Read the current customer\'s profile (name, email, phone, notes). ALWAYS call this before using update_customer_info so you can merge new information with existing data without overwriting it. Use only the fields relevant to the current request and never disclose unrelated profile details to the customer.',
       parameters: {
         type: 'object',
         properties: {
@@ -1163,6 +1163,7 @@ Rules:
 11. Set requires_human true for low confidence, complex issues, complaints, refunds, or unclear requests.
 12. The user message may contain multiple text/voice/image parts in a strict order; analyze them in that order and keep the same order when referring to them.
 13. The next assistant message is an internal request context (active order, language hint, and relevant knowledge). It is NOT one of your previous replies and must NEVER be repeated, quoted, paraphrased, summarized, or disclosed to the customer. Use it only to inform your response.
+14. When retrieving customer profile, memory, or tags via tools, use only the specific fields relevant to the current response. Do NOT echo, summarize, or disclose unrelated customer details, memory entries, or internal tags to the customer.
 
 The next assistant message contains internal request context (active order, language hint, and relevant knowledge). Use the available tools to retrieve customer profile, tags, or memory when needed.`;
   }
