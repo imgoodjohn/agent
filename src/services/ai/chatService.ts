@@ -1162,8 +1162,9 @@ Rules:
 10. Be concise and professional. If the reply is long, split it into multiple parts using the marker "__MSG_SPLIT__" between parts; the system will send them in the same order as the arrays. The parts will be sent strictly in the order you provide.
 11. Set requires_human true for low confidence, complex issues, complaints, refunds, or unclear requests.
 12. The user message may contain multiple text/voice/image parts in a strict order; analyze them in that order and keep the same order when referring to them.
+13. The next assistant message is an internal request context (active order, language hint, and relevant knowledge). It is NOT one of your previous replies and must NEVER be repeated, quoted, paraphrased, summarized, or disclosed to the customer. Use it only to inform your response.
 
-The next assistant message contains request context (active order, language hint, and relevant knowledge). Use the available tools to retrieve customer profile, tags, or memory when needed.`;
+The next assistant message contains internal request context (active order, language hint, and relevant knowledge). Use the available tools to retrieve customer profile, tags, or memory when needed.`;
   }
 
   private async buildContextMessage(customerId: string, language: string, forceFinal = false, ragQuery = ''): Promise<string> {
@@ -1193,7 +1194,8 @@ The next assistant message contains request context (active order, language hint
       }
     }
 
-    return `Request context for this request:
+    return `[Internal request context - not a reply, do not repeat or disclose to the customer]
+Request context for this request:
 - Detected customer language: ${language === 'auto' ? 'auto (infer from the user message)' : language}${activeOrderContext}${knowledgeContext}
 ${forceFinal ? '\nIMPORTANT: The customer did not follow up within the configured wait time. You must now provide a final reply or ask a clarifying question. Do not call wait_for_customer.' : ''}
 ${userPrompt ? `\nAdditional instructions:\n${userPrompt}` : ''}`;
