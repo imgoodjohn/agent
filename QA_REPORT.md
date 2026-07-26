@@ -319,3 +319,9 @@
 - **现象**: 这三个直接调用 `chatService` 的入口在更新 `conversation.context` 时只写了 `aiHandling` / `requiresHuman` / `language`，没有提取工具调用里的订单信息，导致通过 API 直接处理的消息创建的订单无法在后续对话中复用。
 - **修复**: 增加 `extractOrderContext` 工具函数，在上述三个入口把 `orderId` / `orderStatus` 合并进 `context`。
 - **状态**: 已修复
+
+### 53. `runScheduledMessages` 只处理一轮，工作流 `wait -> send_message` 链会延迟到下次 cron
+- **位置**: `src/services/workflow.service.ts` `runScheduledMessages`
+- **现象**: 工作流 `wait` 动作恢复执行后，如果后续 `send_message` 创建了新的 `scheduledMessage`，原方法只跑完当前 pending 列表就结束了，新消息要等到下一次 cron 才能发出，导致 follow-up 消息延迟。
+- **修复**: 把 `runScheduledMessages` 改为循环，持续处理新创建的定时消息，最多 10 轮，避免链式工作流断档。
+- **状态**: 已修复
