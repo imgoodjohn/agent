@@ -655,7 +655,7 @@ class WhatsAppQueue {
     return messages
       .filter((m) => (m.from === 'customer' || m.from === 'ai' || m.from === 'agent') && (m.content || m.contentZh || m.parts?.length))
       .map((m) => {
-        let content = m.content || m.contentZh || '';
+        let content = m.customerContent || m.content || m.contentZh || '';
         if (m.parts && m.parts.length > 0) {
           content = m.parts
             .map((p: any) => {
