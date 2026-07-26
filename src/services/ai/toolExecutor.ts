@@ -349,9 +349,22 @@ export class ToolExecutor {
 
       logger.debug('Creating order', { customerId, itemCount: items.length, orderType });
 
+      // 验证客户存在
+      const customer = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { phoneNumber: true },
+      });
+      if (!customer) {
+        return {
+          success: false,
+          error: `Customer ${customerId} not found`,
+        };
+      }
+
       // 验证商品库存和计算总价
       let totalAmount = 0;
-      const orderItems = [];
+      const orderItems: Array<{ productId: string; quantity: number; price: any; subtotal: number }> = [];
+      const stockDecrements: Array<{ productId: string; quantity: number }> = [];
 
       for (const item of items) {
         let product = null;
@@ -390,51 +403,45 @@ export class ToolExecutor {
           price: product.price,
           subtotal: itemTotal,
         });
+        stockDecrements.push({ productId: product.id, quantity: item.quantity });
       }
 
-      // 创建订单
+      // 创建订单并扣减库存放在同一个事务里
       const orderNumber = `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
-      // 回填客户信息
-      const customer = await prisma.customer.findUnique({
-        where: { id: customerId },
-        select: { phoneNumber: true },
-      });
-
-      const order = await prisma.order.create({
-        data: {
-          orderNumber,
-          customerId,
-          orderType,
-          totalAmount,
-          status: 'pending',
-          shippingAddress,
-          consultedSku,
-          summary,
-          phoneNumber: phoneNumber || customer?.phoneNumber,
-          notes,
-          items: orderItems.length > 0 ? { create: orderItems } : undefined,
-        },
-        include: {
-          items: {
-            include: {
-              product: true,
-            },
-          },
-        },
-      });
-
-      // 更新库存
-      for (const item of items) {
-        await prisma.product.update({
-          where: { id: item.productId },
+      const order = await prisma.$transaction(async (tx) => {
+        const created = await tx.order.create({
           data: {
-            stock: {
-              decrement: item.quantity,
+            orderNumber,
+            customerId,
+            orderType,
+            totalAmount,
+            status: 'pending',
+            shippingAddress,
+            consultedSku,
+            summary,
+            phoneNumber: phoneNumber || customer?.phoneNumber,
+            notes,
+            items: orderItems.length > 0 ? { create: orderItems } : undefined,
+          },
+          include: {
+            items: {
+              include: {
+                product: true,
+              },
             },
           },
         });
-      }
+
+        for (const { productId, quantity } of stockDecrements) {
+          await tx.product.update({
+            where: { id: productId },
+            data: { stock: { decrement: quantity } },
+          });
+        }
+
+        return created;
+      });
 
       workflowService.trigger('order_created', { customerId, orderId: order.id }).catch((error: any) => {
         logger.error('Workflow trigger failed', { error: error.message });
