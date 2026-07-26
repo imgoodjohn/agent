@@ -354,7 +354,7 @@ router.post(
         }
       }
 
-      workflowService.trigger('message_received', { customerId: customer.id, conversationId: conversation.id }).catch((error: any) => {
+      workflowService.trigger('message_received', { customerId: customer.id, conversationId: conversation.id, orderId: context.orderId, status: context.orderStatus }).catch((error: any) => {
         logger.error('Workflow message_received trigger failed', { error: error.message, customerId: customer.id, conversationId: conversation.id });
       });
 

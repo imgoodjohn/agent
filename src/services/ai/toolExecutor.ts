@@ -473,7 +473,7 @@ export class ToolExecutor {
         return created;
       });
 
-      workflowService.trigger('order_created', { customerId, orderId: order.id }).catch((error: any) => {
+      workflowService.trigger('order_created', { customerId, orderId: order.id, status: order.status }).catch((error: any) => {
         logger.error('Workflow trigger failed', { error: error.message });
       });
 

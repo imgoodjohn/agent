@@ -158,6 +158,8 @@ export const sendMessage = async (
       workflowService.trigger('message_received', {
         customerId: conversation.customerId,
         conversationId,
+        orderId: prevContext.orderId,
+        status: prevContext.orderStatus,
       }).catch((error: any) => logger.error('Workflow message_received trigger failed', { error: error.message, conversationId }));
     }
 

@@ -690,3 +690,13 @@
 
 - 2026-07-26（继续）: 修复 AI 订单工具返回隐私字段后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
 
+### 103. `message_received` / `order_created` 工作流触发上下文缺少 `orderId`/`status`
+- **位置**: `src/services/queue/messageQueue.ts`、`src/routes/whatsapp.routes.ts`、`src/controllers/message.controller.ts`、`src/services/ai/toolExecutor.ts`
+- **现象**: `WorkflowService.trigger('message_received', ...)` 仅传 `customerId` 和 `conversationId`，没把当前会话上下文中的 `orderId`/`orderStatus` 传给工作流。结果 `message_received` 工作流里的动作（如 `send_message`）使用 `{{orderNumber}}`、`{{orderStatus}}` 等变量时解析为空；`order_created` 触发也未传 `status`。
+- **修复**: 所有 `message_received` 触发点（人工接管分支、AI 处理分支、`/api/whatsapp/simulate`、`POST /api/messages` 模拟客户消息）都补上 `orderId: context.orderId` 和 `status: context.orderStatus`；`toolExecutor.createOrder` 触发 `order_created` 时也带上 `status: order.status`。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复工作流触发上下文缺失 `orderId`/`status` 后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+

@@ -340,6 +340,8 @@ class WhatsAppQueue {
       this.workflow.trigger('message_received', {
         customerId: customer.id,
         conversationId: updatedConversation2.id,
+        orderId: context2.orderId,
+        status: context2.orderStatus,
       }).catch((error: any) => logger.error('Workflow message_received trigger failed', { error: error.message, customerId: customer.id, conversationId: updatedConversation2.id }));
       return;
     }
@@ -474,6 +476,8 @@ class WhatsAppQueue {
     this.workflow.trigger('message_received', {
       customerId: customer.id,
       conversationId: updatedConversationId,
+      orderId: context.orderId,
+      status: context.orderStatus,
     }).catch((error: any) => logger.error('Workflow trigger failed', { error: error.message }));
 
     // 5. 实时广播给所有客服
