@@ -120,6 +120,13 @@ class AIController {
       const wsService = getWebSocketService();
       if (wsService) {
         wsService.broadcastNewMessage(conversation.id, replyMessage);
+        wsService.broadcastConversationUpdate(conversation.id, {
+          status: 'unread',
+          aiHandling: !result.requiresHuman,
+          requiresHuman: !!result.requiresHuman,
+          reason: result.requiresHumanReason || '',
+          language: result.language,
+        });
       }
 
       // 如果需要人工介入，更新会话状态并实时推送给所有客服
@@ -144,7 +151,7 @@ class AIController {
         if (wsService) {
           // 广播给所有在线客服：有新会话需要接管
           wsService.broadcastToAllAgents('conversation:needsHuman', {
-            conversationId: conversation.id,
+            conversation,
             customerId,
             reason: result.requiresHumanReason || 'unknown',
             confidence: result.confidence,
@@ -153,12 +160,14 @@ class AIController {
             lastMessage: result.content.substring(0, 100), // 预览
           });
 
-          // 同时更新会话状态
+          // 同时更新会话状态（已读/未读只用 unread/read，处理状态走 context）
           wsService.broadcastConversationUpdate(conversation.id, {
-            status: 'processing',
+            status: 'unread',
+            aiHandling: false,
+            requiresHuman: true,
             reason: result.requiresHumanReason || 'unknown',
             confidence: result.confidence,
-            needsHuman: true,
+            language: result.language,
           });
         }
 
@@ -212,6 +221,11 @@ class AIController {
 
       logger.info('Processing voice message', { customerId, conversationId });
 
+      const customer = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { phoneNumber: true, name: true },
+      });
+
       // 获取或创建长期会话
       let conversation = conversationId
         ? await prisma.conversation.findUnique({ where: { id: conversationId } })
@@ -253,6 +267,22 @@ class AIController {
         timestamp: new Date().toISOString(),
       };
 
+      const context = {
+        aiHandling: !result.requiresHuman,
+        requiresHuman: !!result.requiresHuman,
+        reason: result.requiresHumanReason || '',
+        language: result.language,
+      };
+
+      const includeCustomer = {
+        customer: {
+          select: {
+            phoneNumber: true,
+            name: true,
+          },
+        },
+      };
+
       if (conversation) {
         conversation = await prisma.conversation.update({
           where: { id: conversation.id },
@@ -260,20 +290,24 @@ class AIController {
             messages: {
               push: [voiceMessage, replyMessage],
             },
-            status: result.requiresHuman ? 'processing' : 'read',
+            status: 'unread',
             lastMessageAt: new Date(),
             lastCustomerMessageAt: new Date(),
+            context,
           },
+          include: includeCustomer,
         });
       } else {
         conversation = await prisma.conversation.create({
           data: {
             customerId,
             messages: [voiceMessage, replyMessage],
-            status: result.requiresHuman ? 'processing' : 'read',
+            status: 'unread',
             lastMessageAt: new Date(),
             lastCustomerMessageAt: new Date(),
+            context,
           },
+          include: includeCustomer,
         });
       }
 
@@ -281,6 +315,21 @@ class AIController {
       const wsService = getWebSocketService();
       if (wsService) {
         wsService.broadcastNewMessage(conversation.id, replyMessage);
+        wsService.broadcastConversationUpdate(conversation.id, {
+          status: 'unread',
+          ...context,
+        });
+        if (result.requiresHuman) {
+          wsService.broadcastToAllAgents('conversation:needsHuman', {
+            conversation,
+            customerId,
+            reason: result.requiresHumanReason || 'unknown',
+            confidence: result.confidence,
+            customerPhone: customer?.phoneNumber,
+            customerName: customer?.name,
+            lastMessage: result.content.substring(0, 100),
+          });
+        }
       }
 
       logger.info('Voice message processed', { conversationId: conversation.id });
@@ -314,6 +363,11 @@ class AIController {
       const { customerId, mediaId, conversationId, language } = validated;
 
       logger.info('Processing WhatsApp voice message', { customerId, mediaId, conversationId });
+
+      const customer = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { phoneNumber: true, name: true },
+      });
 
       // 获取或创建长期会话
       let conversation = conversationId
@@ -356,6 +410,22 @@ class AIController {
         timestamp: new Date().toISOString(),
       };
 
+      const context = {
+        aiHandling: !result.requiresHuman,
+        requiresHuman: !!result.requiresHuman,
+        reason: result.requiresHumanReason || '',
+        language: result.language,
+      };
+
+      const includeCustomer = {
+        customer: {
+          select: {
+            phoneNumber: true,
+            name: true,
+          },
+        },
+      };
+
       if (conversation) {
         conversation = await prisma.conversation.update({
           where: { id: conversation.id },
@@ -363,20 +433,24 @@ class AIController {
             messages: {
               push: [voiceMessage, replyMessage],
             },
-            status: result.requiresHuman ? 'processing' : 'read',
+            status: 'unread',
             lastMessageAt: new Date(),
             lastCustomerMessageAt: new Date(),
+            context,
           },
+          include: includeCustomer,
         });
       } else {
         conversation = await prisma.conversation.create({
           data: {
             customerId,
             messages: [voiceMessage, replyMessage],
-            status: result.requiresHuman ? 'processing' : 'read',
+            status: 'unread',
             lastMessageAt: new Date(),
             lastCustomerMessageAt: new Date(),
+            context,
           },
+          include: includeCustomer,
         });
       }
 
@@ -384,6 +458,21 @@ class AIController {
       const wsService = getWebSocketService();
       if (wsService) {
         wsService.broadcastNewMessage(conversation.id, replyMessage);
+        wsService.broadcastConversationUpdate(conversation.id, {
+          status: 'unread',
+          ...context,
+        });
+        if (result.requiresHuman) {
+          wsService.broadcastToAllAgents('conversation:needsHuman', {
+            conversation,
+            customerId,
+            reason: result.requiresHumanReason || 'unknown',
+            confidence: result.confidence,
+            customerPhone: customer?.phoneNumber,
+            customerName: customer?.name,
+            lastMessage: result.content.substring(0, 100),
+          });
+        }
       }
 
       logger.info('WhatsApp voice message processed', {

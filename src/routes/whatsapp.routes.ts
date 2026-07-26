@@ -8,6 +8,7 @@ import { whatsAppQueue } from '../services/queue/messageQueue';
 import { authenticate } from '../middleware/auth';
 import { ChatService } from '../services/ai/chatService';
 import { WhatsAppMediaService } from '../services/whatsapp/mediaService';
+import { getWebSocketService } from '../services/websocket.service';
 import { MediaPart } from '../services/ai/mediaTranslationAgent';
 
 const router = Router();
@@ -250,26 +251,67 @@ router.post(
       }
 
       let allMessages = [...((conversation?.messages as any[]) || []), ...customerMessages, ...aiMessages];
+      const context = {
+        aiHandling: !result.requiresHuman,
+        requiresHuman: !!result.requiresHuman,
+        reason: result.requiresHumanReason || '',
+        language: result.language,
+      };
+      const includeCustomer = {
+        customer: {
+          select: { phoneNumber: true, name: true },
+        },
+      };
+
       if (conversation) {
         conversation = await prisma.conversation.update({
           where: { id: conversation.id },
           data: {
             messages: allMessages,
-            status: result.requiresHuman ? 'processing' : 'unread',
+            status: 'unread',
             lastMessageAt: new Date(),
             lastCustomerMessageAt: new Date(),
+            context,
           },
+          include: includeCustomer,
         });
       } else {
         conversation = await prisma.conversation.create({
           data: {
             customerId: customer.id,
             messages: allMessages,
-            status: result.requiresHuman ? 'processing' : 'unread',
+            status: 'unread',
             lastMessageAt: new Date(),
             lastCustomerMessageAt: new Date(),
+            context,
           },
+          include: includeCustomer,
         });
+      }
+
+      const wsService = getWebSocketService();
+      if (wsService) {
+        for (const m of customerMessages) {
+          wsService.broadcastNewMessage(conversation.id, m);
+        }
+        for (const m of aiMessages) {
+          wsService.broadcastNewMessage(conversation.id, m);
+        }
+        wsService.broadcastConversationUpdate(conversation.id, {
+          status: 'unread',
+          ...context,
+        });
+        if (result.requiresHuman) {
+          wsService.broadcastToAllAgents('conversation:needsHuman', {
+            conversation,
+            customerId: customer.id,
+            reason: result.requiresHumanReason || 'unknown',
+            confidence: result.confidence,
+            customerPhone: customer.phoneNumber,
+            customerName: customer.name,
+            lastMessage: result.content?.substring(0, 100) || '',
+          });
+        }
       }
 
       logger.info('WhatsApp simulation processed', {

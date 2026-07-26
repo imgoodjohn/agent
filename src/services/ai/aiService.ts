@@ -250,8 +250,8 @@ export class AIService {
 
     const lang = (completion.choices[0].message.content || 'en').trim().toLowerCase();
 
-    const validLangs = ['en', 'zh', 'ar', 'es', 'fr', 'de', 'ja', 'ko', 'pt', 'ru'];
-    return validLangs.includes(lang) ? lang : 'en';
+    const validLangs = new Set(['en', 'zh', 'ar', 'es', 'fr', 'de', 'ja', 'ko', 'pt', 'ru', 'it', 'nl', 'tr', 'pl', 'sv', 'no', 'da', 'fi', 'hi', 'th', 'vi', 'id', 'ms', 'el', 'he', 'sq', 'az', 'bn', 'bg', 'ceb', 'hr', 'cs', 'et', 'fa', 'ha', 'haw', 'hu', 'is', 'kk', 'ky', 'la', 'lv', 'lt', 'mk', 'mn', 'ne', 'ps', 'tpi', 'ro', 'sr', 'sk', 'sl', 'so', 'sw', 'tl', 'uk', 'ur', 'uz', 'cy']);
+    return validLangs.has(lang) ? lang : 'en';
   }
 
   // 语音转文字 (Whisper / 可配置 audio model)
