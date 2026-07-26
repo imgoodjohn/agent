@@ -233,3 +233,11 @@
 - **现象**: `/api/auth/register` 的 schema 接受 `role` 字段，且 `assignedRole = existingUserCount === 0 ? 'admin' : role || 'agent'`。首个用户之后，任何人注册时传 `role: 'admin'` 就能直接成为管理员。
 - **修复**: 从注册 schema 移除 `role` 字段，首个用户自动为 admin，其余公开注册统一为 `agent`。
 - **状态**: 已修复
+
+### 39. 集成配置接口明文返回 `whatsappAccessToken` / `metaAppSecret`，且 PUT 会用脱敏值覆盖真实 token
+- **位置**: `src/routes/settings.routes.ts`
+- **现象**: 
+  - `GET /api/settings/config` 把 `whatsappAccessToken` 和 `metaAppSecret` 原样返回给前端，存在泄露风险。
+  - `PUT /api/settings/integration-config` 只要收到 token 就写入，如果前端把脱敏值（如 `sk-xxx...yyy`）传回，会覆盖掉真实 token。
+- **修复**: GET 时使用 `maskApiKey` 脱敏；PUT 时通过 `isMaskedKey` 判断，只有提供真实未脱敏 token 才覆盖。
+- **状态**: 已修复
