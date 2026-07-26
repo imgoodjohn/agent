@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Card, Table, Button, Form, Input, Select, Switch, Modal, message, Space, Tag } from 'antd'
 import api from '../utils/api'
+import { formatLocalTime } from '../utils/time'
 
 interface User {
   id: string
@@ -97,7 +98,7 @@ export default function UsersPage() {
     {
       title: '创建时间',
       dataIndex: 'createdAt',
-      render: (v: string) => new Date(v).toLocaleDateString(),
+      render: (v: string) => formatLocalTime(v, { year: 'numeric', month: '2-digit', day: '2-digit', timeZoneName: undefined }),
     },
     {
       title: '操作',

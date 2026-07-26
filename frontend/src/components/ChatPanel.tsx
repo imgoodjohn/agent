@@ -3,6 +3,7 @@ import { Card, Input, Button, Space, Tag, Avatar, message, Modal, Popover, Image
 import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined, GlobalOutlined, SearchOutlined, PlayCircleOutlined, PauseCircleOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import dayjs from 'dayjs'
+import { formatLocalTime, formatLocalDate } from '../utils/time'
 
 interface MessagePart {
   type: 'text' | 'voice' | 'image' | 'document'
@@ -376,7 +377,7 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
             </div>
 
             <div style={{ fontSize: 12, color: '#999', marginTop: 4, textAlign: isCustomer ? 'left' : 'right' }}>
-              {dayjs(msg.timestamp).format('MM-DD HH:mm:ss')}
+              {formatLocalTime(msg.timestamp, { year: undefined, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: undefined })}
               {msg.metadata?.confidence ? (
                 <Tag color={msg.metadata.confidence > 0.7 ? 'green' : 'orange'} style={{ marginLeft: 8 }}>
                   置信度: {(msg.metadata.confidence * 100).toFixed(0)}%
@@ -434,8 +435,8 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
           allowClear
         />
         {filteredMessages.map((msg, idx) => {
-          const date = dayjs(msg.timestamp).format('YYYY-MM-DD')
-          const prevDate = idx > 0 ? dayjs(filteredMessages[idx - 1].timestamp).format('YYYY-MM-DD') : null
+          const date = formatLocalDate(msg.timestamp)
+          const prevDate = idx > 0 ? formatLocalDate(filteredMessages[idx - 1].timestamp) : null
           return (
             <div key={msg.id}>
               {(!prevDate || prevDate !== date) && (

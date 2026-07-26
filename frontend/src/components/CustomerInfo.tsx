@@ -21,8 +21,8 @@ import {
   ClockCircleOutlined,
   IdcardOutlined,
 } from '@ant-design/icons'
-import dayjs from 'dayjs'
 import api from '../utils/api'
+import { formatLocalTime } from '../utils/time'
 import CustomerTags from './CustomerTags'
 import SystemDataPanel from './SystemDataPanel'
 
@@ -109,7 +109,7 @@ export default function CustomerInfo({ customerId }: { customerId: string }) {
           )}
           {customer.createdAt && (
             <Descriptions.Item label={<Space size={4}><ClockCircleOutlined />注册时间</Space>}>
-              {dayjs(customer.createdAt).format('YYYY-MM-DD HH:mm')}
+              {formatLocalTime(customer.createdAt, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZoneName: undefined })}
             </Descriptions.Item>
           )}
         </Descriptions>
@@ -187,7 +187,7 @@ export default function CustomerInfo({ customerId }: { customerId: string }) {
                   <Space>
                     {memory.tags?.map((t) => <Tag key={t}>{t}</Tag>)}
                     <span style={{ fontSize: 12, color: '#999' }}>
-                      {dayjs(memory.createdAt).format('MM-DD HH:mm')}
+                      {formatLocalTime(memory.createdAt, { year: undefined, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZoneName: undefined })}
                     </span>
                   </Space>
                 }

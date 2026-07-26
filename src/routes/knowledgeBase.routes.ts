@@ -3,10 +3,12 @@ import multer from 'multer';
 import { authenticate } from '../middleware/auth';
 import { asyncHandler } from '../middleware/errorHandler';
 import { KnowledgeBaseService } from '../services/knowledgeBase.service';
+import { KnowledgeBaseEvaluationService } from '../services/knowledgeBaseEvaluation.service';
 import { logger } from '../utils/logger';
 
 const router = Router();
 const service = new KnowledgeBaseService();
+const evalService = new KnowledgeBaseEvaluationService();
 
 const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 },
@@ -412,6 +414,32 @@ router.post(
     if (!query) return res.status(400).json({ message: 'Query is required' });
     const answer = await service.ask(query, queryLanguage);
     return res.json(answer);
+  })
+);
+
+// 自动生成评测数据集
+router.get(
+  '/evaluate/queries',
+  asyncHandler(async (_req, res) => {
+    const queries = await evalService.autoGenerateQueries(10);
+    return res.json({ queries });
+  })
+);
+
+// 知识库性能评测
+router.post(
+  '/evaluate',
+  asyncHandler(async (req, res) => {
+    const { queries, k = [1, 3, 5, 10], mode = 'manual' } = req.body;
+    let dataset = queries;
+    if (mode === 'auto' || !dataset || dataset.length === 0) {
+      dataset = await evalService.autoGenerateQueries(10);
+    }
+    if (!Array.isArray(dataset) || dataset.length === 0) {
+      return res.status(400).json({ message: 'queries are required' });
+    }
+    const report = await evalService.evaluate(dataset, k);
+    return res.json(report);
   })
 );
 

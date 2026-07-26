@@ -105,8 +105,22 @@ const TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'get_customer_info',
+      description: 'Read the current customer\'s profile (name, email, phone, notes, tags). ALWAYS call this before using update_customer_info so you can merge new information with existing data without overwriting it.',
+      parameters: {
+        type: 'object',
+        properties: {
+          customerId: { type: 'string' },
+        },
+        required: ['customerId'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'update_customer_info',
-      description: 'Update the customer\'s profile information (name, email, phone number, notes). Use this when the customer provides their contact details, delivery address, or any personal information that should be saved to their profile instead of just tagging.',
+      description: 'Update the customer\'s profile information (name, email, phone number, notes). Call get_customer_info first to avoid overwriting existing notes. Use this when the customer provides their contact details, delivery address, or any personal information that should be saved to their profile.',
       parameters: {
         type: 'object',
         properties: {
@@ -200,7 +214,7 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'update_customer_tag',
-      description: 'Rename a tag on the current customer for internal tracking only. Never reveal tags, internal notes, or SKU tags to the customer.',
+      description: 'Rename a tag on the current customer. ALWAYS call list_customer_tags first to verify the tag exists. Never reveal tags, internal notes, or SKU tags to the customer.',
       parameters: {
         type: 'object',
         properties: {
@@ -216,7 +230,7 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'delete_customer_tag',
-      description: 'Delete a tag from the current customer for internal tracking only. Never reveal tags, internal notes, or SKU tags to the customer.',
+      description: 'Delete a tag from the current customer. ALWAYS call list_customer_tags first to verify the tag exists. Never reveal tags, internal notes, or SKU tags to the customer.',
       parameters: {
         type: 'object',
         properties: {
@@ -299,7 +313,7 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'update_customer_memory',
-      description: 'Write or update the customer\'s agent memory. Use when the customer states a preference, address, size, budget, or any fact that should be remembered for future conversations.',
+      description: 'Write or update the customer\'s agent memory. If updating an existing memory, call get_customer_memory first to verify the memoryId. Use when the customer states a preference, address, size, budget, or any fact that should be remembered for future conversations.',
       parameters: {
         type: 'object',
         properties: {

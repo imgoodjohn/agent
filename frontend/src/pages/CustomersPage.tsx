@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { Table, Button, Input, Space, Modal, Form, message, Card, Select } from 'antd'
 import { SearchOutlined, PlusOutlined, EditOutlined, DeleteOutlined, EyeOutlined } from '@ant-design/icons'
 import api from '../utils/api'
+import { formatLocalTime } from '../utils/time'
 import type { ColumnsType } from 'antd/es/table'
 import CustomerDetailModal from '../components/CustomerDetailModal'
 import CustomerTags from '../components/CustomerTags'
@@ -168,7 +169,7 @@ export default function CustomersPage() {
       dataIndex: 'createdAt',
       key: 'createdAt',
       width: 180,
-      render: (date: string) => new Date(date).toLocaleString(),
+      render: (date: string) => formatLocalTime(date),
     },
     {
       title: '操作',

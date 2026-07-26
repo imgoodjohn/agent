@@ -530,7 +530,7 @@ export class ToolExecutor {
     }
   }
 
-  // 更新客户标签
+  // 更新客户标签（先 list/read 校验）
   async updateCustomerTag(params: {
     customerId: string;
     oldTag: string;
@@ -542,12 +542,15 @@ export class ToolExecutor {
       if (!customer) return { success: false, error: 'Customer not found' };
 
       const oldTagId = await tagService.resolveTagId(oldTag);
-      if (!oldTagId) return { success: false, error: 'Tag not found' };
-
       const tags = customer.tags || [];
-      const index = tags.indexOf(oldTagId);
-      if (index === -1) return { success: false, error: 'Tag not found' };
+      if (!oldTagId || !tags.includes(oldTagId)) {
+        return {
+          success: false,
+          error: `Tag "${oldTag}" not found on this customer. Call list_customer_tags first.`,
+        };
+      }
 
+      const index = tags.indexOf(oldTagId);
       const newTagIds = await tagService.ensureTags([newTag]);
       tags[index] = newTagIds[0];
       const updated = await prisma.customer.update({
@@ -561,7 +564,7 @@ export class ToolExecutor {
     }
   }
 
-  // 删除客户标签
+  // 删除客户标签（先 list/read 校验）
   async deleteCustomerTag(params: {
     customerId: string;
     tag: string;
@@ -572,9 +575,15 @@ export class ToolExecutor {
       if (!customer) return { success: false, error: 'Customer not found' };
 
       const tagId = await tagService.resolveTagId(tag);
-      if (!tagId) return { success: false, error: 'Tag not found' };
+      const existingTags = customer.tags || [];
+      if (!tagId || !existingTags.includes(tagId)) {
+        return {
+          success: false,
+          error: `Tag "${tag}" not found on this customer. Call list_customer_tags first.`,
+        };
+      }
 
-      const tags = (customer.tags || []).filter((t) => t !== tagId);
+      const tags = existingTags.filter((t) => t !== tagId);
       const updated = await prisma.customer.update({
         where: { id: customerId },
         data: { tags: { set: tags } },
@@ -715,7 +724,7 @@ export class ToolExecutor {
     }
   }
 
-  // 写入/更新客户 Agent 记忆
+  // 写入/更新客户 Agent 记忆（memoryId 更新时先 read 校验归属）
   async updateCustomerMemory(params: {
     customerId: string;
     content: string;
@@ -723,17 +732,25 @@ export class ToolExecutor {
     tags?: string[];
   }): Promise<ToolResult> {
     try {
-      const { customerId, content, memoryId, tags = [] } = params;
+      const { customerId, content, memoryId, tags } = params;
       if (!content) return { success: false, error: 'content is required' };
       if (memoryId) {
+        const existing = await prisma.customerMemory.findUnique({ where: { id: memoryId } });
+        if (!existing || existing.customerId !== customerId) {
+          return {
+            success: false,
+            error: `Memory ${memoryId} not found for this customer. Call get_customer_memory first.`,
+          };
+        }
+        const mergedTags = tags !== undefined ? tags : existing.tags;
         const updated = await prisma.customerMemory.update({
           where: { id: memoryId },
-          data: { content, tags },
+          data: { content, tags: mergedTags },
         });
         return { success: true, data: updated };
       }
       const created = await prisma.customerMemory.create({
-        data: { customerId, content, tags, source: 'agent' },
+        data: { customerId, content, tags: tags || [], source: 'agent' },
       });
       return { success: true, data: created };
     } catch (error: any) {
@@ -844,7 +861,23 @@ export class ToolExecutor {
     }
   }
 
-  // 更新客户信息（电话/姓名/邮箱/备注）
+  // 读取客户信息（修改前必须先 read）
+  async getCustomerInfo(params: { customerId: string }): Promise<ToolResult> {
+    try {
+      const { customerId } = params;
+      const customer = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { id: true, name: true, phoneNumber: true, email: true, notes: true, tags: true, createdAt: true },
+      });
+      if (!customer) return { success: false, error: 'Customer not found' };
+      return { success: true, data: customer };
+    } catch (error: any) {
+      logger.error('Get customer info failed', { error: error.message, params });
+      return { success: false, error: error.message };
+    }
+  }
+
+  // 更新客户信息（先 get_customer_info 读当前资料，再合并）
   async updateCustomerInfo(params: {
     customerId: string;
     name?: string;
@@ -854,20 +887,34 @@ export class ToolExecutor {
   }): Promise<ToolResult> {
     try {
       const { customerId, name, email, phoneNumber, notes } = params;
+      const existing = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { name: true, phoneNumber: true, email: true, notes: true },
+      });
+      if (!existing) return { success: false, error: 'Customer not found' };
+
       const data: any = {};
       if (name !== undefined && name.trim()) data.name = name.trim();
       if (email !== undefined && email.trim()) data.email = email.trim();
-      if (notes !== undefined) data.notes = notes.trim();
+
+      if (notes !== undefined) {
+        const trimmedNotes = notes.trim();
+        const currentNotes = existing.notes || '';
+        if (trimmedNotes && !currentNotes.includes(trimmedNotes)) {
+          data.notes = currentNotes ? `${currentNotes}\n${trimmedNotes}` : trimmedNotes;
+        }
+      }
 
       if (phoneNumber !== undefined && phoneNumber.trim()) {
         const normalized = phoneNumber.trim();
         const digits = normalized.replace(/\D/g, '');
         if (digits.length >= 7 && digits.length <= 15) {
-          const existing = await prisma.customer.findFirst({
+          const conflict = await prisma.customer.findFirst({
             where: { phoneNumber: normalized, id: { not: customerId } },
           });
-          if (existing) {
-            data.notes = data.notes ? `${data.notes}\n备用电话: ${normalized}` : `备用电话: ${normalized}`;
+          if (conflict) {
+            const extra = `备用电话: ${normalized}`;
+            data.notes = data.notes ? `${data.notes}\n${extra}` : `${existing.notes || ''}\n${extra}`.trim();
           } else {
             data.phoneNumber = normalized;
           }
@@ -927,6 +974,8 @@ export class ToolExecutor {
         return this.sendProductImage(params);
       case 'wait_for_customer':
         return this.waitForCustomer(params);
+      case 'get_customer_info':
+        return this.getCustomerInfo(params);
       case 'update_customer_info':
         return this.updateCustomerInfo(params);
       default:

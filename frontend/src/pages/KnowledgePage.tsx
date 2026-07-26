@@ -16,6 +16,9 @@ import {
   List,
   Badge,
   AutoComplete,
+  Row,
+  Col,
+  Statistic,
 } from 'antd'
 import {
   SearchOutlined,
@@ -27,7 +30,9 @@ import {
   ImportOutlined,
 } from '@ant-design/icons'
 import api from '../utils/api'
+import { formatLocalTime } from '../utils/time'
 import type { ColumnsType } from 'antd/es/table'
+import { BarChart, Bar, XAxis, YAxis, Tooltip as RechartsTooltip, CartesianGrid, ResponsiveContainer, Legend } from 'recharts'
 
 const { TextArea } = Input
 const { Text } = Typography
@@ -112,6 +117,11 @@ export default function KnowledgePage() {
   const [askAnswer, setAskAnswer] = useState('')
   const [askSources, setAskSources] = useState<SearchResult[]>([])
   const [asking, setAsking] = useState(false)
+
+  const [evalQueries, setEvalQueries] = useState<string>('')
+  const [evalReport, setEvalReport] = useState<any>(null)
+  const [evaluating, setEvaluating] = useState(false)
+  const kValues = [1, 3, 5, 10]
 
   const [uniqueValues, setUniqueValues] = useState<{ types: string[]; categories: string[]; tags: string[] }>({
     types: [],
@@ -262,6 +272,35 @@ export default function KnowledgePage() {
     }
   }
 
+  const handleEvaluate = async (mode: 'manual' | 'auto') => {
+    try {
+      setEvaluating(true)
+      let queries: { query: string; expectedDocumentTitles?: string[] }[] = []
+      if (mode === 'manual' && evalQueries.trim()) {
+        queries = evalQueries
+          .split('\n')
+          .filter((line) => line.trim())
+          .map((line) => {
+            const parts = line.split(/,|，/)
+            const query = parts[0].trim()
+            const expected = parts.slice(1).map((p) => p.trim()).filter(Boolean)
+            return { query, expectedDocumentTitles: expected.length > 0 ? expected : undefined }
+          })
+      }
+      const response = await api.post('/knowledge-base/evaluate', {
+        mode,
+        queries,
+        k: kValues,
+      })
+      setEvalReport(response)
+      message.success(`评测完成：${response.summary.queryCount} 条查询`)
+    } catch (error) {
+      message.error('评测失败')
+    } finally {
+      setEvaluating(false)
+    }
+  }
+
   const handleImport = async () => {
     try {
       if (importFile) {
@@ -361,7 +400,7 @@ export default function KnowledgePage() {
       dataIndex: 'lastIndexedAt',
       key: 'lastIndexedAt',
       width: 180,
-      render: (date: string) => (date ? new Date(date).toLocaleString() : '未索引'),
+      render: (date: string) => (date ? formatLocalTime(date) : '未索引'),
     },
     {
       title: '操作',
@@ -532,6 +571,86 @@ export default function KnowledgePage() {
     </Space>
   )
 
+  const renderEval = () => {
+    const chartData = evalReport?.summary
+      ? kValues.map((k) => ({
+          k: `K=${k}`,
+          召回率: Number((evalReport.summary.recallAtK[k] * 100).toFixed(1)),
+          精确率: Number((evalReport.summary.precisionAtK[k] * 100).toFixed(1)),
+          命中率: Number((evalReport.summary.hitRateAtK[k] * 100).toFixed(1)),
+        }))
+      : []
+
+    const resultColumns: ColumnsType<any> = [
+      { title: '查询', dataIndex: 'query', key: 'query', ellipsis: true },
+      { title: '延迟(ms)', dataIndex: 'latencyMs', key: 'latencyMs' },
+      { title: '命中K', dataIndex: 'ranks', key: 'ranks', render: (ranks: number[]) => ranks.slice(0, 3).join(', ') || '-' },
+      { title: 'MRR', dataIndex: 'mrr', key: 'mrr', render: (v: number) => v.toFixed(3) },
+    ]
+
+    return (
+      <Space direction="vertical" style={{ width: '100%' }}>
+        <Space wrap>
+          <TextArea
+            rows={5}
+            style={{ width: 500 }}
+            value={evalQueries}
+            onChange={(e) => setEvalQueries(e.target.value)}
+            placeholder={`每行一条评测，格式：查询,期望文档标题1,期望文档标题2...\n例如：\n退换货政策,退换货政策\n发货多久,Shipping Policy`}
+          />
+          <Space direction="vertical">
+            <Button type="primary" icon={<RobotOutlined />} onClick={() => handleEvaluate('manual')} loading={evaluating} disabled={!evalQueries.trim()}>
+              运行手动评测
+            </Button>
+            <Button icon={<RobotOutlined />} onClick={() => handleEvaluate('auto')} loading={evaluating}>
+              自动生成并评测
+            </Button>
+          </Space>
+        </Space>
+
+        {evalReport?.summary && (
+          <>
+            <Row gutter={16} style={{ marginTop: 16 }}>
+              <Col span={6}>
+                <Card><Statistic title="查询数" value={evalReport.summary.queryCount} /></Card>
+              </Col>
+              <Col span={6}>
+                <Card><Statistic title="平均延迟(ms)" value={evalReport.summary.avgLatencyMs.toFixed(1)} /></Card>
+              </Col>
+              <Col span={6}>
+                <Card><Statistic title="MRR" value={evalReport.summary.mrr.toFixed(3)} /></Card>
+              </Col>
+              <Col span={6}>
+                <Card><Statistic title="Hit@5" value={`${(evalReport.summary.hitRateAtK[5] * 100).toFixed(1)}%`} /></Card>
+              </Col>
+            </Row>
+
+            <Card title="指标对比" style={{ marginTop: 16 }}>
+              <div style={{ width: '100%', height: 300 }}>
+                <ResponsiveContainer>
+                  <BarChart data={chartData}>
+                    <CartesianGrid strokeDasharray="3 3" />
+                    <XAxis dataKey="k" />
+                    <YAxis domain={[0, 100]} />
+                    <RechartsTooltip formatter={(value: any) => `${value}%`} />
+                    <Legend />
+                    <Bar dataKey="召回率" fill="#1890ff" />
+                    <Bar dataKey="精确率" fill="#52c41a" />
+                    <Bar dataKey="命中率" fill="#faad14" />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </Card>
+
+            <Card title="逐条结果" style={{ marginTop: 16 }}>
+              <Table columns={resultColumns} dataSource={evalReport.results} rowKey="query" pagination={{ pageSize: 10 }} />
+            </Card>
+          </>
+        )}
+      </Space>
+    )
+  }
+
   return (
     <Card>
       <Tabs
@@ -541,6 +660,7 @@ export default function KnowledgePage() {
           { key: 'documents', label: '文档管理', children: renderDocumentList() },
           { key: 'search', label: '语义检索', children: renderSearch() },
           { key: 'ask', label: '知识库问答', children: renderAsk() },
+          { key: 'eval', label: '性能评估', children: renderEval() },
         ]}
       />
 

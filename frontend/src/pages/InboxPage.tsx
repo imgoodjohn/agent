@@ -4,6 +4,7 @@ import { Layout, List, Input, Button, Tag, Space, Avatar, Empty, Spin, message, 
 import { SearchOutlined, UserOutlined, FilterOutlined } from '@ant-design/icons'
 import type { Dayjs } from 'dayjs'
 import api from '../utils/api'
+import { formatLocalTime } from '../utils/time'
 import { useWebSocketStore } from '../store/websocketStore'
 import ChatPanel from '../components/ChatPanel'
 import CustomerInfo from '../components/CustomerInfo'
@@ -398,7 +399,7 @@ export default function InboxPage() {
                           <CustomerTags tags={conv.customer.tags} size="small" />
                         </div>
                       )}
-                      <small>{new Date(conv.lastMessageAt ?? conv.createdAt ?? Date.now()).toLocaleString()}</small>
+                      <small>{formatLocalTime(conv.lastMessageAt ?? conv.createdAt)}</small>
                     </div>
                   }
                 />
