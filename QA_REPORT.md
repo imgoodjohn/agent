@@ -397,3 +397,8 @@
 - **现象**: 客户详情页关联会话按 `createdAt` 排序，新消息不会排到最前，客服查看时找不到当前活跃会话。
 - **修复**: 关联 `conversations` 改为 `orderBy: { lastMessageAt: 'desc' }`。
 - **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26: `npx tsc --noEmit` 通过；`npm test` 87/87 通过；`frontend npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
