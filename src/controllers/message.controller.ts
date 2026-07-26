@@ -22,7 +22,7 @@ const sendMessageSchema = z.object({
 // 从最近客户消息采样，让 AI 判断目标语言
 async function detectCustomerLanguage(messages: any[], aiService: AIService): Promise<string> {
   const samples = messages
-    .filter((m: any) => m.from === 'customer' && m.content && !m.content.startsWith('['))
+    .filter((m: any) => m.from === 'customer' && m.content && !m.content?.startsWith('['))
     .slice(-5)
     .map((m: any) => m.content)
     .join('\n---\n');
@@ -103,7 +103,7 @@ export const sendMessage = async (
     }
 
     // Append message to conversation
-    const messages = conversation.messages as any[];
+    const messages = (conversation.messages as any[]) || [];
     const newMessage: any = {
       id: randomUUID(),
       from: sender,

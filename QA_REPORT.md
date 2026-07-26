@@ -170,3 +170,9 @@
 - **现象**: 只要 JWT 没过期，即使管理员把 `user.isActive` 设为 `false`，该 token 仍可调用所有受保护接口，禁用的账号不能真正失效。
 - **修复**: `authenticate` 改为 async，验证 token 后查库确认用户存在且 `isActive=true`，并实时用数据库中的 `role` 覆盖 token 中的角色。
 - **状态**: 已修复
+
+### 29. 人工发消息时未保护 `messages` 空值，可能崩溃
+- **位置**: `src/controllers/message.controller.ts` `sendMessage`
+- **现象**: `conversation.messages` 为 `null` 时，`messages.push` 会抛出 `Cannot read properties of null`，导致客服无法发消息；`detectCustomerLanguage` 中 `m.content.startsWith` 也未做空值保护。
+- **修复**: 发消息前使用 `(conversation.messages as any[]) || []`；采样语言时用 `m.content?.startsWith`。
+- **状态**: 已修复
