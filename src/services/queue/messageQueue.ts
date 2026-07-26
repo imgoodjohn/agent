@@ -499,6 +499,7 @@ class WhatsAppQueue {
 
     const updatedMessages = [...messages, ...aiMessages];
     const prevContext2 = (conversation.context as any) || {};
+    const orderContext = this.extractOrderContext(result.toolCalls);
 
     await prisma.conversation.update({
       where: { id: conversationId },
@@ -507,6 +508,7 @@ class WhatsAppQueue {
         lastMessageAt: new Date(),
         context: {
           ...prevContext2,
+          ...orderContext,
           aiHandling: !result.requiresHuman,
           requiresHuman: !!result.requiresHuman,
           reason: result.requiresHumanReason || '',
