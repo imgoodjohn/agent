@@ -27,6 +27,7 @@ interface Message {
   parts?: MessagePart[]
   language?: string
   timestamp: string
+  read?: boolean
   metadata?: any
 }
 
@@ -312,13 +313,18 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
 
             <div style={{ fontSize: 12, color: '#999', marginTop: 4, textAlign: isCustomer ? 'left' : 'right' }}>
               {dayjs(msg.timestamp).format('HH:mm:ss')}
-              {isAI && <Tag color="green" style={{ marginLeft: 8 }}>AI</Tag>}
-              {isAgent && <Tag color="orange" style={{ marginLeft: 8 }}>真人客服</Tag>}
-              {msg.metadata?.confidence && (
-                <Tag color={msg.metadata.confidence > 0.7 ? 'green' : 'orange'}>
-                  置信度: {(msg.metadata.confidence * 100).toFixed(0)}%
+              {isCustomer && (
+                <Tag color={msg.read !== false ? 'blue' : 'orange'} style={{ marginLeft: 8 }}>
+                  {msg.read !== false ? '已读' : '未读'}
                 </Tag>
               )}
+              {isAI && <Tag color="green" style={{ marginLeft: 8 }}>AI</Tag>}
+              {isAgent && <Tag color="orange" style={{ marginLeft: 8 }}>真人客服</Tag>}
+              {msg.metadata?.confidence ? (
+                <Tag color={msg.metadata.confidence > 0.7 ? 'green' : 'orange'} style={{ marginLeft: 8 }}>
+                  置信度: {(msg.metadata.confidence * 100).toFixed(0)}%
+                </Tag>
+              ) : null}
             </div>
           </div>
         </Space>

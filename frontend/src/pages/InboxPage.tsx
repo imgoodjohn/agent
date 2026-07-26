@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Layout, List, Input, Button, Tag, Space, Avatar, Empty, Spin, message, Select, DatePicker } from 'antd'
+import { Layout, List, Input, Button, Tag, Space, Avatar, Empty, Spin, message, Select, DatePicker, Tooltip } from 'antd'
 import { SearchOutlined, UserOutlined, FilterOutlined } from '@ant-design/icons'
 import type { Dayjs } from 'dayjs'
 import api from '../utils/api'
@@ -196,6 +196,28 @@ export default function InboxPage() {
     }
   }
 
+  // 选中会话时把客户消息标记为已读
+  const handleSelectConversation = async (conv: Conversation) => {
+    setSelectedConversation(conv)
+    try {
+      const res = await api.post(`/inbox/conversations/${conv.id}/read`)
+      const updated = res.data.conversation
+      const merged: Conversation = { ...conv, status: updated.status, messages: updated.messages }
+      setSelectedConversation(merged)
+      await loadConversations()
+    } catch {
+      // 静默失败，不影响查看
+    }
+  }
+
+  const STATUS_TEXT: Record<string, string> = {
+    unread: '未读',
+    read: '已读',
+    processing: '处理中',
+    resolved: '已解决',
+    closed: '已关闭',
+  }
+
   const getStatusColor = (status: string) => {
     const colors: Record<string, string> = {
       unread: 'red',
@@ -210,8 +232,8 @@ export default function InboxPage() {
   return (
     <Layout style={{ height: '100%', background: '#fff' }}>
       {/* 左侧：会话列表 */}
-      <Sider width={380} theme="light" style={{ borderRight: '1px solid #f0f0f0' }}>
-        <div style={{ padding: 12 }}>
+      <Sider width={340} theme="light" style={{ borderRight: '1px solid #f0f0f0' }}>
+        <div style={{ padding: '8px 12px' }}>
           <Space.Compact style={{ marginBottom: 8, width: '100%' }}>
             <Input
               placeholder="搜索客户/消息内容"
@@ -222,14 +244,6 @@ export default function InboxPage() {
             />
             <Button type="primary" onClick={handleGlobalSearch}>搜索</Button>
           </Space.Compact>
-          <Button
-            size="small"
-            icon={<FilterOutlined />}
-            style={{ marginBottom: 8 }}
-            onClick={() => setAdvancedOpen((v) => !v)}
-          >
-            高级筛选
-          </Button>
           {advancedOpen && (
             <Space direction="vertical" size="small" style={{ width: '100%', marginBottom: 12 }}>
               <Select
@@ -295,26 +309,35 @@ export default function InboxPage() {
               </Space>
             </Space>
           )}
-          <Space style={{ marginBottom: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <Space size={4}>
+              <Button
+                type={filter === 'all' ? 'primary' : 'default'}
+                onClick={() => setFilter('all')}
+              >
+                全部
+              </Button>
+              <Button
+                type={filter === 'unread' ? 'primary' : 'default'}
+                onClick={() => setFilter('unread')}
+              >
+                未读
+              </Button>
+              <Button
+                type={filter === 'processing' ? 'primary' : 'default'}
+                onClick={() => setFilter('processing')}
+              >
+                处理中
+              </Button>
+            </Space>
             <Button
-              type={filter === 'all' ? 'primary' : 'default'}
-              onClick={() => setFilter('all')}
+              icon={<FilterOutlined />}
+              type={advancedOpen ? 'primary' : 'default'}
+              onClick={() => setAdvancedOpen((v) => !v)}
             >
-              全部
+              高级筛选
             </Button>
-            <Button
-              type={filter === 'unread' ? 'primary' : 'default'}
-              onClick={() => setFilter('unread')}
-            >
-              未读
-            </Button>
-            <Button
-              type={filter === 'processing' ? 'primary' : 'default'}
-              onClick={() => setFilter('processing')}
-            >
-              处理中
-            </Button>
-          </Space>
+          </div>
         </div>
 
         <Spin spinning={loading}>
@@ -322,19 +345,22 @@ export default function InboxPage() {
             dataSource={conversations}
             renderItem={(conv) => (
               <List.Item
+                key={conv.id}
                 style={{
-                  padding: '12px 16px',
+                  padding: '8px 12px',
                   cursor: 'pointer',
                   background: selectedConversation?.id === conv.id ? '#e6f7ff' : 'transparent',
                 }}
-                onClick={() => setSelectedConversation(conv)}
+                onClick={() => handleSelectConversation(conv)}
               >
                 <List.Item.Meta
                   avatar={<Avatar icon={<UserOutlined />} />}
                   title={
                     <Space>
                       <span>{conv.customer.name || conv.customer.phoneNumber}</span>
-                      <Tag color={getStatusColor(conv.status)}>{conv.status}</Tag>
+                      <Tooltip title={`会话状态：${STATUS_TEXT[conv.status] || conv.status}`}>
+                        <Tag color={getStatusColor(conv.status)}>{STATUS_TEXT[conv.status] || conv.status}</Tag>
+                      </Tooltip>
                       {conv.is24HourWindowOpen === false && (
                         <Tag color="orange" style={{ fontSize: 11 }}>
                           24h窗口已关闭
@@ -348,8 +374,9 @@ export default function InboxPage() {
                             e.stopPropagation()
                             handleTakeOver(conv.id)
                           }}
+                        title="当前由 AI 处理，点击后由真人客服接管"
                         >
-                          接管
+                          人工接管
                         </Button>
                       )}
                     </Space>

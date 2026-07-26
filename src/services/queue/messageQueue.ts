@@ -433,6 +433,7 @@ class WhatsAppQueue {
       audioUrl: part.audioUrl,
       imageUrl: part.imageUrl,
       timestamp: new Date().toISOString(),
+      read: false,
       metadata: { batchSize, confidence: part.confidence },
     };
   }
@@ -450,6 +451,7 @@ class WhatsAppQueue {
       imageUrls: Array.isArray(result.imageUrls) ? result.imageUrls : undefined,
       parts: result.parts,
       timestamp: new Date().toISOString(),
+      read: false,
       metadata: { batchSize, confidence: result.confidence },
     };
   }

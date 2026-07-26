@@ -292,9 +292,22 @@ export const updateConversationStatus = async (
     const { id } = req.params;
     const { status } = updateConversationStatusSchema.parse(req.body);
 
+    const existing = await prisma.conversation.findUnique({
+      where: { id },
+      select: { messages: true },
+    });
+
+    const updatedMessages =
+      existing?.messages && Array.isArray(existing.messages)
+        ? existing.messages.map((m: any) => ({
+            ...m,
+            read: m.from === 'customer' ? true : m.read,
+          }))
+        : undefined;
+
     const conversation = await prisma.conversation.update({
       where: { id },
-      data: { status },
+      data: { status, messages: updatedMessages },
       include: {
         customer: {
           select: {
@@ -683,6 +696,64 @@ export const searchConversations = async (
           totalPages: Math.ceil(result.total / parseInt(limit)),
         },
       },
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+// Mark all customer messages in a conversation as read without changing conversation status
+export const markConversationRead = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { id } = req.params;
+
+    const existing = await prisma.conversation.findUnique({
+      where: { id },
+      select: { messages: true, status: true },
+    });
+
+    if (!existing) {
+      return res.status(404).json({ status: 'error', message: t('errors.conversation_not_found') });
+    }
+
+    const updatedMessages =
+      existing.messages && Array.isArray(existing.messages)
+        ? existing.messages.map((m: any) => ({
+            ...m,
+            read: m.from === 'customer' ? true : m.read,
+          }))
+        : undefined;
+
+    const conversation = await prisma.conversation.update({
+      where: { id },
+      data: {
+        messages: updatedMessages,
+        status: existing.status === 'unread' ? 'read' : existing.status,
+      },
+      include: {
+        customer: {
+          select: {
+            id: true,
+            phoneNumber: true,
+            name: true,
+            tags: true,
+          },
+        },
+      },
+    });
+
+    logger.info('Conversation messages marked read', {
+      conversationId: id,
+      userId: req.userId,
+    });
+
+    res.json({
+      status: 'success',
+      data: { conversation },
     });
   } catch (error) {
     return next(error);

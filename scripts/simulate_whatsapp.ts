@@ -143,6 +143,7 @@ async function main() {
     audioUrl: part.audioUrl,
     imageUrl: part.imageUrl,
     timestamp: new Date(Date.now() + i).toISOString(),
+    read: false,
     metadata: { confidence: part.confidence },
   }));
   if (customerMessages.length === 0) {
@@ -155,6 +156,7 @@ async function main() {
       audioUrl: result.audioUrl,
       imageUrl: result.imageUrl,
       timestamp: new Date().toISOString(),
+      read: false,
       metadata: { confidence: result.confidence, messageType: 'mixed' },
     });
   }

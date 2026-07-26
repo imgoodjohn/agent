@@ -20,7 +20,6 @@ import {
   UserOutlined,
   ClockCircleOutlined,
   IdcardOutlined,
-  TagsOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import api from '../utils/api'
@@ -118,8 +117,8 @@ export default function CustomerInfo({ customerId }: { customerId: string }) {
         {customer.tags && customer.tags.length > 0 && (
           <>
             <Divider style={{ margin: '12px 0' }} />
-            <Space size={4}><TagsOutlined />标签</Space>
-            <div style={{ marginTop: 8 }}><CustomerTags tags={customer.tags} showIcon /></div>
+            <Space size={4}>客户标签</Space>
+            <div style={{ marginTop: 8 }}><CustomerTags tags={customer.tags} /></div>
           </>
         )}
       </Card>

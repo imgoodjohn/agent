@@ -26,6 +26,9 @@ router.put('/conversations/:id/assign', inboxController.assignConversation);
 // POST /api/inbox/conversations/:id/take-over - Take over conversation (接管会话)
 router.post('/conversations/:id/take-over', takeOverConversation);
 
+// POST /api/inbox/conversations/:id/read - Mark conversation messages as read
+router.post('/conversations/:id/read', inboxController.markConversationRead);
+
 // PUT /api/inbox/conversations/:id/priority - Update conversation priority
 router.put('/conversations/:id/priority', inboxController.updateConversationPriority);
 
