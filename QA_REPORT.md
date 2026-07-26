@@ -361,3 +361,9 @@
 - **现象**: `priority` 字段只做了 `Number.isNaN` 校验，可写入负数或超大值，影响列表排序和显示。
 - **修复**: 增加 `priority >= 0 && priority <= 5` 校验，非法时返回错误。
 - **状态**: 已修复
+
+### 60. `/api/users/agents` 返回所有活跃用户，包含 admin
+- **位置**: `src/controllers/user.controller.ts` `listAgents`
+- **现象**: 工作流「分配给客服」下拉列表会把管理员也列出来，因为 `listAgents` 只过滤 `isActive: true`，没有按 `role` 过滤。
+- **修复**: 增加 `role: 'agent'` 过滤，只返回客服角色。
+- **状态**: 已修复
