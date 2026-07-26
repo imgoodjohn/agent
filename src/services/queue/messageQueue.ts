@@ -219,7 +219,11 @@ class WhatsAppQueue {
           tags: tagIds,
         },
       });
-      logger.info('New customer created from WhatsApp queue', { customerId: customer.id, phone });
+      const newCustomerId = customer.id;
+      logger.info('New customer created from WhatsApp queue', { customerId: newCustomerId, phone });
+      this.workflow.trigger('customer_created', { customerId: newCustomerId }).catch((error: any) => {
+        logger.error('Workflow customer_created trigger failed', { error: error.message, customerId: newCustomerId });
+      });
     }
 
     // 2. 查找或创建会话（同一客户长期保留一个会话，不再按 24h 切分）

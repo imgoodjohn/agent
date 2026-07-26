@@ -568,3 +568,19 @@
 
 - 2026-07-26（继续）: 修复 `search_products` 商品字段泄露后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
 
+### 90. WhatsApp 入队处理新建客户时未触发 `customer_created` 工作流
+- **位置**: `src/services/queue/messageQueue.ts` `processIncomingBatch`
+- **现象**: 真实 WhatsApp 消息进来后若手机号不存在，会新建客户，但只打了日志没有触发 `customer_created` 工作流。配置了“新客户欢迎消息/自动标签”等工作流规则时不会执行。
+- **修复**: 客户创建成功后调用 `this.workflow.trigger('customer_created', { customerId })`，失败仅记录日志不影响主流程。
+- **状态**: 已修复
+
+### 91. `/api/whatsapp/simulate` 模拟入口新建客户/收消息时未触发工作流
+- **位置**: `src/routes/whatsapp.routes.ts` `/simulate`
+- **现象**: 测试模拟入口创建新客户、收到消息后，没有触发 `customer_created` 和 `message_received` 工作流；与真实 webhook 路径不一致，导致规则在模拟时无法验证。
+- **修复**: 在 `/simulate` 中客户创建后触发 `customer_created`，消息处理完成后触发 `message_received`；失败仅记录日志。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复 WhatsApp 队列与模拟入口的工作流触发遗漏后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
