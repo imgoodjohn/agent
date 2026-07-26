@@ -306,6 +306,7 @@ class WhatsAppQueue {
       const waitUntil = Date.now() + waitSeconds * 1000;
       context = {
         ...prevContext,
+        ...orderContext,
         aiHandling: true,
         requiresHuman: false,
         waitForCustomerUntil: waitUntil,
