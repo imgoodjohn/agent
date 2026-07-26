@@ -103,6 +103,7 @@ class AIController {
           intent: result.intent,
           confidence: result.confidence,
           toolCallCount: result.toolCallCount,
+          toolCalls: result.toolCalls,
         },
       };
 

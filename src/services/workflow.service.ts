@@ -563,71 +563,83 @@ export class WorkflowService {
       return 0;
     }
 
-    const pending = await prisma.scheduledMessage.findMany({
-      where: { sent: false, scheduledAt: { lte: new Date() } },
-      include: { customer: { select: { phoneNumber: true } } },
-      orderBy: { scheduledAt: 'asc' },
-    });
+    let total = 0;
+    let iterations = 0;
+    const maxIterations = 10;
+    let pending: any[] = [];
 
-    for (const msg of pending) {
-      try {
-        if (msg.type === 'workflow' && msg.ruleId) {
-          const context = (msg.context as { customerId?: string; orderId?: string; status?: string; conversationId?: string; executionId?: string }) || { customerId: msg.customerId };
-          await this.continueRuleExecution(msg.ruleId, msg.customerId, context, msg.actionIndex || 0, context.executionId);
+    do {
+      pending = await prisma.scheduledMessage.findMany({
+        where: { sent: false, scheduledAt: { lte: new Date() } },
+        include: { customer: { select: { phoneNumber: true } } },
+        orderBy: { scheduledAt: 'asc' },
+      });
+
+      if (pending.length === 0) break;
+
+      for (const msg of pending) {
+        try {
+          if (msg.type === 'workflow' && msg.ruleId) {
+            const context = (msg.context as { customerId?: string; orderId?: string; status?: string; conversationId?: string; executionId?: string }) || { customerId: msg.customerId };
+            await this.continueRuleExecution(msg.ruleId, msg.customerId, context, msg.actionIndex || 0, context.executionId);
+            await prisma.scheduledMessage.update({
+              where: { id: msg.id },
+              data: { sent: true, sentAt: new Date() },
+            });
+            continue;
+          }
+
+          const context = (msg.context as { customerId?: string; orderId?: string; status?: string }) || { customerId: msg.customerId };
+
+          if (msg.templateName) {
+            const rawParams = (msg.templateParams as any[] | null) || [];
+            const params = await messageVariableService.resolveTemplateParams(rawParams, context);
+            const sendResult = await this.sender.sendTemplate(msg.customer.phoneNumber, msg.templateName, undefined, params);
+            if (!sendResult.sent && !sendResult.testMode) {
+              const prevContext = (msg.context as any) || {};
+              await prisma.scheduledMessage.update({
+                where: { id: msg.id },
+                data: {
+                  sent: true,
+                  sentAt: new Date(),
+                  context: { ...prevContext, sendError: sendResult.reason || 'send_failed', sendErrorAt: new Date().toISOString() },
+                },
+              });
+              logger.warn('Scheduled template message failed', { messageId: msg.id, customerId: msg.customerId, reason: sendResult.reason });
+              continue;
+            }
+          } else {
+            const content = await messageVariableService.resolveVariables(msg.content, context);
+            const sendResult = await this.sender.sendText(msg.customer.phoneNumber, content);
+            if (!sendResult.sent && !sendResult.testMode) {
+              const prevContext = (msg.context as any) || {};
+              await prisma.scheduledMessage.update({
+                where: { id: msg.id },
+                data: {
+                  sent: true,
+                  sentAt: new Date(),
+                  context: { ...prevContext, sendError: sendResult.reason || 'send_failed', sendErrorAt: new Date().toISOString() },
+                },
+              });
+              logger.warn('Scheduled free-form message failed', { messageId: msg.id, customerId: msg.customerId, reason: sendResult.reason });
+              continue;
+            }
+          }
+
           await prisma.scheduledMessage.update({
             where: { id: msg.id },
             data: { sent: true, sentAt: new Date() },
           });
-          continue;
+          logger.info('Scheduled message sent', { messageId: msg.id, customerId: msg.customerId });
+        } catch (error: any) {
+          logger.error('Send scheduled message failed', { messageId: msg.id, error: error.message });
         }
-
-        const context = (msg.context as { customerId?: string; orderId?: string; status?: string }) || { customerId: msg.customerId };
-
-        if (msg.templateName) {
-          const rawParams = (msg.templateParams as any[] | null) || [];
-          const params = await messageVariableService.resolveTemplateParams(rawParams, context);
-          const sendResult = await this.sender.sendTemplate(msg.customer.phoneNumber, msg.templateName, undefined, params);
-          if (!sendResult.sent && !sendResult.testMode) {
-            const prevContext = (msg.context as any) || {};
-            await prisma.scheduledMessage.update({
-              where: { id: msg.id },
-              data: {
-                sent: true,
-                sentAt: new Date(),
-                context: { ...prevContext, sendError: sendResult.reason || 'send_failed', sendErrorAt: new Date().toISOString() },
-              },
-            });
-            logger.warn('Scheduled template message failed', { messageId: msg.id, customerId: msg.customerId, reason: sendResult.reason });
-            continue;
-          }
-        } else {
-          const content = await messageVariableService.resolveVariables(msg.content, context);
-          const sendResult = await this.sender.sendText(msg.customer.phoneNumber, content);
-          if (!sendResult.sent && !sendResult.testMode) {
-            const prevContext = (msg.context as any) || {};
-            await prisma.scheduledMessage.update({
-              where: { id: msg.id },
-              data: {
-                sent: true,
-                sentAt: new Date(),
-                context: { ...prevContext, sendError: sendResult.reason || 'send_failed', sendErrorAt: new Date().toISOString() },
-              },
-            });
-            logger.warn('Scheduled free-form message failed', { messageId: msg.id, customerId: msg.customerId, reason: sendResult.reason });
-            continue;
-          }
-        }
-
-        await prisma.scheduledMessage.update({
-          where: { id: msg.id },
-          data: { sent: true, sentAt: new Date() },
-        });
-        logger.info('Scheduled message sent', { messageId: msg.id, customerId: msg.customerId });
-      } catch (error: any) {
-        logger.error('Send scheduled message failed', { messageId: msg.id, error: error.message });
       }
-    }
 
-    return pending.length;
+      total += pending.length;
+      iterations++;
+    } while (pending.length > 0 && iterations < maxIterations);
+
+    return total;
   }
 }
