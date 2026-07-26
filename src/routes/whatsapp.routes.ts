@@ -287,7 +287,7 @@ router.post(
         aiHandling: !result.requiresHuman,
         requiresHuman: !!result.requiresHuman,
         reason: result.requiresHumanReason || '',
-        language: result.language,
+        language: result.language || prevContext.language || 'auto',
         waitForCustomerUntil: result.waitForCustomer ? prevContext.waitForCustomerUntil : undefined,
       };
       const includeCustomer = {

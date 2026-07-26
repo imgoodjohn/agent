@@ -309,7 +309,7 @@ class WhatsAppQueue {
         aiHandling: true,
         requiresHuman: false,
         waitForCustomerUntil: waitUntil,
-        language: result.language,
+        language: result.language || prevContext.language || 'auto',
       };
       this.scheduleWaitTimeout(phone, customer.id, conversation.id, waitSeconds);
     } else {
@@ -345,7 +345,7 @@ class WhatsAppQueue {
           aiHandling: false,
           requiresHuman: true,
           reason: `send_failed:${sendFailureReason}`,
-          language: result.language,
+          language: result.language || prevContext.language || 'auto',
           waitForCustomerUntil: undefined,
         };
       } else {
@@ -363,7 +363,7 @@ class WhatsAppQueue {
         aiHandling: !requiresHuman,
         requiresHuman: !!requiresHuman,
         reason: result.requiresHumanReason || '',
-        language: result.language,
+        language: result.language || prevContext.language || 'auto',
         waitForCustomerUntil: undefined,
       };
     }

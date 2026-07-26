@@ -188,3 +188,24 @@
 - **现象**: 即使 `conversation.context` 里有 `orderId`，`buildSystemPrompt` 也没有把它告诉模型，模型只能靠工具再次查询，增加延迟且容易出错。
 - **修复**: 在 `buildSystemPrompt` 中根据 `customerId` 读取最新会话的 `context`，把 `orderId` 和 `orderStatus` 作为 `- Active order` 注入 Customer context。
 - **状态**: 已修复
+
+### 32. `chat` 方法仍预先调用 `detectLanguage`，与“业务模型识别语言”设计冲突
+- **位置**: `src/services/ai/chatService.ts` `chat`
+- **现象**: 之前为了“避免 context.language 一直是 auto”，在 `chat` 里用单独的 `detectLanguage` 调用来预检测语言；与你要求的“让业务模型自己识别语言”冲突，且消耗一次额外 LLM 调用。
+- **修复**: 去掉预检测，把 `language` 识别字段加入模型输出 JSON schema；`chat` 返回时优先使用模型输出的 `language` 字段，回退到传入参数 / `prevContext.language`。
+- **状态**: 已修复
+
+### 33. 前端聊天窗口缺少新消息自动滚动/高亮/滚动锁定与 cookie 记忆
+- **位置**: `frontend/src/components/ChatPanel.tsx`
+- **现象**: 当前会话收到新消息时没有滚动到新消息、没有高亮提示；用户手动滚动查看历史时会被自动滚动干扰；也没有记忆“是否锁定滚动”的状态。
+- **修复**:
+  - 新增消息到达时自动 `scrollIntoView` 到底部，并给气泡加 `chatFlash` 动画高亮 2.5s。
+  - 顶部操作区新增「锁定滚动」按钮；锁定后收到新消息不再自动滚动，而是在底部显示“新消息”悬浮按钮，点击再滚动到底部。
+  - 滚动锁定状态通过浏览器 cookie `chatScrollLocked` 持久化。
+- **状态**: 已修复
+
+### 34. `buildSystemPrompt` 把大量动态上下文塞进 system 消息，影响 Prompt Cache 命中
+- **位置**: `src/services/ai/chatService.ts` `buildSystemPrompt`
+- **现象**: OpenAI / 兼容端的 prompt prefix 缓存要求请求开头有一段 ≥1024 tokens 的静态内容。当前 `system` 消息里混入了 `customerName`、`language`、`recentCategories`、`activeOrderContext`、`knowledgeContext`、`userPrompt` 等动态内容，每次请求前缀都不同，难以命中缓存。
+- **修复**: 这是当前设计的选择，不是崩溃类 bug。要提升缓存命中率，需要把 `Rules` 等静态指令保留在 `system`，把动态 `Customer context` 移到紧随其后的 `user` / `assistant` 消息或单独 system 消息中，使首条 system 内容高度稳定。
+- **状态**: 已记录，待确认是否优化

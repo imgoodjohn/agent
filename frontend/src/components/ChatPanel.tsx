@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { Card, Input, Button, Space, Tag, Avatar, message, Modal, Popover, Image, Slider, Collapse } from 'antd'
-import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined, GlobalOutlined, SearchOutlined, PlayCircleOutlined, PauseCircleOutlined, BugOutlined } from '@ant-design/icons'
+import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined, GlobalOutlined, SearchOutlined, PlayCircleOutlined, PauseCircleOutlined, BugOutlined, LockOutlined, UnlockOutlined, VerticalAlignBottomOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import dayjs from 'dayjs'
 import { formatLocalTime, formatLocalDate } from '../utils/time'
@@ -78,6 +78,21 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null)
   const [audioCurrentTime, setAudioCurrentTime] = useState(0)
   const [audioDuration, setAudioDuration] = useState(0)
+
+  const getCookie = (name: string): string | null => {
+    const match = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/([$?*|{}()[\]\\/+^])/g, '\\$1') + '=([^;]*)'))
+    return match ? decodeURIComponent(match[1]) : null
+  }
+  const setCookie = (name: string, value: string, days = 365) => {
+    const expires = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toUTCString()
+    document.cookie = `${name}=${encodeURIComponent(value)}; expires=${expires}; path=/`
+  }
+
+  const [scrollLocked, setScrollLocked] = useState(() => getCookie('chatScrollLocked') === 'true')
+  const [flashIds, setFlashIds] = useState<Set<string>>(new Set())
+  const [hasNewMessages, setHasNewMessages] = useState(false)
+  const prevMessageIdsRef = useRef<Set<string>>(new Set())
+  const messageListRef = useRef<HTMLDivElement>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
@@ -114,7 +129,35 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [conversation.messages])
+  }, [conversation.id])
+
+  useEffect(() => {
+    const currentIds = new Set(conversation.messages.map((m) => m.id))
+    const newIds = conversation.messages.filter((m) => !prevMessageIdsRef.current.has(m.id)).map((m) => m.id)
+
+    if (newIds.length > 0) {
+      setFlashIds((prev) => {
+        const next = new Set(prev)
+        newIds.forEach((id) => next.add(id))
+        return next
+      })
+      window.setTimeout(() => {
+        setFlashIds((prev) => {
+          const next = new Set(prev)
+          newIds.forEach((id) => next.delete(id))
+          return next
+        })
+      }, 2500)
+
+      if (scrollLocked) {
+        setHasNewMessages(true)
+      } else {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+      }
+    }
+
+    prevMessageIdsRef.current = currentIds
+  }, [conversation.messages, scrollLocked])
 
   useEffect(() => () => stopAudio(), [])
 
@@ -228,6 +271,7 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
     const isAgent = msg.from === 'agent'
 
     const isExpanded = expandedMessageIds.has(msg.id)
+    const isFlashing = flashIds.has(msg.id)
     const toggleExpand = () => {
       const next = new Set(expandedMessageIds)
       if (next.has(msg.id)) next.delete(msg.id)
@@ -292,6 +336,7 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                 background: isCustomer ? '#e6f7ff' : isAI ? '#f6ffed' : '#fff7e6',
                 wordWrap: 'break-word',
                 border: isAgent ? '1px solid #ffd591' : 'none',
+                animation: isFlashing ? 'chatFlash 2.5s ease' : undefined,
               }}
             >
               {displayParts.map((part, idx) => {
@@ -482,6 +527,17 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
             查看订单
           </Button>
           <Button
+            icon={scrollLocked ? <LockOutlined /> : <UnlockOutlined />}
+            type={scrollLocked ? 'primary' : 'default'}
+            onClick={() => {
+              const next = !scrollLocked
+              setScrollLocked(next)
+              setCookie('chatScrollLocked', String(next))
+            }}
+          >
+            {scrollLocked ? '滚动已锁定' : '锁定滚动'}
+          </Button>
+          <Button
             icon={<BugOutlined />}
             type={debugMode ? 'primary' : 'default'}
             onClick={() => setDebugMode(!debugMode)}
@@ -491,7 +547,14 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
         </Space>
       }
     >
-      <div style={{ flex: 1, overflowY: 'auto', padding: 16 }}>
+      <div ref={messageListRef} style={{ flex: 1, overflowY: 'auto', padding: 16, position: 'relative' }}>
+        <style>{`
+          @keyframes chatFlash {
+            0% { box-shadow: 0 0 0 0 rgba(24, 144, 255, 0.6); }
+            50% { box-shadow: 0 0 0 8px rgba(24, 144, 255, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(24, 144, 255, 0); }
+          }
+        `}</style>
         <Input
           placeholder="搜索当前会话聊天记录"
           prefix={<SearchOutlined />}
@@ -515,6 +578,20 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
           )
         })}
         <div ref={messagesEndRef} />
+        {hasNewMessages && scrollLocked && (
+          <Button
+            type="primary"
+            shape="round"
+            icon={<VerticalAlignBottomOutlined />}
+            style={{ position: 'sticky', bottom: 16, left: '50%', transform: 'translateX(-50%)', zIndex: 10 }}
+            onClick={() => {
+              messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+              setHasNewMessages(false)
+            }}
+          >
+            新消息
+          </Button>
+        )}
       </div>
 
       <div style={{ borderTop: '1px solid #f0f0f0', padding: 16, flexShrink: 0 }}>

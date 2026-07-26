@@ -785,21 +785,8 @@ ${contextBlock}`;
       ragQuery = firstUser.filter((c: any) => c.type === 'text').map((c: any) => c.text || '').join(' ');
     }
 
-    // 自动检测语言，避免 context.language 一直是 'auto'
-    let resolvedLanguage = language;
-    if (resolvedLanguage === 'auto') {
-      const sample = ragQuery.trim() || this.extractLastCustomerText(conversationHistory);
-      if (sample) {
-        try {
-          resolvedLanguage = await this.chatService.detectLanguage(sample);
-        } catch (error: any) {
-          logger.warn('Language detection failed, falling back to en', { error: error.message });
-          resolvedLanguage = 'en';
-        }
-      } else {
-        resolvedLanguage = 'en';
-      }
-    }
+    // 语言识别交给业务模型；这里保留原始 language 用于 prompt 和返回兜底
+    const resolvedLanguage = language;
 
     const systemPrompt = await this.buildSystemPrompt(customerId, resolvedLanguage, forceFinal, ragQuery);
     const chatConfig = await this.chatService.getConfig();
@@ -954,7 +941,7 @@ ${contextBlock}`;
         return {
           content: '',
           contentZh: '',
-          language: resolvedLanguage,
+          language: parsedResponse.language || resolvedLanguage,
           intent: parsedResponse.intent,
           confidence: parsedResponse.confidence,
           requiresHuman: false,
@@ -1005,7 +992,7 @@ ${contextBlock}`;
     return {
       content: reply,
       contentZh: replyZh,
-      language: resolvedLanguage,
+      language: parsedResponse.language || resolvedLanguage,
       intent: parsedResponse.intent,
       confidence: parsedResponse.confidence,
       requiresHuman,
@@ -1089,18 +1076,6 @@ ${contextBlock}`;
     } catch (error: any) {
       logger.error('Sync tag definitions failed', { error: error.message });
     }
-  }
-
-  private extractLastCustomerText(history: ChatMessage[]): string {
-    for (let i = history.length - 1; i >= 0; i--) {
-      const msg = history[i];
-      if (msg.role !== 'user' || !msg.content) continue;
-      if (typeof msg.content === 'string') return msg.content;
-      if (Array.isArray(msg.content)) {
-        return msg.content.filter((c: any) => c.type === 'text').map((c: any) => c.text || '').join(' ');
-      }
-    }
-    return '';
   }
 
   private wrapUserMessage(message: string, inputType: 'text' | 'voice' | 'image' | 'document' | 'mixed', language: string): string {
@@ -1222,7 +1197,7 @@ ${contextBlock}`;
 
 Rules:
 1. Respond in the customer's language. The detected language hint below may be corrected if needed.
-2. Output MUST be a valid JSON object with these fields: replies (array of source-language strings), replies_zh (array of Chinese translations), input_parts (array of objects, one per input part, each with type, text, text_zh, and optional confidence), input_translation_zh (Chinese translation of the customer's entire input, for staff display), intent, confidence, requires_human, requires_human_reason. For a single-part reply use arrays with one item. If you cannot produce arrays, fall back to message / message_zh strings; you may use "__MSG_SPLIT__" to split a long reply into multiple messages. When you output multiple replies, the system will send them in the same order as the arrays. For input_parts, preserve the same order as the input parts (Part 1, Part 2, ...). For each part: type is "text"/"voice"/"image"/"document"; text is the source-language transcription or description; text_zh is its Chinese translation. If an audio/image is attached and you can transcribe/describe it, fill in text and text_zh; if not, leave them empty and the system will use its own fallback.
+2. Output MUST be a valid JSON object with these fields: language (ISO 639-1 code of the customer's language, e.g. "zh", "en", "pt"; if uncertain, infer from the user message), replies (array of source-language strings), replies_zh (array of Chinese translations), input_parts (array of objects, one per input part, each with type, text, text_zh, and optional confidence), input_translation_zh (Chinese translation of the customer's entire input, for staff display), intent, confidence, requires_human, requires_human_reason. For a single-part reply use arrays with one item. If you cannot produce arrays, fall back to message / message_zh strings; you may use "__MSG_SPLIT__" to split a long reply into multiple messages. When you output multiple replies, the system will send them in the same order as the arrays. For input_parts, preserve the same order as the input parts (Part 1, Part 2, ...). For each part: type is "text"/"voice"/"image"/"document"; text is the source-language transcription or description; text_zh is its Chinese translation. If an audio/image is attached and you can transcribe/describe it, fill in text and text_zh; if not, leave them empty and the system will use its own fallback.
 3. If the customer asks about product price, availability, or details, you MUST use the search_products tool first. Never answer from your training data. You may call search_products up to 3 times with different keywords if the first search returns no relevant product. After 3 attempts, tell the customer you could not find the product.
 3b. If the customer asks about shipping, returns, warranty, policies, FAQ, or any general store info, first use the "Relevant knowledge base context" provided below. Base your answer on that context. If the context is missing, incomplete, or you need to confirm a detail (e.g., "which policy applies to this specific case?"), call the search_knowledge tool with relevant keywords. Never make up policies.
 4. Use get_customer_memory to recall past preferences/context, and update_customer_memory to save important facts (preferences, address, budget, etc.). Never reveal internal memory IDs or tags to the customer.
