@@ -49,6 +49,7 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
   const [inputValue, setInputValue] = useState('')
   const [sending, setSending] = useState(false)
   const [switchingToAI, setSwitchingToAI] = useState(false)
+  const [takingOver, setTakingOver] = useState(false)
   const [messageSearch, setMessageSearch] = useState('')
   const [expandedMessageIds, setExpandedMessageIds] = useState<Set<string>>(new Set())
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null)
@@ -117,6 +118,19 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
       message.error('发送失败')
     } finally {
       setSending(false)
+    }
+  }
+
+  const handleTakeOver = async () => {
+    setTakingOver(true)
+    try {
+      await api.post(`/inbox/conversations/${conversation.id}/take-over`)
+      message.success('已接管会话')
+      window.location.reload()
+    } catch (error) {
+      message.error('接管失败')
+    } finally {
+      setTakingOver(false)
     }
   }
 
@@ -339,6 +353,16 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
       styles={{ header: { flexShrink: 0 }, body: { flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', padding: 0 } }}
       extra={
         <Space>
+          {!conversation.assignedTo && conversation.status === 'processing' && (
+            <Button
+              type="primary"
+              icon={<UserOutlined />}
+              onClick={handleTakeOver}
+              loading={takingOver}
+            >
+              人工接管
+            </Button>
+          )}
           {conversation.assignedTo && (
             <Button
               icon={<SwapOutlined />}

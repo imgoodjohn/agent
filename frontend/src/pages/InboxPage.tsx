@@ -185,17 +185,6 @@ export default function InboxPage() {
     }
   }, [socket, selectedConversation])
 
-  // 接管会话
-  const handleTakeOver = async (conversationId: string) => {
-    try {
-      await api.post(`/inbox/conversations/${conversationId}/take-over`)
-      message.success('接管成功')
-      loadConversations()
-    } catch (error: any) {
-      message.error(error.response?.data?.message || '接管失败')
-    }
-  }
-
   // 选中会话时把客户消息标记为已读
   const handleSelectConversation = async (conv: Conversation) => {
     setSelectedConversation(conv)
@@ -214,8 +203,8 @@ export default function InboxPage() {
     if (conv.status === 'unread') return '未读'
     if (conv.status === 'read') return '已读'
     if (conv.status === 'processing') return conv.assignedTo ? '人工中' : '待接手'
-    if (conv.status === 'resolved') return '已完成'
-    if (conv.status === 'closed') return '已结束'
+    if (conv.status === 'resolved') return null
+    if (conv.status === 'closed') return null
     return conv.status
   }
 
@@ -372,26 +361,15 @@ export default function InboxPage() {
                   title={
                     <Space>
                       <span>{conv.customer.name || conv.customer.phoneNumber}</span>
-                      <Tooltip title={getStatusTooltip(conv)}>
-                        <Tag color={getStatusColor(conv.status)}>{getStatusText(conv)}</Tag>
-                      </Tooltip>
+                      {getStatusText(conv) ? (
+                        <Tooltip title={getStatusTooltip(conv)}>
+                          <Tag color={getStatusColor(conv.status)}>{getStatusText(conv)}</Tag>
+                        </Tooltip>
+                      ) : null}
                       {conv.is24HourWindowOpen === false && (
                         <Tag color="orange" style={{ fontSize: 11 }}>
                           24h窗口已关闭
                         </Tag>
-                      )}
-                      {!conv.assignedTo && conv.status === 'processing' && (
-                        <Button
-                          size="small"
-                          type="primary"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            handleTakeOver(conv.id)
-                          }}
-                        title="当前由 AI 处理，点击后由真人客服接管"
-                        >
-                          人工接管
-                        </Button>
                       )}
                     </Space>
                   }
