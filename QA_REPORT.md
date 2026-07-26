@@ -259,3 +259,9 @@
 - **现象**: `WhatsAppMediaService.getAccessToken` 把 token 缓存在实例变量里，后台更新 WhatsApp access token 后，音频/图片下载仍使用旧 token，导致媒体处理失败，直到服务重启。
 - **修复**: 移除实例缓存，每次从 `integrationConfig` 读取最新 token。
 - **状态**: 已修复
+
+### 43. 客户 API 更新/删除/记忆操作缺少存在性/归属校验
+- **位置**: `src/routes/customer.routes.ts`
+- **现象**: `PUT /customers/:id` 未校验客户是否存在，且未提供 `tags` 时会用空数组覆盖现有标签；`PATCH /:id/notes`、记忆 `PUT/DELETE` 也未校验归属，可通过任意 `memoryId` 修改其他客户记忆；`DELETE /customers/:id` 未阻止仍有订单/会话的客户，导致外键约束 500。
+- **修复**: 更新/备注/删除前 `findUnique` 校验；`PUT` 仅在 `tags` 显式传入时覆盖；记忆操作校验 `customerId` 匹配；删除前检查 `orders`/`conversations`，非空返回 409。
+- **状态**: 已修复
