@@ -371,7 +371,7 @@ class WhatsAppQueue {
       await prisma.conversation.update({
         where: { id: conversation.id },
         data: {
-          messages: { set: messages },
+          messages: messages as any,
           status: 'unread',
           lastMessageAt: new Date(),
           lastCustomerMessageAt,
@@ -502,7 +502,7 @@ class WhatsAppQueue {
     await prisma.conversation.update({
       where: { id: conversationId },
       data: {
-        messages: { set: updatedMessages },
+        messages: updatedMessages as any,
         lastMessageAt: new Date(),
         context: {
           ...prevContext2,

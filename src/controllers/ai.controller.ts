@@ -92,12 +92,12 @@ class AIController {
       };
       if (conversation) {
         // 更新现有会话
+        const updatedMessages = ((conversation.messages as any[]) || []).slice();
+        updatedMessages.push(newMessage, replyMessage);
         conversation = await prisma.conversation.update({
           where: { id: conversation.id },
           data: {
-            messages: {
-              push: [newMessage, replyMessage],
-            },
+            messages: updatedMessages as any,
             status: 'unread',
             lastMessageAt: new Date(),
             lastCustomerMessageAt: new Date(),
@@ -289,12 +289,12 @@ class AIController {
       };
 
       if (conversation) {
+        const updatedMessages = ((conversation.messages as any[]) || []).slice();
+        updatedMessages.push(voiceMessage, replyMessage);
         conversation = await prisma.conversation.update({
           where: { id: conversation.id },
           data: {
-            messages: {
-              push: [voiceMessage, replyMessage],
-            },
+            messages: updatedMessages as any,
             status: 'unread',
             lastMessageAt: new Date(),
             lastCustomerMessageAt: new Date(),
@@ -434,12 +434,12 @@ class AIController {
       };
 
       if (conversation) {
+        const updatedMessages = ((conversation.messages as any[]) || []).slice();
+        updatedMessages.push(voiceMessage, replyMessage);
         conversation = await prisma.conversation.update({
           where: { id: conversation.id },
           data: {
-            messages: {
-              push: [voiceMessage, replyMessage],
-            },
+            messages: updatedMessages as any,
             status: 'unread',
             lastMessageAt: new Date(),
             lastCustomerMessageAt: new Date(),
