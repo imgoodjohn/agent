@@ -88,6 +88,12 @@ export const updateRule = async (
   try {
     const { id } = req.params;
     const data = updateRuleSchema.parse(req.body);
+
+    const existing = await prisma.workflowRule.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ status: 'error', message: 'Workflow rule not found' });
+    }
+
     const fallbackAction = Array.isArray(data.actions) && data.actions.length > 0 ? data.actions[0] : undefined;
     const rule = await prisma.workflowRule.update({
       where: { id },
@@ -110,6 +116,10 @@ export const deleteRule = async (
 ) => {
   try {
     const { id } = req.params;
+    const existing = await prisma.workflowRule.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ status: 'error', message: 'Workflow rule not found' });
+    }
     await prisma.workflowRule.delete({ where: { id } });
     res.json({ status: 'success', message: 'Rule deleted' });
   } catch (error) {
