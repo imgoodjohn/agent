@@ -53,6 +53,19 @@ export const sendMessage = async (
       throw new AppError(404, t('errors.conversation_not_found'));
     }
 
+    // 人工发送需先占用该会话，避免未接管就发消息导致状态不一致
+    let assignedTo = conversation.assignedTo;
+    if (sender === 'agent' && (!assignedTo || assignedTo === req.userId)) {
+      assignedTo = req.userId!;
+    } else if (sender === 'agent' && assignedTo !== req.userId) {
+      throw new AppError(409, '该会话已被其他客服接管，请先切回或联系当前处理人');
+    }
+
+    const prevContext = (conversation.context as any) || {};
+    const contextUpdate = sender === 'agent'
+      ? { ...prevContext, aiHandling: false, requiresHuman: false }
+      : prevContext;
+
     let sourceContent = content;
     let customerContent = content;
     let contentZh = content;
@@ -109,6 +122,8 @@ export const sendMessage = async (
         messages: messages as any,
         lastMessageAt: new Date(),
         status: sender === 'agent' ? 'read' : 'unread',
+        assignedTo,
+        context: contextUpdate,
       },
       include: {
         customer: {
@@ -128,6 +143,9 @@ export const sendMessage = async (
       wsService.broadcastConversationUpdate(conversation.id, {
         status: sender === 'agent' ? 'read' : 'unread',
         from: sender,
+        assignedTo,
+        aiHandling: contextUpdate.aiHandling,
+        requiresHuman: contextUpdate.requiresHuman,
       });
     }
 
