@@ -600,3 +600,13 @@
 
 - 2026-07-26（继续）: 修复 `messageQueue` 人工分支和 `POST /api/messages` 客户模拟路径的 `message_received` 触发遗漏后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
 
+### 94. 人工分配/批量取消分配后 `aiHandling` 状态错误
+- **位置**: `src/controllers/inbox.controller.ts` `assignConversation` / `batchUpdateConversations`
+- **现象**: `assignConversation` 把会话 `assignedTo` 设为 `null`（取消分配）时保留原 `context` 不变；若原 `aiHandling` 为 `false`（之前需要人工），会话既无分配对象又不让 AI 处理，处于无人处理状态。`batchUpdateConversations` 取消分配时把 `aiHandling` 硬编码为 `false`，同样导致无人处理。
+- **修复**: 两处都改为 `aiHandling: assignedTo ? false : true`；分配给客服时 `aiHandling=false`，取消分配/解绑时 `aiHandling=true` 让 AI 重新接管，并同步广播字段。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复会话分配 `aiHandling` 状态错误后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+

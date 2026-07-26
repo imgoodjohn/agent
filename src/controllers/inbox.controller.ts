@@ -369,9 +369,7 @@ export const assignConversation = async (
       data: {
         assignedTo,
         status: assignedTo ? 'unread' : prevContext.status || 'unread',
-        context: assignedTo
-          ? { ...prevContext, aiHandling: false, requiresHuman: false, assignedBy: 'manual' }
-          : prevContext,
+        context: { ...prevContext, aiHandling: assignedTo ? false : true, requiresHuman: false, assignedBy: 'manual' },
       },
       include: {
         customer: {
@@ -407,7 +405,7 @@ export const assignConversation = async (
       ws.broadcastConversationUpdate(id, {
         assignedTo,
         status: conversation.status,
-        aiHandling: false,
+        aiHandling: assignedTo ? false : true,
         requiresHuman: false,
       });
     }
@@ -549,7 +547,7 @@ export const batchUpdateConversations = async (
             data: {
               assignedTo,
               status: 'unread',
-              context: { ...prevContext, aiHandling: false, requiresHuman: false, assignedBy: 'batch' },
+              context: { ...prevContext, aiHandling: assignedTo ? false : true, requiresHuman: false, assignedBy: 'batch' },
             },
           });
         })
