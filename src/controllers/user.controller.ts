@@ -98,6 +98,15 @@ export const updateUser = async (
     const { id } = req.params;
     const data = updateUserSchema.parse(req.body);
 
+    if (data.email) {
+      const existing = await prisma.user.findFirst({
+        where: { email: data.email, id: { not: id } },
+      });
+      if (existing) {
+        throw new AppError(409, 'Email already exists');
+      }
+    }
+
     const updateData: any = { ...data };
     if (data.password) {
       updateData.passwordHash = await bcrypt.hash(data.password, parseInt(process.env.BCRYPT_ROUNDS || '10'));

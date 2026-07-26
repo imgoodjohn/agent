@@ -99,3 +99,9 @@
 - **现象**: `createOrder` 接口接受任意 `orderStatus`，直接写入 `status`，与 `PATCH /orders/:id/status` 的白名单逻辑不一致，可能产生非法订单状态。
 - **修复**: `createOrderSchema` 中 `orderStatus` 改为枚举 `pending/paid/shipped/delivered/cancelled`，与更新接口共用同一个状态白名单。
 - **状态**: 已修复
+
+### 17. 更新用户邮箱未做唯一性校验
+- **位置**: `src/controllers/user.controller.ts` `updateUser`
+- **现象**: 管理员更新用户邮箱时，没有检查是否与其他用户重复，可能触发 Prisma 唯一约束 500。
+- **修复**: 在更新前用 `findFirst` 查重，重复返回 409 `Email already exists`。
+- **状态**: 已修复
