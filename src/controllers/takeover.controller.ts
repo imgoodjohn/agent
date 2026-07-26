@@ -29,7 +29,7 @@ export const takeOverConversation = async (
     const updated = await prisma.$queryRawUnsafe<
       { id: string; customer_id: string; assigned_to: string; status: string; updated_at: Date }[]
     >(
-      `UPDATE "conversations" SET "assigned_to" = $1, "status" = 'processing', "updated_at" = NOW() WHERE "id" = $2 AND ("assigned_to" IS NULL OR "assigned_to" = $1) RETURNING "id", "customer_id", "assigned_to", "status", "updated_at"`,
+      `UPDATE "conversations" SET "assigned_to" = $1, "status" = 'read', "updated_at" = NOW() WHERE "id" = $2 AND ("assigned_to" IS NULL OR "assigned_to" = $1) RETURNING "id", "customer_id", "assigned_to", "status", "updated_at"`,
       userId,
       id
     );
@@ -84,6 +84,18 @@ export const takeOverConversation = async (
       }),
     ]);
 
+    const existing = await prisma.conversation.findUnique({
+      where: { id },
+      select: { context: true },
+    });
+    const prevContext = (existing?.context as any) || {};
+    await prisma.conversation.update({
+      where: { id },
+      data: {
+        context: { ...prevContext, aiHandling: false, requiresHuman: false },
+      },
+    });
+
     const agentName = conversation.assignee?.name || conversation.assignee?.email;
 
     logger.info('Conversation taken over', {
@@ -97,8 +109,10 @@ export const takeOverConversation = async (
     if (wsService) {
       // 通知所有客服：该会话已被接管（从待接管列表移除）
       wsService.broadcastConversationUpdate(id, {
-        status: 'processing',
+        status: 'read',
         assignedTo: userId,
+        aiHandling: false,
+        requiresHuman: false,
         takenOver: true,
         agentName,
       });

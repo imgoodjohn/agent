@@ -12,6 +12,7 @@ import { initializeI18n } from './utils/i18n';
 import { initializeWebSocket } from './services/websocket.service';
 import { getCronService } from './services/cron.service';
 import { loadSystemConfig } from './config/system';
+import { ensureKnowledgeBaseIndexes } from './services/knowledgeBase.service';
 import cluster from 'cluster';
 
 // Import routes
@@ -25,6 +26,7 @@ import inboxRoutes from './routes/inbox.routes';
 import aiRoutes from './routes/ai.routes';
 import customerRoutes from './routes/customer.routes';
 import knowledgeRoutes from './routes/knowledge.routes';
+import knowledgeBaseRoutes from './routes/knowledgeBase.routes';
 import settingsRoutes from './routes/settings.routes';
 import whatsappRoutes from './routes/whatsapp.routes';
 import translationRoutes from './routes/translation.routes';
@@ -105,6 +107,7 @@ app.use('/api/orders', orderRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/customers', customerRoutes);
 app.use('/api/knowledge', knowledgeRoutes);
+app.use('/api/knowledge-base', knowledgeBaseRoutes);
 app.use('/api/settings', settingsRoutes);
 app.use('/api/config', configRoutes);
 app.use('/api/whatsapp', whatsappRoutes);
@@ -153,6 +156,7 @@ if (process.env.NODE_ENV !== 'test') {
         logger.info(`Worker ${process.pid} running on port ${PORT}`);
       });
     } else {
+      await ensureKnowledgeBaseIndexes();
       await cronService.start();
       logger.info('Cron jobs started');
       server.listen(PORT, () => {

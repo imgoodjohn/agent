@@ -48,8 +48,8 @@ export const createConversation = async (
         customerId,
         messages: messageList,
         context: context || {},
-        lastMessageAt: lastMessage ? new Date(lastMessage.timestamp) : undefined,
-        lastCustomerMessageAt: lastCustomerMessage ? new Date(lastCustomerMessage.timestamp) : undefined,
+        lastMessageAt: lastMessage ? new Date(lastMessage.timestamp || Date.now()) : undefined,
+        lastCustomerMessageAt: lastCustomerMessage ? new Date(lastCustomerMessage.timestamp || Date.now()) : undefined,
       },
       include: {
         customer: {

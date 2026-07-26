@@ -1,19 +1,56 @@
 import { useState, useRef, useEffect } from 'react'
-import { Card, Input, Button, Space, Tag, Avatar, message, Modal, Popover } from 'antd'
-import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined, GlobalOutlined, SearchOutlined } from '@ant-design/icons'
+import { Card, Input, Button, Space, Tag, Avatar, message, Modal, Popover, Image, Slider, Collapse } from 'antd'
+import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined, GlobalOutlined, SearchOutlined, PlayCircleOutlined, PauseCircleOutlined, BugOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import dayjs from 'dayjs'
+import { formatLocalTime, formatLocalDate } from '../utils/time'
+
+interface MessagePart {
+  type: 'text' | 'voice' | 'image' | 'document'
+  content?: string
+  contentZh?: string
+  confidence?: number
+  audioUrl?: string
+  imageUrl?: string
+  caption?: string
+}
 
 interface Message {
   id: string
   from: 'customer' | 'ai' | 'agent'
   content: string
   contentZh?: string
-  type?: 'text' | 'voice'
+  customerContent?: string
+  type?: 'text' | 'voice' | 'image' | 'mixed'
   audioUrl?: string
+  audioUrls?: string[]
+  imageUrl?: string
+  imageUrls?: string[]
+  parts?: MessagePart[]
   language?: string
   timestamp: string
+  read?: boolean
   metadata?: any
+}
+
+const TOOL_NAME_MAP: Record<string, string> = {
+  search_products: '商品检索',
+  search_knowledge: '知识库检索',
+  send_product_image: '发送商品图片',
+  get_customer_info: '读取客户信息',
+  update_customer_info: '更新客户信息',
+  wait_for_customer: '等待客户继续',
+  check_order_status: '查询订单状态',
+  create_order: '创建订单',
+  add_customer_tag: '添加客户标签',
+  update_customer_tag: '修改客户标签',
+  delete_customer_tag: '删除客户标签',
+  list_customer_tags: '列出客户标签',
+  create_tag: '创建标签定义',
+  list_tags: '列出标签定义',
+  list_product_tags: '列出商品标签',
+  get_customer_memory: '读取客户记忆',
+  update_customer_memory: '更新客户记忆',
 }
 
 interface Conversation {
@@ -34,12 +71,52 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
   const [inputValue, setInputValue] = useState('')
   const [sending, setSending] = useState(false)
   const [switchingToAI, setSwitchingToAI] = useState(false)
+  const [takingOver, setTakingOver] = useState(false)
   const [messageSearch, setMessageSearch] = useState('')
+  const [expandedMessageIds, setExpandedMessageIds] = useState<Set<string>>(new Set())
+  const [debugMode, setDebugMode] = useState(false)
+  const [playingAudioId, setPlayingAudioId] = useState<string | null>(null)
+  const [audioCurrentTime, setAudioCurrentTime] = useState(0)
+  const [audioDuration, setAudioDuration] = useState(0)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
   const messagesEndRef = useRef<HTMLDivElement>(null)
+
+  const stopAudio = () => {
+    if (audioRef.current) {
+      audioRef.current.pause()
+      audioRef.current = null
+    }
+    setPlayingAudioId(null)
+    setAudioCurrentTime(0)
+    setAudioDuration(0)
+  }
+
+  const playAudio = (id: string, url: string) => {
+    stopAudio()
+    const a = new Audio(url)
+    a.onended = () => setPlayingAudioId(null)
+    a.onerror = () => setPlayingAudioId(null)
+    a.ontimeupdate = () => setAudioCurrentTime(a.currentTime || 0)
+    a.onloadedmetadata = () => setAudioDuration(a.duration || 0)
+    a.onpause = () => setPlayingAudioId((prev) => (prev === id ? null : prev))
+    a.play().catch(() => setPlayingAudioId(null))
+    audioRef.current = a
+    setPlayingAudioId(id)
+  }
+
+  const toggleAudio = (id: string, url?: string) => {
+    if (playingAudioId === id) {
+      stopAudio()
+    } else if (url) {
+      playAudio(id, url)
+    }
+  }
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [conversation.messages])
+
+  useEffect(() => () => stopAudio(), [])
 
   const canSendFreeMessage = conversation.canSendFreeMessage !== false
 
@@ -61,16 +138,29 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
 
     setSending(true)
     try {
-      await api.post('/ai/chat', {
-        customerId: conversation.customer.id,
-        message: inputValue,
+      await api.post('/messages', {
         conversationId: conversation.id,
+        content: inputValue,
+        sender: 'agent',
       })
       setInputValue('')
-    } catch (error) {
-      message.error('发送失败')
+    } catch (error: any) {
+      message.error(error?.response?.data?.message || '发送失败')
     } finally {
       setSending(false)
+    }
+  }
+
+  const handleTakeOver = async () => {
+    setTakingOver(true)
+    try {
+      await api.post(`/inbox/conversations/${conversation.id}/take-over`)
+      message.success('已接管会话')
+      window.location.reload()
+    } catch (error) {
+      message.error('接管失败')
+    } finally {
+      setTakingOver(false)
     }
   }
 
@@ -137,9 +227,49 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
     const isAI = msg.from === 'ai'
     const isAgent = msg.from === 'agent'
 
+    const isExpanded = expandedMessageIds.has(msg.id)
+    const toggleExpand = () => {
+      const next = new Set(expandedMessageIds)
+      if (next.has(msg.id)) next.delete(msg.id)
+      else next.add(msg.id)
+      setExpandedMessageIds(next)
+    }
+
+    const isPlaceholder = (text?: string) => !!text && /^\[.*\]$/.test(text.trim())
+
+    // Normalize message into display parts (legacy parts or whole message)
+    const displayParts: MessagePart[] = []
+    if (msg.parts && msg.parts.length > 0) {
+      displayParts.push(...msg.parts)
+    } else {
+      const urls: MessagePart[] = []
+      if (msg.audioUrls?.length) {
+        msg.audioUrls.forEach((url) => urls.push({ type: 'voice', audioUrl: url }))
+      } else if (msg.audioUrl) {
+        urls.push({ type: 'voice', audioUrl: msg.audioUrl })
+      }
+      if (msg.imageUrls?.length) {
+        msg.imageUrls.forEach((url) => urls.push({ type: 'image', imageUrl: url }))
+      } else if (msg.imageUrl) {
+        urls.push({ type: 'image', imageUrl: msg.imageUrl })
+      }
+      const isAgentMsg = msg.from === 'agent'
+      const displayContent = isAgentMsg && msg.customerContent ? msg.customerContent : msg.content
+      const displayContentZh = isAgentMsg ? msg.content : msg.contentZh
+      if (urls.length > 0) {
+        urls.forEach((p) => displayParts.push({ ...p, content: displayContent, contentZh: displayContentZh }))
+      } else {
+        const displayType = msg.type === 'mixed' ? 'text' : (msg.type || 'text')
+        displayParts.push({
+          type: displayType as 'text' | 'voice' | 'image' | 'document',
+          content: displayContent,
+          contentZh: displayContentZh,
+        })
+      }
+    }
+
     return (
       <div
-        key={msg.id}
         style={{
           display: 'flex',
           justifyContent: isCustomer ? 'flex-start' : 'flex-end',
@@ -164,42 +294,155 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                 border: isAgent ? '1px solid #ffd591' : 'none',
               }}
             >
-              {msg.type === 'voice' && msg.audioUrl && (
-                <div style={{ marginBottom: 8 }}>
-                  <audio controls src={msg.audioUrl} style={{ maxWidth: '100%' }} />
-                </div>
-              )}
+              {displayParts.map((part, idx) => {
+                const showContent = part.type === 'text' || part.type === 'document' || isExpanded
+                const hasTranscription = !!part.content && !isPlaceholder(part.content)
+                const audioId = `${msg.id}-${idx}`
+                const isPlaying = playingAudioId === audioId
 
-              <div>{msg.content}</div>
+                return (
+                  <div key={idx} style={{ marginBottom: 8 }}>
+                    {part.type === 'voice' && part.audioUrl && (
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <Button
+                            type="link"
+                            size="small"
+                            icon={isPlaying ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
+                            onClick={() => toggleAudio(audioId, part.audioUrl)}
+                            style={{ padding: 0, height: 'auto' }}
+                          >
+                            {isPlaying ? '播放中...' : '播放语音'}
+                          </Button>
+                          {isPlaying && (
+                            <>
+                              <div style={{ width: 120, display: 'flex', alignItems: 'center' }}>
+                                <Slider
+                                  min={0}
+                                  max={audioDuration || 1}
+                                  step={0.1}
+                                  value={audioCurrentTime}
+                                  onChange={(v) => {
+                                    if (audioRef.current) {
+                                      audioRef.current.currentTime = v
+                                    }
+                                    setAudioCurrentTime(v)
+                                  }}
+                                  tooltip={{ formatter: (v) => `${(v || 0).toFixed(1)}s` }}
+                                />
+                              </div>
+                              <span style={{ fontSize: 11, color: '#999' }}>
+                                {audioCurrentTime.toFixed(1)}s / {audioDuration.toFixed(1)}s
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        {hasTranscription && (
+                          <Button
+                            type="link"
+                            size="small"
+                            onClick={toggleExpand}
+                            style={{ padding: 0, height: 'auto', marginTop: 4, display: 'block' }}
+                          >
+                            {isExpanded ? '收起' : '展开转录'}
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                    {part.type === 'image' && part.imageUrl && (
+                      <div>
+                        <Image
+                          src={part.imageUrl}
+                          alt="图片"
+                          width={200}
+                          style={{ maxWidth: '100%', borderRadius: 4 }}
+                          preview={{ mask: '查看' }}
+                        />
+                        {part.caption && (
+                          <div style={{ fontSize: 12, color: '#666', marginTop: 4 }}>{part.caption}</div>
+                        )}
+                        {hasTranscription && (
+                          <Button
+                            type="link"
+                            size="small"
+                            onClick={toggleExpand}
+                            style={{ padding: 0, height: 'auto', marginTop: 4, display: 'block' }}
+                          >
+                            {isExpanded ? '收起' : '展开描述'}
+                          </Button>
+                        )}
+                      </div>
+                    )}
 
-              {msg.contentZh && msg.contentZh !== msg.content && (
-                <Popover
-                  content={<div style={{ maxWidth: 300, whiteSpace: 'pre-wrap' }}>{msg.contentZh}</div>}
-                  title="中文翻译"
-                >
-                  <Tag icon={<GlobalOutlined />} color="blue" style={{ marginTop: 8, cursor: 'pointer' }}>
-                    {msg.language ? msg.language.toUpperCase() : '翻译'}
-                  </Tag>
-                </Popover>
-              )}
+                    {showContent && hasTranscription && (
+                      <div style={{ marginTop: 4 }}>{part.content}</div>
+                    )}
 
-              {msg.language && (!msg.contentZh || msg.contentZh === msg.content) && (
-                <Tag style={{ marginTop: 8 }} color="geekblue">
-                  {msg.language.toUpperCase()}
-                </Tag>
-              )}
+                    {showContent && part.contentZh && part.contentZh !== part.content && !isPlaceholder(part.contentZh) && (
+                      <div style={{ textAlign: 'right', marginTop: 4 }}>
+                        <Popover
+                          content={<div style={{ maxWidth: 300, whiteSpace: 'pre-wrap' }}>{part.contentZh}</div>}
+                          title={isAgent ? '源语言' : '中文翻译'}
+                          trigger="click"
+                        >
+                          <Button type="link" size="small" icon={<GlobalOutlined />} style={{ padding: 0, height: 'auto', color: '#52c41a' }}>
+                            {isAgent ? '源语言' : '翻译'}
+                          </Button>
+                        </Popover>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+
             </div>
 
             <div style={{ fontSize: 12, color: '#999', marginTop: 4, textAlign: isCustomer ? 'left' : 'right' }}>
-              {dayjs(msg.timestamp).format('HH:mm:ss')}
-              {isAI && <Tag color="green" style={{ marginLeft: 8 }}>AI</Tag>}
-              {isAgent && <Tag color="orange" style={{ marginLeft: 8 }}>真人客服</Tag>}
-              {msg.metadata?.confidence && (
-                <Tag color={msg.metadata.confidence > 0.7 ? 'green' : 'orange'}>
+              {formatLocalTime(msg.timestamp, { year: undefined, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: undefined })}
+              {msg.metadata?.confidence ? (
+                <Tag color={msg.metadata.confidence > 0.7 ? 'green' : 'orange'} style={{ marginLeft: 8 }}>
                   置信度: {(msg.metadata.confidence * 100).toFixed(0)}%
                 </Tag>
-              )}
+              ) : null}
             </div>
+            {debugMode && msg.metadata?.toolCalls?.length > 0 && (
+              <div style={{ marginTop: 12, textAlign: 'left' }}>
+                <Collapse
+                  ghost
+                  defaultActiveKey={['0']}
+                  items={msg.metadata.toolCalls.map((tc: any, i: number) => {
+                    const success = tc.result?.error ? false : tc.result !== undefined
+                    const resultStr = JSON.stringify(tc.result, null, 2)
+                    const displayResult = resultStr.length > 2000 ? `${resultStr.slice(0, 2000)}...` : resultStr
+                    return {
+                      key: String(i),
+                      label: (
+                        <span style={{ fontSize: 12, color: success ? '#52c41a' : '#ff4d4f' }}>
+                          <strong>{TOOL_NAME_MAP[tc.name] || tc.name}</strong>
+                          {success ? '' : ' (失败)'}
+                        </span>
+                      ),
+                      children: (
+                        <Space direction="vertical" style={{ width: '100%' }} size={8}>
+                          <div>
+                            <div style={{ fontSize: 11, color: '#999', marginBottom: 4 }}>输入</div>
+                            <pre style={{ fontSize: 11, margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: '#f6ffed', padding: 8, borderRadius: 4, border: '1px solid #b7eb8f' }}>
+                              {JSON.stringify(tc.params, null, 2)}
+                            </pre>
+                          </div>
+                          <div>
+                            <div style={{ fontSize: 11, color: '#999', marginBottom: 4 }}>输出</div>
+                            <pre style={{ fontSize: 11, margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all', background: '#fff', padding: 8, borderRadius: 4, border: '1px solid #d9d9d9' }}>
+                              {displayResult}
+                            </pre>
+                          </div>
+                        </Space>
+                      ),
+                    }
+                  })}
+                />
+              </div>
+            )}
           </div>
         </Space>
       </div>
@@ -213,6 +456,16 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
       styles={{ header: { flexShrink: 0 }, body: { flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', padding: 0 } }}
       extra={
         <Space>
+          {!conversation.assignedTo && (
+            <Button
+              type="primary"
+              icon={<UserOutlined />}
+              onClick={handleTakeOver}
+              loading={takingOver}
+            >
+              人工接管
+            </Button>
+          )}
           {conversation.assignedTo && (
             <Button
               icon={<SwapOutlined />}
@@ -228,6 +481,13 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
           >
             查看订单
           </Button>
+          <Button
+            icon={<BugOutlined />}
+            type={debugMode ? 'primary' : 'default'}
+            onClick={() => setDebugMode(!debugMode)}
+          >
+            {debugMode ? '关闭调试' : '调试'}
+          </Button>
         </Space>
       }
     >
@@ -240,7 +500,20 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
           style={{ marginBottom: 12 }}
           allowClear
         />
-        {filteredMessages.map(renderMessage)}
+        {filteredMessages.map((msg, idx) => {
+          const date = formatLocalDate(msg.timestamp)
+          const prevDate = idx > 0 ? formatLocalDate(filteredMessages[idx - 1].timestamp) : null
+          return (
+            <div key={msg.id}>
+              {(!prevDate || prevDate !== date) && (
+                <div style={{ textAlign: 'center', margin: '12px 0' }}>
+                  <Tag color="default">{date}</Tag>
+                </div>
+              )}
+              {renderMessage(msg)}
+            </div>
+          )
+        })}
         <div ref={messagesEndRef} />
       </div>
 

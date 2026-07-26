@@ -24,7 +24,6 @@ const actionLabelMap: Record<string, string> = {
   request_takeover: '请求人工接管',
   assign_to_user: '指定分配客服',
   set_priority: '设置优先级',
-  close_conversation: '结束会话',
   update_status: '更新会话状态',
   notify_webhook: 'Webhook 通知',
   wait: '等待',
@@ -342,7 +341,6 @@ function renderActionSummary(action: any): string {
     case 'assign_to_user':
       return `${label}: ${action.result?.assignedTo || action.payload?.userId || '广播'}`
     case 'update_status':
-    case 'close_conversation':
       return `${label}: ${action.result?.status || action.payload?.status || ''}`
     case 'set_priority':
       return `${label}: ${action.result?.priority ?? action.payload?.priority ?? ''}`

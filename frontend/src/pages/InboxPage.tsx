@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Layout, List, Input, Button, Tag, Space, Avatar, Empty, Spin, message, Select, DatePicker } from 'antd'
+import { Layout, List, Input, Button, Tag, Space, Avatar, Empty, Spin, message, Select, DatePicker, Tooltip } from 'antd'
 import { SearchOutlined, UserOutlined, FilterOutlined } from '@ant-design/icons'
 import type { Dayjs } from 'dayjs'
 import api from '../utils/api'
+import { formatLocalTime } from '../utils/time'
 import { useWebSocketStore } from '../store/websocketStore'
 import ChatPanel from '../components/ChatPanel'
 import CustomerInfo from '../components/CustomerInfo'
@@ -19,7 +20,7 @@ interface TagDef {
 
 interface Conversation {
   id: string
-  status: 'unread' | 'read' | 'processing' | 'resolved' | 'closed'
+  status: 'unread' | 'read' | 'processing'
   priority: number
   lastMessageAt: string | null
   lastCustomerMessageAt?: string
@@ -36,6 +37,7 @@ interface Conversation {
     name?: string
     email: string
   }
+  context?: any
   is24HourWindowOpen?: boolean
   canSendFreeMessage?: boolean
 }
@@ -172,9 +174,14 @@ export default function InboxPage() {
 
     // 会话更新
     socket.on('conversation:updated', ({ update }: any) => {
-      if (update.takenOver) {
+      if (update.takenOver && update.agentName) {
         message.info(`会话已被 ${update.agentName} 接管`)
-        loadConversations()
+      }
+      loadConversations()
+      if (selectedConversation && update && selectedConversation.id === update.conversationId) {
+        setSelectedConversation((prev) =>
+          prev ? { ...prev, status: update.status || prev.status, context: { ...prev.context, ...update } } : null
+        )
       }
     })
 
@@ -185,33 +192,64 @@ export default function InboxPage() {
     }
   }, [socket, selectedConversation])
 
-  // 接管会话
-  const handleTakeOver = async (conversationId: string) => {
+  // 选中会话时把客户消息标记为已读
+  const handleSelectConversation = async (conv: Conversation) => {
+    setSelectedConversation(conv)
     try {
-      await api.post(`/inbox/conversations/${conversationId}/take-over`)
-      message.success('接管成功')
-      loadConversations()
-    } catch (error: any) {
-      message.error(error.response?.data?.message || '接管失败')
+      const res = await api.post(`/inbox/conversations/${conv.id}/read`)
+      const updated = res.data.conversation
+      const merged: Conversation = { ...conv, status: updated.status, messages: updated.messages, context: updated.context }
+      setSelectedConversation(merged)
+      await loadConversations()
+    } catch {
+      // 静默失败，不影响查看
     }
   }
 
-  const getStatusColor = (status: string) => {
-    const colors: Record<string, string> = {
-      unread: 'red',
-      read: 'blue',
-      processing: 'orange',
-      resolved: 'green',
-      closed: 'default',
-    }
-    return colors[status] || 'default'
+  const getReadStatusText = (status: string) => {
+    if (status === 'unread') return '未读'
+    if (status === 'read' || status === 'processing') return '已读'
+    return null
+  }
+
+  const getReadStatusTooltip = (status: string) => {
+    if (status === 'unread') return '有新的未读客户消息'
+    if (status === 'read' || status === 'processing') return '会话已查看'
+    return ''
+  }
+
+  const getReadStatusColor = (status: string) => {
+    if (status === 'unread') return 'red'
+    if (status === 'read' || status === 'processing') return 'blue'
+    return 'default'
+  }
+
+  const getHandlingText = (conv: Conversation) => {
+    if (conv.assignedTo) return '人工中'
+    if (conv.context?.requiresHuman) return '待接管'
+    if (conv.context?.aiHandling) return 'AI接管中'
+    return null
+  }
+
+  const getHandlingTooltip = (conv: Conversation) => {
+    if (conv.assignedTo) return '真人客服已接管，可随时切回 AI'
+    if (conv.context?.requiresHuman) return 'AI 无法处理，需要真人客服接管'
+    if (conv.context?.aiHandling) return 'AI 自动接管中，可随时切换为真人'
+    return ''
+  }
+
+  const getHandlingColor = (conv: Conversation) => {
+    if (conv.assignedTo) return 'orange'
+    if (conv.context?.requiresHuman) return 'red'
+    if (conv.context?.aiHandling) return 'green'
+    return 'default'
   }
 
   return (
     <Layout style={{ height: '100%', background: '#fff' }}>
       {/* 左侧：会话列表 */}
-      <Sider width={380} theme="light" style={{ borderRight: '1px solid #f0f0f0' }}>
-        <div style={{ padding: 12 }}>
+      <Sider width={340} theme="light" style={{ borderRight: '1px solid #f0f0f0' }}>
+        <div style={{ padding: '8px 12px' }}>
           <Space.Compact style={{ marginBottom: 8, width: '100%' }}>
             <Input
               placeholder="搜索客户/消息内容"
@@ -222,14 +260,6 @@ export default function InboxPage() {
             />
             <Button type="primary" onClick={handleGlobalSearch}>搜索</Button>
           </Space.Compact>
-          <Button
-            size="small"
-            icon={<FilterOutlined />}
-            style={{ marginBottom: 8 }}
-            onClick={() => setAdvancedOpen((v) => !v)}
-          >
-            高级筛选
-          </Button>
           {advancedOpen && (
             <Space direction="vertical" size="small" style={{ width: '100%', marginBottom: 12 }}>
               <Select
@@ -295,26 +325,35 @@ export default function InboxPage() {
               </Space>
             </Space>
           )}
-          <Space style={{ marginBottom: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <Space size={4}>
+              <Button
+                type={filter === 'all' ? 'primary' : 'default'}
+                onClick={() => setFilter('all')}
+              >
+                全部
+              </Button>
+              <Button
+                type={filter === 'unread' ? 'primary' : 'default'}
+                onClick={() => setFilter('unread')}
+              >
+                未读
+              </Button>
+              <Button
+                type={filter === 'processing' ? 'primary' : 'default'}
+                onClick={() => setFilter('processing')}
+              >
+                处理中
+              </Button>
+            </Space>
             <Button
-              type={filter === 'all' ? 'primary' : 'default'}
-              onClick={() => setFilter('all')}
+              icon={<FilterOutlined />}
+              type={advancedOpen ? 'primary' : 'default'}
+              onClick={() => setAdvancedOpen((v) => !v)}
             >
-              全部
+              高级筛选
             </Button>
-            <Button
-              type={filter === 'unread' ? 'primary' : 'default'}
-              onClick={() => setFilter('unread')}
-            >
-              未读
-            </Button>
-            <Button
-              type={filter === 'processing' ? 'primary' : 'default'}
-              onClick={() => setFilter('processing')}
-            >
-              处理中
-            </Button>
-          </Space>
+          </div>
         </div>
 
         <Spin spinning={loading}>
@@ -322,35 +361,33 @@ export default function InboxPage() {
             dataSource={conversations}
             renderItem={(conv) => (
               <List.Item
+                key={conv.id}
                 style={{
-                  padding: '12px 16px',
+                  padding: '8px 12px',
                   cursor: 'pointer',
                   background: selectedConversation?.id === conv.id ? '#e6f7ff' : 'transparent',
                 }}
-                onClick={() => setSelectedConversation(conv)}
+                onClick={() => handleSelectConversation(conv)}
               >
                 <List.Item.Meta
                   avatar={<Avatar icon={<UserOutlined />} />}
                   title={
                     <Space>
                       <span>{conv.customer.name || conv.customer.phoneNumber}</span>
-                      <Tag color={getStatusColor(conv.status)}>{conv.status}</Tag>
+                      {getReadStatusText(conv.status) && (
+                        <Tooltip title={getReadStatusTooltip(conv.status)}>
+                          <Tag color={getReadStatusColor(conv.status)}>{getReadStatusText(conv.status)}</Tag>
+                        </Tooltip>
+                      )}
+                      {getHandlingText(conv) && (
+                        <Tooltip title={getHandlingTooltip(conv)}>
+                          <Tag color={getHandlingColor(conv)}>{getHandlingText(conv)}</Tag>
+                        </Tooltip>
+                      )}
                       {conv.is24HourWindowOpen === false && (
                         <Tag color="orange" style={{ fontSize: 11 }}>
                           24h窗口已关闭
                         </Tag>
-                      )}
-                      {!conv.assignedTo && conv.status === 'processing' && (
-                        <Button
-                          size="small"
-                          type="primary"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            handleTakeOver(conv.id)
-                          }}
-                        >
-                          接管
-                        </Button>
                       )}
                     </Space>
                   }
@@ -362,7 +399,7 @@ export default function InboxPage() {
                           <CustomerTags tags={conv.customer.tags} size="small" />
                         </div>
                       )}
-                      <small>{new Date(conv.lastMessageAt ?? conv.createdAt ?? Date.now()).toLocaleString()}</small>
+                      <small>{formatLocalTime(conv.lastMessageAt ?? conv.createdAt)}</small>
                     </div>
                   }
                 />

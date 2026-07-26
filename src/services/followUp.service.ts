@@ -15,9 +15,6 @@ export class FollowUpService {
     const twentyFourHoursAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
 
     const conversations = await prisma.conversation.findMany({
-      where: {
-        status: { not: 'closed' },
-      },
       include: {
         customer: {
           select: { id: true, phoneNumber: true, tags: true },
@@ -99,7 +96,8 @@ export class FollowUpService {
 
       if (action === 'add_tag') {
         const tag = payload.tag || DEFAULT_TEMPLATES[trigger]?.slice(0, 10) || trigger;
-        if (!customer.tags.includes(tag)) {
+        const currentTags = Array.isArray(customer.tags) ? customer.tags : [];
+        if (!currentTags.includes(tag)) {
           await prisma.customer.update({
             where: { id: customer.id },
             data: { tags: { push: tag } },

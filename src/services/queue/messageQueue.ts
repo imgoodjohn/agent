@@ -5,6 +5,7 @@ import { ChatService } from '../ai/chatService';
 import { WhatsAppSenderService } from '../whatsappSender.service';
 import { WhatsAppMediaService } from '../whatsapp/mediaService';
 import { WorkflowService } from '../workflow.service';
+import { getWebSocketService } from '../websocket.service';
 
 type WhatsAppJob =
   | {
@@ -43,6 +44,7 @@ class WhatsAppQueue {
   private chat = new ChatService();
   private media = new WhatsAppMediaService();
   private workflow = new WorkflowService();
+  private pendingWaits = new Map<string, NodeJS.Timeout>();
 
   private stats = {
     processed: 0,
@@ -153,7 +155,7 @@ class WhatsAppQueue {
         await this.processIncomingBatch(job.phone, batch);
       } else {
         if (job.templateName) {
-          await this.sender.sendTemplate(job.phone, job.templateName, 'zh_CN', job.templateParams);
+          await this.sender.sendTemplate(job.phone, job.templateName, undefined, job.templateParams);
         } else if (job.content) {
           await this.sender.sendText(job.phone, job.content);
         }
@@ -188,7 +190,7 @@ class WhatsAppQueue {
 
     if (!customer) {
       const profile = firstMessage?.profile;
-      const tagIds = await tagService.ensureTags(['whatsapp', 'new_customer']);
+      const tagIds = await tagService.ensureTags(['new_customer']);
       customer = await prisma.customer.create({
         data: {
           phoneNumber: phone,
@@ -206,6 +208,15 @@ class WhatsAppQueue {
       },
       orderBy: { lastMessageAt: 'desc' },
     });
+    if (!conversation) {
+      conversation = await prisma.conversation.create({
+        data: {
+          customerId: customer.id,
+          messages: [],
+          status: 'unread',
+        },
+      });
+    }
 
     const batchSize = batch.length;
 
@@ -213,11 +224,22 @@ class WhatsAppQueue {
     let requiresHuman = false;
     let lastCustomerMessageAt = new Date();
 
-    // 3. 合并窗口内所有消息，转译后作为多个 role=user 消息一次性进入主 Chat Agent
+    // 清除该客户之前挂起的等待超时定时器
+    const existingWait = this.pendingWaits.get(customer.id);
+    if (existingWait) {
+      clearTimeout(existingWait);
+      this.pendingWaits.delete(customer.id);
+    }
+
+    // 3. 合并窗口内所有消息，按原始顺序组成 parts 一次性进入主 Chat Agent
     const parts: any[] = [];
-    for (const job of batch) {
-      const part = await this.buildMessagePart(job.message);
-      if (part) parts.push(part);
+    const partToMessageId: Map<number, string> = new Map();
+    for (let i = 0; i < batch.length; i++) {
+      const part = await this.buildMessagePart(batch[i].message);
+      if (part) {
+        partToMessageId.set(parts.length, batch[i].message?.id || this.generateId());
+        parts.push(part);
+      }
     }
 
     if (parts.length === 0) return;
@@ -226,29 +248,97 @@ class WhatsAppQueue {
     const result = await this.chat.processMessage(customer.id, parts, history);
     requiresHuman = result.requiresHuman;
 
-    const messageType = (firstMessage?.type || 'text') as string;
-    const customerMessage = this.buildCustomerMessage(firstMessage?.id, messageType, result, batchSize);
-    const aiMessage = this.buildAiMessage(result);
-    messages = [...messages, customerMessage, aiMessage];
-
-    if (result.messages && result.messages.length > 0) {
-      for (const part of result.messages) {
-        await this.sender.sendText(phone, part.content);
+    // Each input part becomes its own customer message in the conversation history
+    const customerMessages: any[] = [];
+    if (result.parts && result.parts.length > 0) {
+      for (let i = 0; i < result.parts.length; i++) {
+        const part = result.parts[i];
+        customerMessages.push(this.buildPartCustomerMessage(part, partToMessageId.get(i) || this.generateId(), batchSize));
       }
-    } else if (result.content) {
-      await this.sender.sendText(phone, result.content);
+    } else {
+      // Fallback for single-part results without the per-part array
+      customerMessages.push(this.buildCustomerMessage(firstMessage?.id, (firstMessage?.type || 'text') as string, result, batchSize));
+    }
+
+    // 如果 AI 判断客户还没说完，只保存客户消息，不回复，等超时后自动生成最终回复
+    let aiMessages: any[] = [];
+    let context: any = null;
+    let waitSeconds = 10;
+    if (result.waitForCustomer) {
+      logger.info('AI waiting for more customer input', { customerId: customer.id, phone });
+      messages = [...messages, ...customerMessages];
+
+      const cfg = await prisma.aiConfig.findFirst({
+        where: { purpose: 'chat', isActive: true },
+        select: { waitForCustomerMaxSeconds: true },
+      });
+      waitSeconds = cfg?.waitForCustomerMaxSeconds ?? 10;
+      const waitUntil = Date.now() + waitSeconds * 1000;
+      context = {
+        aiHandling: true,
+        requiresHuman: false,
+        waitForCustomerUntil: waitUntil,
+        language: result.language,
+      };
+      this.scheduleWaitTimeout(phone, customer.id, conversation.id, waitSeconds);
+    } else {
+      // 发送 AI 回复到 WhatsApp，只有真正成功（或 test 模式）才写入会话
+      let sendFailed = false;
+      let sendFailureReason = '';
+      if (result.messages && result.messages.length > 0) {
+        for (const part of result.messages) {
+          const sendResult = await this.sender.sendText(phone, part.content, lastCustomerMessageAt);
+          if (!sendResult.sent && !sendResult.testMode) {
+            sendFailed = true;
+            sendFailureReason = sendResult.reason || 'send_failed';
+            logger.warn('AI reply not sent, falling back to human', { phone, reason: sendFailureReason });
+            break;
+          }
+        }
+      } else if (result.content) {
+        const sendResult = await this.sender.sendText(phone, result.content, lastCustomerMessageAt);
+        if (!sendResult.sent && !sendResult.testMode) {
+          sendFailed = true;
+          sendFailureReason = sendResult.reason || 'send_failed';
+          logger.warn('AI reply not sent, falling back to human', { phone, reason: sendFailureReason });
+        }
+      }
+
+      if (sendFailed) {
+        requiresHuman = true;
+        aiMessages = [];
+        messages = [...messages, ...customerMessages];
+        context = {
+          aiHandling: false,
+          requiresHuman: true,
+          reason: `send_failed:${sendFailureReason}`,
+          language: result.language,
+        };
+      } else {
+        aiMessages = this.buildAiMessages(result);
+        messages = [...messages, ...customerMessages, ...aiMessages];
+      }
     }
 
     // 4. 保存会话（只保存转录/描述文本，不保留原始媒体 token）
     let updatedConversationId = conversation?.id;
+    if (!context) {
+      context = {
+        aiHandling: !requiresHuman,
+        requiresHuman: !!requiresHuman,
+        reason: result.requiresHumanReason || '',
+        language: result.language,
+      };
+    }
     if (conversation) {
       await prisma.conversation.update({
         where: { id: conversation.id },
         data: {
           messages: { set: messages },
-          status: requiresHuman ? 'processing' : 'unread',
+          status: 'unread',
           lastMessageAt: new Date(),
           lastCustomerMessageAt,
+          context,
         },
       });
     } else {
@@ -256,9 +346,10 @@ class WhatsAppQueue {
         data: {
           customerId: customer.id,
           messages,
-          status: requiresHuman ? 'processing' : 'unread',
+          status: 'unread',
           lastMessageAt: new Date(),
           lastCustomerMessageAt,
+          context,
         },
       });
       updatedConversationId = created.id;
@@ -268,6 +359,133 @@ class WhatsAppQueue {
       customerId: customer.id,
       conversationId: updatedConversationId,
     }).catch((error: any) => logger.error('Workflow trigger failed', { error: error.message }));
+
+    // 5. 实时广播给所有客服
+    const wsService = getWebSocketService();
+    if (wsService && updatedConversationId) {
+      wsService.broadcastConversationUpdate(updatedConversationId, {
+        status: 'unread',
+        aiHandling: !requiresHuman,
+        requiresHuman: !!requiresHuman,
+        language: result.language,
+      });
+      if (!result.waitForCustomer) {
+        for (const m of customerMessages) {
+          wsService.broadcastNewMessage(updatedConversationId, m);
+        }
+        for (const m of aiMessages) {
+          wsService.broadcastNewMessage(updatedConversationId, m);
+        }
+      } else {
+        for (const m of customerMessages) {
+          wsService.broadcastNewMessage(updatedConversationId, m);
+        }
+      }
+      // 需要人工接管时弹通知
+      if (requiresHuman && !result.waitForCustomer) {
+        wsService.broadcastToAllAgents('conversation:needsHuman', {
+          conversationId: updatedConversationId,
+          customerId: customer.id,
+          customerPhone: customer.phoneNumber,
+          customerName: customer.name,
+          reason: (context as any)?.reason || result.requiresHumanReason || 'unknown',
+        });
+      }
+    }
+  }
+
+  private async scheduleWaitTimeout(phone: string, customerId: string, conversationId: string, waitSeconds?: number): Promise<void> {
+    if (waitSeconds === undefined) {
+      const cfg = await prisma.aiConfig.findFirst({
+        where: { purpose: 'chat', isActive: true },
+        select: { waitForCustomerMaxSeconds: true },
+      });
+      waitSeconds = cfg?.waitForCustomerMaxSeconds ?? 10;
+    }
+
+    const timeout = setTimeout(() => {
+      this.pendingWaits.delete(customerId);
+      this.sendWaitFinalReply(phone, customerId, conversationId).catch((error: any) => {
+        logger.error('Send wait final reply failed', { error: error.message, customerId, phone });
+      });
+    }, waitSeconds * 1000);
+
+    this.pendingWaits.set(customerId, timeout);
+  }
+
+  private async sendWaitFinalReply(phone: string, customerId: string, conversationId: string): Promise<void> {
+    const conversation = await prisma.conversation.findUnique({ where: { id: conversationId } });
+    if (!conversation) return;
+
+    // 如果这段时间里客户已经发了新消息，就不再发兜底回复
+    const context = (conversation.context as any) || {};
+    if (context.waitForCustomerUntil && Date.now() < context.waitForCustomerUntil) {
+      logger.info('Customer followed up before wait timeout, skipping final reply', { customerId, phone });
+      return;
+    }
+
+    const messages = (conversation.messages as any[]) || [];
+    const history = this.buildHistory(messages);
+
+    logger.info('Generating final reply after wait timeout', { customerId, phone });
+    const result = await this.chat.forceFinalReply(customerId, history, 'auto');
+
+    if (result.waitForCustomer) {
+      logger.warn('forceFinalReply still returned waitForCustomer, ignoring', { customerId, phone });
+      return;
+    }
+
+    const aiMessages = this.buildAiMessages(result);
+
+    // 先发送到 WhatsApp，成功后再写库，避免数据库里留下未送达的 AI 消息
+    let allSent = true;
+    if (result.messages && result.messages.length > 0) {
+      for (const part of result.messages) {
+        const sendResult = await this.sender.sendText(phone, part.content, conversation?.lastCustomerMessageAt || undefined);
+        if (!sendResult.sent && !sendResult.testMode) {
+          allSent = false;
+          logger.warn('Wait final reply not sent', { phone, reason: sendResult.reason });
+          break;
+        }
+      }
+    } else if (result.content) {
+      const sendResult = await this.sender.sendText(phone, result.content, conversation?.lastCustomerMessageAt || undefined);
+      if (!sendResult.sent && !sendResult.testMode) {
+        allSent = false;
+        logger.warn('Wait final reply not sent', { phone, reason: sendResult.reason });
+      }
+    }
+
+    if (!allSent) return;
+
+    const updatedMessages = [...messages, ...aiMessages];
+
+    await prisma.conversation.update({
+      where: { id: conversationId },
+      data: {
+        messages: { set: updatedMessages },
+        lastMessageAt: new Date(),
+        context: {
+          aiHandling: !result.requiresHuman,
+          requiresHuman: !!result.requiresHuman,
+          reason: result.requiresHumanReason || '',
+          language: result.language,
+        },
+      },
+    });
+
+    const wsService = getWebSocketService();
+    if (wsService) {
+      wsService.broadcastConversationUpdate(conversationId, {
+        status: 'unread',
+        aiHandling: !result.requiresHuman,
+        requiresHuman: !!result.requiresHuman,
+        language: result.language,
+      });
+      for (const m of aiMessages) {
+        wsService.broadcastNewMessage(conversationId, m);
+      }
+    }
   }
 
   private async buildMessagePart(
@@ -296,7 +514,7 @@ class WhatsAppQueue {
     }
 
     if (messageType === 'image') {
-      const caption = message.image?.caption || '[图片]';
+      const caption = message.image?.caption;
       const imageId = message.image?.id;
       if (imageId) {
         try {
@@ -304,10 +522,10 @@ class WhatsAppQueue {
           return { type: 'image', buffer, mimeType, caption, imageUrl };
         } catch (error: any) {
           logger.error('Failed to process WhatsApp image', { error: error.message, imageId });
-          return { type: 'text', content: `[图片] ${caption}` };
+          return { type: 'text', content: caption ? `[图片] ${caption}` : '[图片]' };
         }
       }
-      return { type: 'text', content: `[图片] ${caption}` };
+      return { type: 'text', content: caption ? `[图片] ${caption}` : '[图片]' };
     }
 
     if (messageType === 'document') {
@@ -318,47 +536,101 @@ class WhatsAppQueue {
     return { type: 'text', content: `[${messageType}消息]` };
   }
 
-  private buildCustomerMessage(messageId: string, messageType: string, result: any, batchSize: number): any {
-    const metadata: any = { messageType, batchSize };
-    if (result.audioUrl) metadata.audioUrl = result.audioUrl;
-    if (result.imageUrl) metadata.imageUrl = result.imageUrl;
-    if (Array.isArray(result.audioUrls)) metadata.audioUrls = result.audioUrls;
-    if (Array.isArray(result.imageUrls)) metadata.imageUrls = result.imageUrls;
+  private normalizeCustomerMessageType(messageType: string): 'text' | 'voice' | 'image' {
+    if (messageType === 'audio' || messageType === 'voice') return 'voice';
+    if (messageType === 'image') return 'image';
+    return 'text';
+  }
 
+  private buildPartCustomerMessage(part: any, messageId: string, batchSize: number): any {
     return {
       id: messageId || this.generateId(),
       from: 'customer',
-      type: messageType,
-      content: result.originalText || '[消息]',
-      contentZh: result.originalTextZh,
+      type: this.normalizeCustomerMessageType(part.type),
+      content: part.content,
+      contentZh: part.contentZh,
+      audioUrl: part.audioUrl,
+      imageUrl: part.imageUrl,
       timestamp: new Date().toISOString(),
-      metadata: { ...metadata, confidence: result.confidence },
+      read: false,
+      metadata: { batchSize, confidence: part.confidence },
     };
   }
 
-  private buildAiMessage(result: any): any {
+  private buildCustomerMessage(messageId: string, messageType: string, result: any, batchSize: number): any {
     return {
+      id: messageId || this.generateId(),
+      from: 'customer',
+      type: this.normalizeCustomerMessageType(messageType),
+      content: result.originalText || '[消息]',
+      contentZh: result.originalTextZh,
+      audioUrl: result.audioUrl,
+      imageUrl: result.imageUrl,
+      audioUrls: Array.isArray(result.audioUrls) ? result.audioUrls : undefined,
+      imageUrls: Array.isArray(result.imageUrls) ? result.imageUrls : undefined,
+      parts: result.parts,
+      timestamp: new Date().toISOString(),
+      read: false,
+      metadata: { batchSize, confidence: result.confidence },
+    };
+  }
+
+  private buildAiMessages(result: any): any[] {
+    const baseTs = Date.now();
+    const meta = {
+      intent: result.intent,
+      confidence: result.confidence,
+      toolCallCount: result.toolCallCount,
+      toolCalls: result.toolCalls,
+    };
+    if (result.messages && result.messages.length > 0) {
+      return result.messages.map((m: any, i: number) => ({
+        id: this.generateId(),
+        from: 'ai',
+        content: m.content,
+        contentZh: m.contentZh,
+        timestamp: new Date(baseTs + i).toISOString(),
+        metadata: {
+          ...meta,
+          partIndex: i,
+        },
+      }));
+    }
+    return [{
       id: this.generateId(),
       from: 'ai',
       content: result.content,
       contentZh: result.contentZh,
       timestamp: new Date().toISOString(),
-      metadata: {
-        intent: result.intent,
-        confidence: result.confidence,
-        toolCallCount: result.toolCallCount,
-      },
-    };
+      metadata: meta,
+    }];
   }
 
   private buildHistory(messages: any[]): any[] {
     if (!Array.isArray(messages)) return [];
     return messages
-      .filter((m) => m.content || m.contentZh)
-      .map((m) => ({
-        role: m.from === 'customer' ? 'user' : 'assistant',
-        content: m.content || m.contentZh || '',
-      }));
+      .filter((m) => (m.from === 'customer' || m.from === 'ai') && (m.content || m.contentZh || m.parts?.length))
+      .map((m) => {
+        let content = m.content || m.contentZh || '';
+        if (m.parts && m.parts.length > 0) {
+          content = m.parts
+            .map((p: any) => {
+              if (p.type === 'text') return p.content;
+              if (p.type === 'voice') return `[voice] ${p.content || ''}`;
+              if (p.type === 'image') {
+                const caption = p.caption ? `[caption: ${p.caption}] ` : '';
+                return `[image] ${caption}${p.content || ''}`;
+              }
+              if (p.type === 'document') return `[document] ${p.content || ''}`;
+              return p.content || '';
+            })
+            .join('\n');
+        }
+        return {
+          role: m.from === 'customer' ? 'user' : 'assistant',
+          content,
+        };
+      });
   }
 }
 

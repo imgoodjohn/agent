@@ -14,119 +14,136 @@ export interface MediaPart {
 export interface MediaTranslation {
   type: MediaPart['type'];
   originalText: string;
-  originalTextZh: string;
   confidence?: number;
   audioUrl?: string;
   imageUrl?: string;
 }
 
+interface RecognitionResult {
+  type: MediaPart['type'];
+  originalText: string;
+  confidence?: number;
+  language?: string;
+  audioUrl?: string;
+  imageUrl?: string;
+}
+
 /**
- * 独立的媒体转译 Agent：只负责把语音/图片/文档/文本转成原文+中文。
- * 它使用同一个 OpenAI-compatible endpoint 下配置的多模态/翻译模型，
- * 不处理客服逻辑，也不带工具调用。
+ * 独立的媒体识别 Agent：只负责把语音/图片/文档/文本转成原文。
+ * 中文翻译统一交给业务回复 Agent 在生成回复时一并完成，不需要单独的翻译模型。
+ * 它不处理客服逻辑，也不带工具调用。
  */
 export class MediaTranslationAgent {
-  private aiService: AIService;
+  private voiceService: AIService;
+  private imageService: AIService;
 
-  constructor() {
-    // 使用 purpose='translation' 的配置；可独立配置转译模型
-    this.aiService = new AIService('translation');
+  constructor(
+    voiceService: AIService = new AIService('voice'),
+    imageService: AIService = new AIService('image')
+  ) {
+    this.voiceService = voiceService;
+    this.imageService = imageService;
   }
 
-  async translateParts(parts: MediaPart[]): Promise<MediaTranslation[]> {
-    const results: MediaTranslation[] = [];
+  async translateParts(parts: MediaPart[], contextMessages: string[] = []): Promise<MediaTranslation[]> {
+    // 1. 批量识别（保留顺序），语音/图片/文档并行处理
+    const recognitionPromises = parts.map((part, index) =>
+      this.recognizePart(part, index, contextMessages).catch((error: any) => {
+        logger.error('Media recognition failed', { type: part.type, index, error: error.message });
+        return this.fallbackRecognition(part);
+      })
+    );
+    const recognized = await Promise.all(recognitionPromises);
 
-    for (const part of parts) {
-      try {
-        const translation = await this.translatePart(part);
-        results.push(translation);
-      } catch (error: any) {
-        logger.error('Media translation failed', { type: part.type, error: error.message });
-        results.push({
-          type: part.type,
-          originalText: part.type === 'text' ? part.content || '' : `[${part.type} translation failed]`,
-          originalTextZh: part.type === 'text' ? part.content || '' : `[${part.type} 转译失败]`,
-          confidence: 0.1,
-        });
+    // 2. 保持原顺序返回；中文翻译由业务回复 Agent 统一输出
+    return recognized.map((r) => ({
+      ...r,
+    }));
+  }
+
+  private async recognizePart(part: MediaPart, _index: number, contextMessages: string[] = []): Promise<RecognitionResult> {
+    if (part.type === 'text' && part.content) {
+      return {
+        type: 'text',
+        originalText: part.content.trim(),
+      };
+    }
+
+    if (part.type === 'voice') {
+      // 模拟场景下可能直接提供转录文本；真实 WhatsApp webhook 只会提供 buffer
+      if (part.content) {
+        return {
+          type: 'voice',
+          originalText: part.content.trim(),
+          audioUrl: part.audioUrl,
+        };
+      }
+      if (part.buffer) {
+        const { text, confidence, language } = await this.voiceService.voiceToText(
+          part.buffer,
+          part.mimeType || 'audio/ogg'
+        );
+        return {
+          type: 'voice',
+          originalText: text.trim(),
+          confidence,
+          language,
+          audioUrl: part.audioUrl,
+        };
       }
     }
 
-    return results;
-  }
-
-  private async translatePart(part: MediaPart): Promise<MediaTranslation> {
-    if (part.type === 'text' && part.content) {
-      const originalText = part.content.trim();
-      const originalTextZh = await this.translateToZh(originalText);
-      return {
-        type: 'text',
-        originalText,
-        originalTextZh,
-      };
-    }
-
-    if (part.type === 'voice' && part.buffer) {
-      const { text, confidence, language } = await this.aiService.voiceToText(part.buffer, part.mimeType || 'audio/ogg');
-      const originalText = text.trim();
-      const originalTextZh = language === 'zh' ? originalText : await this.translateToZh(originalText);
-      return {
-        type: 'voice',
-        originalText,
-        originalTextZh,
-        confidence,
-        audioUrl: part.audioUrl,
-      };
-    }
-
     if (part.type === 'image' && part.buffer) {
+      const contextBlock = contextMessages.length
+        ? `Recent customer messages (match their language/style):\n${contextMessages.slice(-3).join('\n')}\n`
+        : '';
       const systemPrompt = `You are a multilingual image description assistant.
-1. Describe the image in the language that appears most prominent in the image.
+1. Describe the image in the language used in the customer's recent messages. If no context, describe in the language most prominent in the image.
 2. Output ONLY the description text, no markdown, no JSON.
-3. Do not guess prices or stock; only describe what is visible.`;
+3. Do not guess prices or stock; only describe what is visible.
+4. The description is for reference only; the customer's own text/voice message takes precedence.
+${contextBlock}`;
       const prompt = part.caption
         ? `Describe this image. The user provided this caption: "${part.caption}".`
         : 'Describe this image in detail, including any visible product, brand, or model.';
-      const { description, confidence } = await this.aiService.describeImage(
+      const { description, confidence } = await this.imageService.describeImage(
         part.buffer,
         part.mimeType || 'image/jpeg',
         prompt,
         systemPrompt
       );
-      const originalText = description.trim();
-      const originalTextZh = await this.translateToZh(originalText);
       return {
         type: 'image',
-        originalText,
-        originalTextZh,
+        originalText: description.trim(),
         confidence,
         imageUrl: part.imageUrl,
       };
     }
 
     if (part.type === 'document') {
-      const originalText = part.content || '[document]';
-      const originalTextZh = await this.translateToZh(originalText);
       return {
         type: 'document',
-        originalText,
-        originalTextZh,
+        originalText: part.content || '[document]',
       };
     }
 
-    // Fallback for unsupported or empty parts
-    const originalText = part.content || `[${part.type} message]`;
     return {
       type: part.type,
-      originalText,
-      originalTextZh: originalText,
+      originalText: part.content || `[${part.type} message]`,
     };
   }
 
-  private async translateToZh(text: string): Promise<string> {
-    if (!text || /^[\u4e00-\u9fa5]/.test(text.trim())) {
-      return text;
-    }
-    const result = await this.aiService.translateText(text, 'zh');
-    return result.translatedText || text;
+  private fallbackRecognition(part: MediaPart): RecognitionResult {
+    const originalText =
+      part.type === 'text'
+        ? part.content || ''
+        : `[${part.type} recognition failed]`;
+    return {
+      type: part.type,
+      originalText,
+      confidence: 0.1,
+      audioUrl: part.audioUrl,
+      imageUrl: part.imageUrl,
+    };
   }
 }

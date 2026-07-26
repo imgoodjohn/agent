@@ -82,7 +82,8 @@ describe('Unified Real-time Inbox', () => {
       .set('Authorization', `Bearer ${token}`);
 
     expect(res.status).toBe(200);
-    expect(res.body.data.conversation.status).toBe('processing');
+    expect(res.body.data.conversation.status).toBe('read');
+    expect(res.body.data.conversation.assignedTo).toBeDefined();
   });
 
   it('POST /api/inbox/conversations/:id/switch-to-ai should switch to AI', async () => {

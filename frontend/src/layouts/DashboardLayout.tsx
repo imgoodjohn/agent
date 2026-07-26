@@ -64,11 +64,12 @@ export default function DashboardLayout() {
     if (!socket) return
 
     socket.on('conversation:needsHuman', (data: any) => {
-      const conversationId = data?.conversation?.id
+      const conversationId = data?.conversation?.id || data?.conversationId
+      const customerName = data?.conversation?.customer?.name || data?.customerName || ''
       addNotification({
         type: 'needsHuman',
         title: '会话需要人工接管',
-        description: data?.conversation?.customer?.name || '',
+        description: customerName,
         link: conversationId ? `/inbox?c=${conversationId}` : '/inbox',
       })
       message.warning('有会话需要人工接管')

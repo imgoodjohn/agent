@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Card, Form, Input, InputNumber, Button, message, Tabs, Divider, Switch, Typography } from 'antd'
+import { Card, Form, Input, InputNumber, Button, message, Tabs, Divider, Switch, Typography, Select } from 'antd'
 import { SaveOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import MetaAdsSettings from '../components/MetaAdsSettings'
@@ -8,12 +8,45 @@ import SystemConfigSettings from '../components/SystemConfigSettings'
 import BackupSettings from '../components/BackupSettings'
 import CronSettings from '../components/CronSettings'
 
+const AI_PURPOSES = ['chat', 'voice', 'image', 'embedding'] as const
+type AiPurpose = (typeof AI_PURPOSES)[number]
+
+const purposeLabels: Record<AiPurpose, string> = {
+  chat: '业务回复',
+  voice: '语音识别',
+  image: '图像识别',
+  embedding: 'Embedding 向量模型',
+}
+
+const purposeModelTips: Record<AiPurpose, string> = {
+  chat: '例如：gpt-4o, gpt-4o-mini',
+  voice: '例如：whisper-1（仅用于语音识别）',
+  image: '例如：gpt-4o（多模态视觉模型）',
+  embedding: '例如：text-embedding-3-small（用于知识库 RAG 向量化）',
+}
+
 export default function SettingsPage() {
-  const [aiForm] = Form.useForm()
+  const [chatForm] = Form.useForm()
+  const [voiceForm] = Form.useForm()
+  const [imageForm] = Form.useForm()
+  const [embeddingForm] = Form.useForm()
+  const aiForms: Record<AiPurpose, typeof chatForm> = {
+    chat: chatForm,
+    voice: voiceForm,
+    image: imageForm,
+    embedding: embeddingForm,
+  }
+
   const [integrationForm] = Form.useForm()
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [webhookUrl, setWebhookUrl] = useState('')
+  const [aiHasKey, setAiHasKey] = useState<Record<AiPurpose, boolean>>({
+    chat: false,
+    voice: false,
+    image: false,
+    embedding: false,
+  })
 
   // 加载配置
   const loadConfig = async () => {
@@ -21,14 +54,29 @@ export default function SettingsPage() {
     try {
       const response = await api.get('/settings/config')
 
-      if (response.aiConfig) {
-        aiForm.setFieldsValue({
-          openaiApiKey: response.aiConfig.openaiApiKey,
-          openaiModel: response.aiConfig.openaiModel,
-          customEndpoint: response.aiConfig.customEndpoint,
-          confidenceThreshold: response.aiConfig.confidenceThreshold,
-          userPrompt: response.aiConfig.userPrompt || '',
-        })
+      if (response.aiConfigs) {
+        const nextHasKey = { ...aiHasKey }
+        for (const purpose of AI_PURPOSES) {
+          const cfg = response.aiConfigs[purpose]
+          if (cfg) {
+            nextHasKey[purpose] = !!cfg.hasApiKey
+            aiForms[purpose].setFieldsValue({
+              provider: cfg.provider || 'openai',
+              apiKey: '',
+              apiUrl: cfg.apiUrl || '',
+              modelName: cfg.modelName || '',
+              audioModel: cfg.audioModel || '',
+              imageModel: cfg.imageModel || '',
+              confidenceThreshold: cfg.confidenceThreshold,
+              waitForCustomerMaxSeconds: cfg.waitForCustomerMaxSeconds ?? 10,
+              agentMode: cfg.agentMode || 'unified',
+              temperature: cfg.temperature ?? 0.7,
+              maxTokens: cfg.maxTokens ?? 1000,
+              userPrompt: cfg.userPrompt || '',
+            })
+          }
+        }
+        setAiHasKey(nextHasKey)
       }
 
       if (response.integrationConfig) {
@@ -53,13 +101,14 @@ export default function SettingsPage() {
     loadConfig()
   }, [])
 
-  // 保存 AI 配置
-  const handleSaveAI = async () => {
+  // 保存某个用途的 AI 配置
+  const handleSaveAI = async (purpose: AiPurpose) => {
     try {
-      const values = await aiForm.validateFields()
+      const values = await aiForms[purpose].validateFields()
       setSaving(true)
-      await api.put('/settings/ai-config', values)
-      message.success('AI 配置保存成功')
+      await api.put('/settings/ai-config', { purpose, ...values })
+      message.success(`${purposeLabels[purpose]} 配置保存成功`)
+      setAiHasKey((prev) => ({ ...prev, [purpose]: true }))
     } catch (error) {
       message.error('保存失败')
     } finally {
@@ -81,6 +130,155 @@ export default function SettingsPage() {
     }
   }
 
+  const renderAiForm = (purpose: AiPurpose) => {
+    const showAudioModel = purpose === 'voice'
+    const showImageModel = purpose === 'image'
+    const showWait = purpose === 'chat'
+    const showAgentMode = purpose === 'chat'
+    const showAdvanced = purpose !== 'embedding'
+
+    return (
+      <Form form={aiForms[purpose]} layout="vertical" style={{ maxWidth: 600 }}>
+        <Form.Item name="provider" label="Provider" initialValue="openai">
+          <Select
+            options={[
+              { value: 'openai', label: 'OpenAI' },
+              { value: 'custom', label: '自定义 OpenAI-compatible 端点' },
+            ]}
+          />
+        </Form.Item>
+
+        <Form.Item
+          name="apiKey"
+          label="API Key"
+          rules={[{ required: !aiHasKey[purpose], message: '请输入 API Key' }]}
+        >
+          <Input.Password
+            placeholder={aiHasKey[purpose] ? '已设置，留空保持不变' : 'sk-...'}
+          />
+        </Form.Item>
+
+        <Form.Item
+          name="apiUrl"
+          label="自定义端点（可选）"
+          tooltip="留空使用官方端点，或填入兼容 OpenAI 的第三方端点"
+        >
+          <Input placeholder="https://api.openai.com/v1" />
+        </Form.Item>
+
+        <Form.Item
+          name="modelName"
+          label="模型名称"
+          rules={[{ required: true, message: '请输入模型名称' }]}
+          tooltip={purposeModelTips[purpose]}
+        >
+          <Input placeholder={purposeModelTips[purpose]} />
+        </Form.Item>
+
+        {showAudioModel && (
+          <Form.Item
+            name="audioModel"
+            label="语音模型"
+            tooltip="Whisper 模型名称，例如 whisper-1"
+          >
+            <Input placeholder="whisper-1" />
+          </Form.Item>
+        )}
+
+        {showImageModel && (
+          <Form.Item
+            name="imageModel"
+            label="图像模型"
+            tooltip="多模态视觉模型名称，例如 gpt-4o"
+          >
+            <Input placeholder="gpt-4o" />
+          </Form.Item>
+        )}
+
+        {showAdvanced && (
+          <Form.Item
+            name="confidenceThreshold"
+            label="置信度阈值"
+            rules={[{ required: true, message: '请输入置信度阈值' }]}
+            tooltip="低于此值时自动转接人工，范围 0.0-1.0"
+          >
+            <InputNumber
+              min={0}
+              max={1}
+              step={0.05}
+              precision={2}
+              style={{ width: '100%' }}
+            />
+          </Form.Item>
+        )}
+
+        {showWait && (
+          <Form.Item
+            name="waitForCustomerMaxSeconds"
+            label="等客户回复最长秒数"
+            rules={[{ required: true, message: '请输入最长等待秒数' }]}
+            tooltip="调用 wait_for_customer 后，超过此秒数未收到客户下一条消息视为等待结束；下次消息会重新生成回复而不是继续等待。"
+          >
+            <InputNumber min={1} max={60} step={1} style={{ width: '100%' }} />
+          </Form.Item>
+        )}
+
+        {showAgentMode && (
+          <Form.Item
+            name="agentMode"
+            label="多模态处理模式"
+            tooltip="统一：由业务模型一次性识别语音/图片并生成回复，性价比高；分开：用独立语音/图像模型识别后再由业务模型回复，准确率更高但更贵。"
+          >
+            <Select options={[
+              { label: '统一（一个 Agent）', value: 'unified' },
+              { label: '分开（独立识别 + 业务回复）', value: 'separate' },
+            ]} />
+          </Form.Item>
+        )}
+
+        {showAdvanced && (
+          <>
+            <Form.Item name="temperature" label="Temperature" tooltip="采样温度，范围 0.0-2.0">
+              <InputNumber
+                min={0}
+                max={2}
+                step={0.1}
+                precision={2}
+                style={{ width: '100%' }}
+              />
+            </Form.Item>
+
+            <Form.Item name="maxTokens" label="Max Tokens" tooltip="单次回复最大 token 数">
+              <InputNumber min={1} step={100} style={{ width: '100%' }} />
+            </Form.Item>
+
+            <Form.Item
+              name="userPrompt"
+              label="自定义提示词"
+              tooltip="追加在系统提示词之后，可设定语气、风格、额外规则等"
+            >
+              <Input.TextArea
+                rows={4}
+                placeholder="例如：语气亲切活泼，优先推荐库存充足的商品，遇到价格问题请转人工。"
+              />
+            </Form.Item>
+          </>
+        )}
+
+        <Form.Item>
+          <Button
+            type="primary"
+            icon={<SaveOutlined />}
+            onClick={() => handleSaveAI(purpose)}
+            loading={saving}
+          >
+            保存 {purposeLabels[purpose]} 配置
+          </Button>
+        </Form.Item>
+      </Form>
+    )
+  }
+
   return (
     <Card loading={loading}>
       <Tabs
@@ -89,69 +287,31 @@ export default function SettingsPage() {
             key: 'ai',
             label: 'AI 配置',
             children: (
-              <Form form={aiForm} layout="vertical" style={{ maxWidth: 600 }}>
-                <Form.Item
-                  name="openaiApiKey"
-                  label="OpenAI API Key"
-                  rules={[{ required: true, message: '请输入 API Key' }]}
-                >
-                  <Input.Password placeholder="sk-..." />
-                </Form.Item>
-
-                <Form.Item
-                  name="openaiModel"
-                  label="模型名称"
-                  rules={[{ required: true, message: '请输入模型名称' }]}
-                  tooltip="例如：gpt-4o, gpt-4o-mini"
-                >
-                  <Input placeholder="gpt-4o" />
-                </Form.Item>
-
-                <Form.Item
-                  name="customEndpoint"
-                  label="自定义端点（可选）"
-                  tooltip="留空使用官方端点，或填入兼容 OpenAI 的第三方端点"
-                >
-                  <Input placeholder="https://api.openai.com/v1" />
-                </Form.Item>
-
-                <Form.Item
-                  name="confidenceThreshold"
-                  label="置信度阈值"
-                  rules={[{ required: true, message: '请输入置信度阈值' }]}
-                  tooltip="低于此值时自动转接人工，范围 0.0-1.0"
-                >
-                  <InputNumber
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    precision={2}
-                    style={{ width: '100%' }}
-                  />
-                </Form.Item>
-
-                <Form.Item
-                  name="userPrompt"
-                  label="用户自定义提示词"
-                  tooltip="追加在系统提示词之后，可设定语气、风格、额外规则等"
-                >
-                  <Input.TextArea
-                    rows={4}
-                    placeholder="例如：语气亲切活泼，优先推荐库存充足的商品，遇到价格问题请转人工。"
-                  />
-                </Form.Item>
-
-                <Form.Item>
-                  <Button
-                    type="primary"
-                    icon={<SaveOutlined />}
-                    onClick={handleSaveAI}
-                    loading={saving}
-                  >
-                    保存 AI 配置
-                  </Button>
-                </Form.Item>
-              </Form>
+              <Tabs
+                defaultActiveKey="chat"
+                items={[
+                  {
+                    key: 'chat',
+                    label: '业务回复',
+                    children: renderAiForm('chat'),
+                  },
+                  {
+                    key: 'voice',
+                    label: '语音识别',
+                    children: renderAiForm('voice'),
+                  },
+                  {
+                    key: 'image',
+                    label: '图像识别',
+                    children: renderAiForm('image'),
+                  },
+                  {
+                    key: 'embedding',
+                    label: 'Embedding 模型',
+                    children: renderAiForm('embedding'),
+                  },
+                ]}
+              />
             ),
           },
           {

@@ -12,6 +12,8 @@ interface AIConfig {
   temperature: number;
   maxTokens: number;
   confidenceThreshold: number;
+  waitForCustomerMaxSeconds: number;
+  agentMode: 'unified' | 'separate';
   userPrompt?: string;
 }
 
@@ -37,27 +39,50 @@ interface ChatResponse {
 }
 
 export class AIService {
-  private config: AIConfig | null = null;
+  private static cache = new Map<string, AIConfig>();
+  private static cacheTimestamp = new Map<string, number>();
+  private static readonly CACHE_TTL_MS = 5000;
 
-  constructor(private purpose: 'chat' | 'translation' | 'voice' = 'chat') {}
+  constructor(private purpose: 'chat' | 'translation' | 'voice' | 'image' | 'embedding' = 'chat') {}
 
-  // 强制刷新配置缓存
+  // 强制刷新当前 purpose 的配置缓存
   invalidateConfig() {
-    this.config = null;
+    AIService.cache.delete(this.purpose);
+    AIService.cacheTimestamp.delete(this.purpose);
+  }
+
+  // 强制刷新所有用途的配置缓存
+  static invalidateAll() {
+    AIService.cache.clear();
+    AIService.cacheTimestamp.clear();
   }
 
   // 获取 AI 配置（后台数据库配置优先，兼容旧环境变量字段）
+  // 如果当前 purpose 没有独立配置，自动回退到 chat 配置，实现业务互相搭配
   async getConfig(): Promise<AIConfig> {
-    if (this.config) {
-      return this.config;
+    const now = Date.now();
+    const cached = AIService.cache.get(this.purpose);
+    const cachedAt = AIService.cacheTimestamp.get(this.purpose);
+    if (cached && cachedAt && now - cachedAt < AIService.CACHE_TTL_MS) {
+      return cached;
     }
 
-    const dbConfig = await prisma.aiConfig.findFirst({
+    let dbConfig = await prisma.aiConfig.findFirst({
       where: {
         isActive: true,
         purpose: this.purpose,
       },
     });
+
+    // 语音/图像/翻译等未单独配置时，回退到业务回复（chat）配置
+    if (!dbConfig && this.purpose !== 'chat') {
+      dbConfig = await prisma.aiConfig.findFirst({
+        where: {
+          isActive: true,
+          purpose: 'chat',
+        },
+      });
+    }
 
     const isCustom = (dbConfig?.provider || 'openai') === 'custom' || !!dbConfig?.customEndpoint;
 
@@ -65,9 +90,9 @@ export class AIService {
     const apiUrl = dbConfig?.apiUrl || dbConfig?.customEndpoint || process.env.OPENAI_BASE_URL || undefined;
     const modelName = dbConfig?.modelName || dbConfig?.openaiModel || process.env.OPENAI_MODEL || 'gpt-4';
     const audioModel = dbConfig?.audioModel || process.env.OPENAI_AUDIO_MODEL || 'whisper-1';
-    const imageModel = dbConfig?.imageModel || modelName;
+    const imageModel = dbConfig?.imageModel || process.env.OPENAI_IMAGE_MODEL || modelName;
 
-    this.config = {
+    const config: AIConfig = {
       provider: isCustom ? 'custom' : 'openai',
       apiUrl,
       apiKey,
@@ -77,10 +102,78 @@ export class AIService {
       temperature: dbConfig?.temperature?.toNumber() ?? 0.7,
       maxTokens: dbConfig?.maxTokens ?? 1000,
       confidenceThreshold: dbConfig?.confidenceThreshold?.toNumber() ?? 0.7,
+      waitForCustomerMaxSeconds: dbConfig?.waitForCustomerMaxSeconds ?? 10,
+      agentMode: (dbConfig?.agentMode as 'unified' | 'separate') || 'unified',
       userPrompt: dbConfig?.userPrompt || undefined,
     };
 
-    return this.config;
+    AIService.cache.set(this.purpose, config);
+    AIService.cacheTimestamp.set(this.purpose, now);
+    return config;
+  }
+
+  // 始终使用 chat 配置的客户端（给 detect/translate 等 chat-completion 任务用）
+  private async getChatConfig(): Promise<AIConfig> {
+    const now = Date.now();
+    const cached = AIService.cache.get('chat');
+    const cachedAt = AIService.cacheTimestamp.get('chat');
+    if (cached && cachedAt && now - cachedAt < AIService.CACHE_TTL_MS) {
+      return cached;
+    }
+
+    const dbConfig = await prisma.aiConfig.findFirst({
+      where: { isActive: true, purpose: 'chat' },
+    });
+
+    const isCustom = (dbConfig?.provider || 'openai') === 'custom' || !!dbConfig?.customEndpoint;
+    const apiKey = dbConfig?.apiKey || dbConfig?.openaiApiKey || process.env.OPENAI_API_KEY || undefined;
+    const apiUrl = dbConfig?.apiUrl || dbConfig?.customEndpoint || process.env.OPENAI_BASE_URL || undefined;
+    const modelName = dbConfig?.modelName || dbConfig?.openaiModel || process.env.OPENAI_MODEL || 'gpt-4';
+    const audioModel = dbConfig?.audioModel || process.env.OPENAI_AUDIO_MODEL || 'whisper-1';
+    const imageModel = dbConfig?.imageModel || process.env.OPENAI_IMAGE_MODEL || modelName;
+
+    const config: AIConfig = {
+      provider: isCustom ? 'custom' : 'openai',
+      apiUrl,
+      apiKey,
+      modelName,
+      audioModel,
+      imageModel,
+      temperature: dbConfig?.temperature?.toNumber() ?? 0.7,
+      maxTokens: dbConfig?.maxTokens ?? 1000,
+      confidenceThreshold: dbConfig?.confidenceThreshold?.toNumber() ?? 0.7,
+      waitForCustomerMaxSeconds: dbConfig?.waitForCustomerMaxSeconds ?? 10,
+      agentMode: (dbConfig?.agentMode as 'unified' | 'separate') || 'unified',
+      userPrompt: dbConfig?.userPrompt || undefined,
+    };
+
+    AIService.cache.set('chat', config);
+    AIService.cacheTimestamp.set('chat', now);
+    return config;
+  }
+
+  private async getChatClient(): Promise<OpenAI> {
+    const config = await this.getChatConfig();
+    if (!config.apiKey) {
+      throw new Error('AI API key is not configured');
+    }
+    return new OpenAI({
+      apiKey: config.apiKey,
+      baseURL: config.apiUrl,
+      timeout: 60000,
+      maxRetries: 2,
+    });
+  }
+
+  // 检查当前 purpose 是否有独立配置（不考虑回退到 chat）
+  async hasDedicatedConfig(): Promise<boolean> {
+    const config = await prisma.aiConfig.findFirst({
+      where: {
+        isActive: true,
+        purpose: this.purpose,
+      },
+    });
+    return !!config && (!!config.modelName || !!config.openaiModel) && (!!config.apiKey || !!config.openaiApiKey || !!process.env.OPENAI_API_KEY);
   }
 
   private async getClient(): Promise<OpenAI> {
@@ -121,11 +214,19 @@ export class AIService {
 
     const message = completion.choices[0].message;
     const duration = Date.now() - startTime;
+    const usage = (completion as any).usage || {};
+    const cachedTokens =
+      usage?.prompt_tokens_details?.cached_tokens ??
+      usage?.prompt_cache_hit_tokens ??
+      0;
 
     logger.info('AI chat completed', {
       provider: config.provider,
       duration: `${duration}ms`,
       hasToolCalls: !!message.tool_calls,
+      promptTokens: usage?.prompt_tokens,
+      cachedTokens,
+      completionTokens: usage?.completion_tokens,
     });
 
     return {
@@ -134,12 +235,12 @@ export class AIService {
     };
   }
 
-  // 检测语言
+  // 检测语言（始终使用 chat 模型，避免 embedding 配置误用）
   async detectLanguage(text: string): Promise<string> {
-    const client = await this.getClient();
+    const client = await this.getChatClient();
 
     const completion = await client.chat.completions.create({
-      model: (await this.getConfig()).modelName,
+      model: (await this.getChatConfig()).modelName,
       messages: [
         {
           role: 'system',
@@ -157,8 +258,8 @@ export class AIService {
 
     const lang = (completion.choices[0].message.content || 'en').trim().toLowerCase();
 
-    const validLangs = ['en', 'zh', 'ar', 'es', 'fr', 'de', 'ja', 'ko', 'pt', 'ru'];
-    return validLangs.includes(lang) ? lang : 'en';
+    const validLangs = new Set(['en', 'zh', 'ar', 'es', 'fr', 'de', 'ja', 'ko', 'pt', 'ru', 'it', 'nl', 'tr', 'pl', 'sv', 'no', 'da', 'fi', 'hi', 'th', 'vi', 'id', 'ms', 'el', 'he', 'sq', 'az', 'bn', 'bg', 'ceb', 'hr', 'cs', 'et', 'fa', 'ha', 'haw', 'hu', 'is', 'kk', 'ky', 'la', 'lv', 'lt', 'mk', 'mn', 'ne', 'ps', 'tpi', 'ro', 'sr', 'sk', 'sl', 'so', 'sw', 'tl', 'uk', 'ur', 'uz', 'cy']);
+    return validLangs.has(lang) ? lang : 'en';
   }
 
   // 语音转文字 (Whisper / 可配置 audio model)
@@ -191,7 +292,7 @@ export class AIService {
     return { text, confidence, language };
   }
 
-  // 翻译文本
+  // 翻译文本（始终使用 chat 模型，避免 embedding 配置误用）
   async translateText(text: string, targetLanguage: string): Promise<{
     translatedText: string;
     confidence: number;
@@ -200,10 +301,10 @@ export class AIService {
       return { translatedText: text, confidence: 0.95 };
     }
 
-    const client = await this.getClient();
+    const client = await this.getChatClient();
 
     const completion = await client.chat.completions.create({
-      model: (await this.getConfig()).modelName,
+      model: (await this.getChatConfig()).modelName,
       messages: [
         {
           role: 'system',
@@ -222,6 +323,7 @@ IMPORTANT:
       ] as any,
       temperature: 0.3,
       max_tokens: 1000,
+      response_format: { type: 'json_object' },
     });
 
     try {
@@ -288,5 +390,20 @@ IMPORTANT:
     const confidence = description.length > 10 ? 0.9 : description.length > 0 ? 0.6 : 0.3;
 
     return { description, language, confidence };
+  }
+
+  // 生成文本向量（用于 RAG 检索），优先使用 embedding 专属配置
+  async createEmbedding(text: string): Promise<number[]> {
+    const hasDedicated = await this.hasDedicatedConfig();
+    const config = await this.getConfig();
+    const client = await this.getClient();
+    const model = hasDedicated
+      ? (config.modelName || process.env.OPENAI_EMBEDDING_MODEL || 'text-embedding-3-small')
+      : (process.env.OPENAI_EMBEDDING_MODEL || 'text-embedding-3-small');
+    const response = await client.embeddings.create({
+      model,
+      input: text,
+    });
+    return response.data[0].embedding;
   }
 }

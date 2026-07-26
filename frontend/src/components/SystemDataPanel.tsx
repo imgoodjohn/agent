@@ -48,8 +48,6 @@ export default function SystemDataPanel({ customerId }: { customerId: string }) 
       unread: 'red',
       read: 'blue',
       processing: 'orange',
-      resolved: 'green',
-      closed: 'default',
       pending: 'orange',
       paid: 'blue',
       shipped: 'cyan',

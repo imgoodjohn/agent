@@ -4,6 +4,8 @@ import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
 import { tagService } from '../tag.service';
 import { WorkflowService } from '../workflow.service';
+import { WhatsAppSenderService } from '../whatsappSender.service';
+import { KnowledgeBaseService } from '../knowledgeBase.service';
 
 const workflowService = new WorkflowService();
 
@@ -154,9 +156,9 @@ export class ToolExecutor {
           p.category,
           p.tags,
           p.details,
-          ts_rank_cd(product_fulltext_vector(p), ${tsQuery}) as rank
+          ts_rank_cd(to_tsvector('pg_catalog.simple', coalesce(p.name, '') || ' ' || coalesce(p.description, '') || ' ' || coalesce(p.sku, '')), ${tsQuery}) as rank
         FROM "products" p
-        WHERE product_fulltext_vector(p) @@ ${tsQuery}
+        WHERE to_tsvector('pg_catalog.simple', coalesce(p.name, '') || ' ' || coalesce(p.description, '') || ' ' || coalesce(p.sku, '')) @@ ${tsQuery}
         ORDER BY rank DESC
         LIMIT ${limit}
       `;
@@ -285,44 +287,33 @@ export class ToolExecutor {
     }
   }
 
-  // 搜索知识库
+  // 搜索知识库（向量+RAG）
   async searchKnowledgeBase(params: {
     query: string;
     category?: string;
+    type?: string;
     limit?: number;
   }): Promise<ToolResult> {
     try {
-      const { query, category, limit = 5 } = params;
-
-      logger.debug('Searching knowledge base', { query, category, limit });
-
-        const articleWhere: Prisma.KnowledgeArticleWhereInput = {
-        isPublished: true,
-        OR: [
-          { title: { contains: query, mode: Prisma.QueryMode.insensitive } },
-          { content: { contains: query, mode: Prisma.QueryMode.insensitive } },
-          { keywords: { has: query } },
-        ],
-      };
-      if (category) {
-        articleWhere.category = category;
-      }
-
-      const articles = await prisma.knowledgeArticle.findMany({
-        where: articleWhere,
-        take: limit,
-        select: {
-          id: true,
-          title: true,
-          content: true,
-          category: true,
-          keywords: true,
-        },
+      const { query, category, type, limit = 5 } = params;
+      const service = new KnowledgeBaseService();
+      const results = await service.search({
+        query,
+        category,
+        type,
+        limit,
+        minScore: 0.05,
       });
 
       return {
         success: true,
-        data: articles,
+        data: results.map((r) => ({
+          title: r.document.title,
+          type: r.document.type,
+          category: r.document.category,
+          content: r.content,
+          score: r.score,
+        })),
       };
     } catch (error: any) {
       logger.error('Knowledge base search failed', { error: error.message, params });
@@ -358,9 +349,22 @@ export class ToolExecutor {
 
       logger.debug('Creating order', { customerId, itemCount: items.length, orderType });
 
+      // 验证客户存在
+      const customer = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { phoneNumber: true },
+      });
+      if (!customer) {
+        return {
+          success: false,
+          error: `Customer ${customerId} not found`,
+        };
+      }
+
       // 验证商品库存和计算总价
       let totalAmount = 0;
-      const orderItems = [];
+      const orderItems: Array<{ productId: string; quantity: number; price: any; subtotal: number }> = [];
+      const stockDecrements: Array<{ productId: string; quantity: number }> = [];
 
       for (const item of items) {
         let product = null;
@@ -399,51 +403,45 @@ export class ToolExecutor {
           price: product.price,
           subtotal: itemTotal,
         });
+        stockDecrements.push({ productId: product.id, quantity: item.quantity });
       }
 
-      // 创建订单
+      // 创建订单并扣减库存放在同一个事务里
       const orderNumber = `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
-      // 回填客户信息
-      const customer = await prisma.customer.findUnique({
-        where: { id: customerId },
-        select: { phoneNumber: true },
-      });
-
-      const order = await prisma.order.create({
-        data: {
-          orderNumber,
-          customerId,
-          orderType,
-          totalAmount,
-          status: 'pending',
-          shippingAddress,
-          consultedSku,
-          summary,
-          phoneNumber: phoneNumber || customer?.phoneNumber,
-          notes,
-          items: orderItems.length > 0 ? { create: orderItems } : undefined,
-        },
-        include: {
-          items: {
-            include: {
-              product: true,
-            },
-          },
-        },
-      });
-
-      // 更新库存
-      for (const item of items) {
-        await prisma.product.update({
-          where: { id: item.productId },
+      const order = await prisma.$transaction(async (tx) => {
+        const created = await tx.order.create({
           data: {
-            stock: {
-              decrement: item.quantity,
+            orderNumber,
+            customerId,
+            orderType,
+            totalAmount,
+            status: 'pending',
+            shippingAddress,
+            consultedSku,
+            summary,
+            phoneNumber: phoneNumber || customer?.phoneNumber,
+            notes,
+            items: orderItems.length > 0 ? { create: orderItems } : undefined,
+          },
+          include: {
+            items: {
+              include: {
+                product: true,
+              },
             },
           },
         });
-      }
+
+        for (const { productId, quantity } of stockDecrements) {
+          await tx.product.update({
+            where: { id: productId },
+            data: { stock: { decrement: quantity } },
+          });
+        }
+
+        return created;
+      });
 
       workflowService.trigger('order_created', { customerId, orderId: order.id }).catch((error: any) => {
         logger.error('Workflow trigger failed', { error: error.message });
@@ -491,7 +489,7 @@ export class ToolExecutor {
 
       const internalPrefixes = ['intent:', '意向：', 'sku:', 'sku：', 'phone:', '电话：', 'time:', '时间：'];
       if (!allowInternal && internalPrefixes.some((p) => tag.toLowerCase().startsWith(p.toLowerCase()))) {
-        return { success: false, error: `Tags like ${internalPrefixes.join('/')} are extracted automatically. Use add_customer_tag for custom tags only.` };
+        return { success: false, error: 'Tags starting with intent:/sku:/phone:/time: are reserved for system-managed data. Use update_customer_info for contact details, and add_customer_tag for custom business tags only.' };
       }
 
       logger.debug('Adding customer tag', { customerId, tag });
@@ -539,7 +537,7 @@ export class ToolExecutor {
     }
   }
 
-  // 更新客户标签
+  // 更新客户标签：若目标标签不在当前客户标签中，返回错误并提示先 list
   async updateCustomerTag(params: {
     customerId: string;
     oldTag: string;
@@ -547,18 +545,39 @@ export class ToolExecutor {
   }): Promise<ToolResult> {
     try {
       const { customerId, oldTag, newTag } = params;
-      const customer = await prisma.customer.findUnique({ where: { id: customerId } });
+      const customer = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { tags: true },
+      });
       if (!customer) return { success: false, error: 'Customer not found' };
 
-      const oldTagId = await tagService.resolveTagId(oldTag);
-      if (!oldTagId) return { success: false, error: 'Tag not found' };
+      const currentTagIds = [...new Set((customer.tags || []) as string[])];
+      const normalizedOld = oldTag.trim().toLowerCase();
 
-      const tags = customer.tags || [];
-      const index = tags.indexOf(oldTagId);
-      if (index === -1) return { success: false, error: 'Tag not found' };
+      // 优先按 id 匹配；若是名称，需要读取当前客户标签定义来比对
+      let matchedId = currentTagIds.find((id) => id.toLowerCase() === normalizedOld);
+      if (!matchedId) {
+        const currentTags = await prisma.tag.findMany({
+          where: { id: { in: currentTagIds } },
+          select: { id: true, name: true },
+        });
+        matchedId = currentTags.find((t) => t.name.toLowerCase() === normalizedOld)?.id;
+      }
+
+      if (!matchedId) {
+        return {
+          success: false,
+          error: `Tag "${oldTag}" not found on this customer. Call list_customer_tags first, then retry update_customer_tag.`,
+        };
+      }
 
       const newTagIds = await tagService.ensureTags([newTag]);
-      tags[index] = newTagIds[0];
+      const newTagId = newTagIds[0];
+      if (newTagId === matchedId) {
+        return { success: true, data: { tags: currentTagIds } };
+      }
+
+      const tags = currentTagIds.map((id) => (id === matchedId ? newTagId : id));
       const updated = await prisma.customer.update({
         where: { id: customerId },
         data: { tags: { set: [...new Set(tags)] } },
@@ -570,20 +589,39 @@ export class ToolExecutor {
     }
   }
 
-  // 删除客户标签
+  // 删除客户标签：若目标标签不在当前客户标签中，返回错误并提示先 list
   async deleteCustomerTag(params: {
     customerId: string;
     tag: string;
   }): Promise<ToolResult> {
     try {
       const { customerId, tag } = params;
-      const customer = await prisma.customer.findUnique({ where: { id: customerId } });
+      const customer = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { tags: true },
+      });
       if (!customer) return { success: false, error: 'Customer not found' };
 
-      const tagId = await tagService.resolveTagId(tag);
-      if (!tagId) return { success: false, error: 'Tag not found' };
+      const currentTagIds = [...new Set((customer.tags || []) as string[])];
+      const normalizedTag = tag.trim().toLowerCase();
 
-      const tags = (customer.tags || []).filter((t) => t !== tagId);
+      let matchedId = currentTagIds.find((id) => id.toLowerCase() === normalizedTag);
+      if (!matchedId) {
+        const currentTags = await prisma.tag.findMany({
+          where: { id: { in: currentTagIds } },
+          select: { id: true, name: true },
+        });
+        matchedId = currentTags.find((t) => t.name.toLowerCase() === normalizedTag)?.id;
+      }
+
+      if (!matchedId) {
+        return {
+          success: false,
+          error: `Tag "${tag}" not found on this customer. Call list_customer_tags first, then retry delete_customer_tag.`,
+        };
+      }
+
+      const tags = currentTagIds.filter((id) => id !== matchedId);
       const updated = await prisma.customer.update({
         where: { id: customerId },
         data: { tags: { set: tags } },
@@ -724,7 +762,7 @@ export class ToolExecutor {
     }
   }
 
-  // 写入/更新客户 Agent 记忆
+  // 写入/更新客户 Agent 记忆（memoryId 更新时先 read 校验归属）
   async updateCustomerMemory(params: {
     customerId: string;
     content: string;
@@ -732,21 +770,207 @@ export class ToolExecutor {
     tags?: string[];
   }): Promise<ToolResult> {
     try {
-      const { customerId, content, memoryId, tags = [] } = params;
+      const { customerId, content, memoryId, tags } = params;
       if (!content) return { success: false, error: 'content is required' };
       if (memoryId) {
+        const existing = await prisma.customerMemory.findUnique({ where: { id: memoryId } });
+        if (!existing || existing.customerId !== customerId) {
+          return {
+            success: false,
+            error: `Memory ${memoryId} not found for this customer. Call get_customer_memory first.`,
+          };
+        }
+        const mergedTags = tags !== undefined ? tags : existing.tags;
         const updated = await prisma.customerMemory.update({
           where: { id: memoryId },
-          data: { content, tags },
+          data: { content, tags: mergedTags },
         });
         return { success: true, data: updated };
       }
       const created = await prisma.customerMemory.create({
-        data: { customerId, content, tags, source: 'agent' },
+        data: { customerId, content, tags: tags || [], source: 'agent' },
       });
       return { success: true, data: created };
     } catch (error: any) {
       logger.error('Update customer memory failed', { error: error.message, params });
+      return { success: false, error: error.message };
+    }
+  }
+
+  // 发送产品图片到客户 WhatsApp
+  async sendProductImage(params: {
+    customerId: string;
+    productId?: string;
+    sku?: string;
+    query?: string;
+    caption?: string;
+  }): Promise<ToolResult> {
+    try {
+      const { customerId, productId, sku, query, caption } = params;
+      let product: any = null;
+      if (productId) {
+        product = await prisma.product.findUnique({ where: { id: productId } });
+      }
+      if (!product && sku) {
+        product = await prisma.product.findFirst({ where: { sku } });
+      }
+      if (!product && query) {
+        product = await prisma.product.findFirst({
+          where: { name: { contains: query, mode: Prisma.QueryMode.insensitive } },
+        });
+      }
+      if (!product) {
+        return { success: false, error: 'Product not found' };
+      }
+      if (!product.imageUrl) {
+        return { success: false, error: 'Product has no image' };
+      }
+
+      const customer = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { phoneNumber: true },
+      });
+      if (!customer?.phoneNumber) {
+        return { success: false, error: 'Customer phone number not found' };
+      }
+
+      const sender = new WhatsAppSenderService();
+      const result = await sender.sendImage(customer.phoneNumber, product.imageUrl, caption || product.name, new Date());
+      const isTestMode = (result as any).testMode === true;
+      return { success: result.sent || isTestMode, data: { productId: product.id, imageUrl: product.imageUrl, ...result } };
+    } catch (error: any) {
+      logger.error('Send product image failed', { error: error.message, params });
+      return { success: false, error: error.message };
+    }
+  }
+
+  // 等待客户继续输入（默认最多 1 次，超过最大等待秒数后重置）
+  async waitForCustomer(params: { customerId: string; reason?: string; maxCount?: number; maxSeconds?: number }): Promise<ToolResult> {
+    try {
+      const { customerId, reason, maxCount, maxSeconds } = params;
+      const customer = await prisma.customer.findUnique({ where: { id: customerId }, select: { phoneNumber: true } });
+      if (!customer?.phoneNumber) {
+        return { success: false, error: 'Customer not found' };
+      }
+
+      let conversation = await prisma.conversation.findFirst({
+        where: { customerId },
+        orderBy: { lastMessageAt: 'desc' },
+      });
+
+      const context = (conversation?.context as any) || {};
+      const now = Date.now();
+      const limit = maxCount || 1;
+
+      // 如果上一次等待已超过最大等待秒数，说明客户没有继续，重置计数
+      if (context.waitForCustomerUntil && now > context.waitForCustomerUntil) {
+        context.waitForCustomerCount = 0;
+      }
+
+      const count = (context.waitForCustomerCount || 0) + 1;
+
+      if (count > limit) {
+        return {
+          success: false,
+          error: `You have already waited ${limit} time(s). You must provide a final reply or ask a clarifying question now.`,
+        };
+      }
+
+      context.waitForCustomerCount = count;
+      context.waitForCustomerUntil = now + (maxSeconds || 10) * 1000;
+
+      if (!conversation) {
+        conversation = await prisma.conversation.create({
+          data: {
+            customerId,
+            messages: [],
+            context,
+            status: 'unread',
+          },
+        });
+      } else {
+        await prisma.conversation.update({ where: { id: conversation.id }, data: { context } });
+      }
+
+      return { success: true, data: { waitForCustomer: true, count, reason, maxSeconds: maxSeconds || 10 } };
+    } catch (error: any) {
+      logger.error('Wait for customer failed', { error: error.message, params });
+      return { success: false, error: error.message };
+    }
+  }
+
+  // 读取客户信息（修改前必须先 read）
+  async getCustomerInfo(params: { customerId: string }): Promise<ToolResult> {
+    try {
+      const { customerId } = params;
+      const customer = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { id: true, name: true, phoneNumber: true, email: true, notes: true, tags: true, createdAt: true },
+      });
+      if (!customer) return { success: false, error: 'Customer not found' };
+      return { success: true, data: customer };
+    } catch (error: any) {
+      logger.error('Get customer info failed', { error: error.message, params });
+      return { success: false, error: error.message };
+    }
+  }
+
+  // 更新客户信息（先 get_customer_info 读当前资料，再合并）
+  async updateCustomerInfo(params: {
+    customerId: string;
+    name?: string;
+    email?: string;
+    phoneNumber?: string;
+    notes?: string;
+  }): Promise<ToolResult> {
+    try {
+      const { customerId, name, email, phoneNumber, notes } = params;
+      const existing = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { name: true, phoneNumber: true, email: true, notes: true },
+      });
+      if (!existing) return { success: false, error: 'Customer not found' };
+
+      const data: any = {};
+      if (name !== undefined && name.trim()) data.name = name.trim();
+      if (email !== undefined && email.trim()) data.email = email.trim();
+
+      if (notes !== undefined) {
+        const trimmedNotes = notes.trim();
+        const currentNotes = existing.notes || '';
+        if (trimmedNotes && !currentNotes.includes(trimmedNotes)) {
+          data.notes = currentNotes ? `${currentNotes}\n${trimmedNotes}` : trimmedNotes;
+        }
+      }
+
+      if (phoneNumber !== undefined && phoneNumber.trim()) {
+        const normalized = phoneNumber.trim();
+        const digits = normalized.replace(/\D/g, '');
+        if (digits.length >= 7 && digits.length <= 15) {
+          const conflict = await prisma.customer.findFirst({
+            where: { phoneNumber: normalized, id: { not: customerId } },
+          });
+          if (conflict) {
+            const extra = `备用电话: ${normalized}`;
+            data.notes = data.notes ? `${data.notes}\n${extra}` : `${existing.notes || ''}\n${extra}`.trim();
+          } else {
+            data.phoneNumber = normalized;
+          }
+        }
+      }
+
+      if (Object.keys(data).length === 0) {
+        return { success: true, data: { message: 'No fields to update' } };
+      }
+
+      const updated = await prisma.customer.update({
+        where: { id: customerId },
+        data,
+        select: { id: true, name: true, phoneNumber: true, email: true, notes: true },
+      });
+      return { success: true, data: updated };
+    } catch (error: any) {
+      logger.error('Update customer info failed', { error: error.message, params });
       return { success: false, error: error.message };
     }
   }
@@ -780,8 +1004,18 @@ export class ToolExecutor {
         return this.getCustomerMemory(params);
       case 'update_customer_memory':
         return this.updateCustomerMemory(params);
+      case 'search_knowledge':
+        return this.searchKnowledgeBase(params);
       case 'search_external_network':
         return this.searchExternalNetwork(params);
+      case 'send_product_image':
+        return this.sendProductImage(params);
+      case 'wait_for_customer':
+        return this.waitForCustomer(params);
+      case 'get_customer_info':
+        return this.getCustomerInfo(params);
+      case 'update_customer_info':
+        return this.updateCustomerInfo(params);
       default:
         return {
           success: false,

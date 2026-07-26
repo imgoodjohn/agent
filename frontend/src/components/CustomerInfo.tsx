@@ -20,10 +20,9 @@ import {
   UserOutlined,
   ClockCircleOutlined,
   IdcardOutlined,
-  TagsOutlined,
 } from '@ant-design/icons'
-import dayjs from 'dayjs'
 import api from '../utils/api'
+import { formatLocalTime } from '../utils/time'
 import CustomerTags from './CustomerTags'
 import SystemDataPanel from './SystemDataPanel'
 
@@ -110,7 +109,7 @@ export default function CustomerInfo({ customerId }: { customerId: string }) {
           )}
           {customer.createdAt && (
             <Descriptions.Item label={<Space size={4}><ClockCircleOutlined />注册时间</Space>}>
-              {dayjs(customer.createdAt).format('YYYY-MM-DD HH:mm')}
+              {formatLocalTime(customer.createdAt, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZoneName: undefined })}
             </Descriptions.Item>
           )}
         </Descriptions>
@@ -118,8 +117,8 @@ export default function CustomerInfo({ customerId }: { customerId: string }) {
         {customer.tags && customer.tags.length > 0 && (
           <>
             <Divider style={{ margin: '12px 0' }} />
-            <Space size={4}><TagsOutlined />标签</Space>
-            <div style={{ marginTop: 8 }}><CustomerTags tags={customer.tags} showIcon /></div>
+            <Space size={4}>客户标签</Space>
+            <div style={{ marginTop: 8 }}><CustomerTags tags={customer.tags} /></div>
           </>
         )}
       </Card>
@@ -188,7 +187,7 @@ export default function CustomerInfo({ customerId }: { customerId: string }) {
                   <Space>
                     {memory.tags?.map((t) => <Tag key={t}>{t}</Tag>)}
                     <span style={{ fontSize: 12, color: '#999' }}>
-                      {dayjs(memory.createdAt).format('MM-DD HH:mm')}
+                      {formatLocalTime(memory.createdAt, { year: undefined, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZoneName: undefined })}
                     </span>
                   </Space>
                 }
