@@ -487,6 +487,24 @@
 - **修复**: 改用本地 `detectTextLanguage` 检测描述语言，零额外 LLM 调用。
 - **状态**: 已修复
 
+### 80. 知识库文档/查询语言检测仍回退到系统 LLM
+- **位置**: `src/services/knowledgeBase.service.ts` `detectDocumentLanguage` / `detectQueryLanguage`
+- **现象**: 文档上传和 RAG 查询语言检测优先调用 `aiService.detectLanguage`，再做本地启发式回退，仍是系统层 LLM 检测。
+- **修复**: `detectDocumentLanguage` 与 `detectQueryLanguage` 直接返回本地 `detectTextLanguage`，不再调用 LLM。
+- **状态**: 已修复
+
+### 81. `POST /api/translate/detect` 仍走系统 LLM 检测
+- **位置**: `src/controllers/translation.controller.ts`
+- **现象**: 独立语言检测接口使用 `aiService.detectLanguage`，与全站本地检测策略不一致。
+- **修复**: 改为调用本地 `detectTextLanguage`。
+- **状态**: 已修复
+
+### 82. WhatsApp 队列 `buildHistory` 未限制历史长度
+- **位置**: `src/services/queue/messageQueue.ts`
+- **现象**: 会话消息不断增长时会将全部历史传给大模型，可能导致 token 超限和响应质量下降。
+- **修复**: `buildHistory` 过滤后 `.slice(-20)`，仅保留最近 20 条有效消息。
+- **状态**: 已修复
+
 ## 验证记录
 
 - 2026-07-26: `npx tsc --noEmit` 通过；`npm test` 89/89 通过；`frontend npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
