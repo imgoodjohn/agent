@@ -535,12 +535,18 @@ export const switchToAI = async (
   try {
     const { id } = req.params;
 
+    const existing = await prisma.conversation.findUnique({
+      where: { id },
+      select: { context: true },
+    });
+    const prevContext = (existing?.context as any) || {};
+
     const conversation = await prisma.conversation.update({
       where: { id },
       data: {
         status: 'read',
         assignedTo: null, // 取消人工分配
-        context: { aiHandling: true, requiresHuman: false },
+        context: { ...prevContext, aiHandling: true, requiresHuman: false },
       },
       include: {
         customer: {
@@ -558,6 +564,16 @@ export const switchToAI = async (
       conversationId: id,
       userId: req.userId,
     });
+
+    const ws = getWebSocketService();
+    if (ws) {
+      ws.broadcastConversationUpdate(id, {
+        status: 'read',
+        assignedTo: null,
+        aiHandling: true,
+        requiresHuman: false,
+      });
+    }
 
     res.json({
       status: 'success',
@@ -737,6 +753,11 @@ export const markConversationRead = async (
       conversationId: id,
       userId: req.userId,
     });
+
+    const ws = getWebSocketService();
+    if (ws) {
+      ws.broadcastConversationUpdate(id, { status: 'read' });
+    }
 
     res.json({
       status: 'success',

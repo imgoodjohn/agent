@@ -115,10 +115,10 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
 
     setSending(true)
     try {
-      await api.post('/ai/chat', {
-        customerId: conversation.customer.id,
-        message: inputValue,
+      await api.post('/messages', {
         conversationId: conversation.id,
+        content: inputValue,
+        sender: 'agent',
       })
       setInputValue('')
     } catch (error) {
@@ -353,15 +353,17 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                     )}
 
                     {showContent && part.contentZh && part.contentZh !== part.content && !isPlaceholder(part.contentZh) && (
-                      <Popover
-                        content={<div style={{ maxWidth: 300, whiteSpace: 'pre-wrap' }}>{part.contentZh}</div>}
-                        title="中文翻译"
-                        trigger="click"
-                      >
-                        <Button type="link" size="small" icon={<GlobalOutlined />} style={{ padding: 0, height: 'auto' }}>
-                          翻译
-                        </Button>
-                      </Popover>
+                      <div style={{ textAlign: 'right', marginTop: 4 }}>
+                        <Popover
+                          content={<div style={{ maxWidth: 300, whiteSpace: 'pre-wrap' }}>{part.contentZh}</div>}
+                          title="中文翻译"
+                          trigger="click"
+                        >
+                          <Button type="link" size="small" icon={<GlobalOutlined />} style={{ padding: 0, height: 'auto', color: '#52c41a' }}>
+                            翻译
+                          </Button>
+                        </Popover>
+                      </div>
                     )}
                   </div>
                 )

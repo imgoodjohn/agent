@@ -173,9 +173,14 @@ export default function InboxPage() {
 
     // 会话更新
     socket.on('conversation:updated', ({ update }: any) => {
-      if (update.takenOver) {
+      if (update.takenOver && update.agentName) {
         message.info(`会话已被 ${update.agentName} 接管`)
-        loadConversations()
+      }
+      loadConversations()
+      if (selectedConversation && update && selectedConversation.id === update.conversationId) {
+        setSelectedConversation((prev) =>
+          prev ? { ...prev, status: update.status || prev.status, context: { ...prev.context, ...update } } : null
+        )
       }
     })
 

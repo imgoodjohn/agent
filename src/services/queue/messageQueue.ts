@@ -5,6 +5,7 @@ import { ChatService } from '../ai/chatService';
 import { WhatsAppSenderService } from '../whatsappSender.service';
 import { WhatsAppMediaService } from '../whatsapp/mediaService';
 import { WorkflowService } from '../workflow.service';
+import { getWebSocketService } from '../websocket.service';
 
 type WhatsAppJob =
   | {
@@ -260,12 +261,13 @@ class WhatsAppQueue {
     }
 
     // 如果 AI 判断客户还没说完，只保存客户消息，不回复，等超时后自动生成最终回复
+    let aiMessages: any[] = [];
     if (result.waitForCustomer) {
       logger.info('AI waiting for more customer input', { customerId: customer.id, phone });
       messages = [...messages, ...customerMessages];
       this.scheduleWaitTimeout(phone, customer.id, conversation.id);
     } else {
-      const aiMessages = this.buildAiMessages(result);
+      aiMessages = this.buildAiMessages(result);
       messages = [...messages, ...customerMessages, ...aiMessages];
 
       if (result.messages && result.messages.length > 0) {
@@ -285,6 +287,7 @@ class WhatsAppQueue {
           aiHandling: !requiresHuman,
           requiresHuman: !!requiresHuman,
           reason: result.requiresHumanReason || '',
+          language: result.language,
         };
     if (conversation) {
       await prisma.conversation.update({
@@ -315,6 +318,29 @@ class WhatsAppQueue {
       customerId: customer.id,
       conversationId: updatedConversationId,
     }).catch((error: any) => logger.error('Workflow trigger failed', { error: error.message }));
+
+    // 5. 实时广播给所有客服
+    const wsService = getWebSocketService();
+    if (wsService && updatedConversationId) {
+      wsService.broadcastConversationUpdate(updatedConversationId, {
+        status: 'unread',
+        aiHandling: !requiresHuman,
+        requiresHuman: !!requiresHuman,
+        language: result.language,
+      });
+      if (!result.waitForCustomer) {
+        for (const m of customerMessages) {
+          wsService.broadcastNewMessage(updatedConversationId, m);
+        }
+        for (const m of aiMessages) {
+          wsService.broadcastNewMessage(updatedConversationId, m);
+        }
+      } else {
+        for (const m of customerMessages) {
+          wsService.broadcastNewMessage(updatedConversationId, m);
+        }
+      }
+    }
   }
 
   private async scheduleWaitTimeout(phone: string, customerId: string, conversationId: string): Promise<void> {
@@ -368,9 +394,23 @@ class WhatsAppQueue {
           aiHandling: !result.requiresHuman,
           requiresHuman: !!result.requiresHuman,
           reason: result.requiresHumanReason || '',
+          language: result.language,
         },
       },
     });
+
+    const wsService = getWebSocketService();
+    if (wsService) {
+      wsService.broadcastConversationUpdate(conversationId, {
+        status: 'unread',
+        aiHandling: !result.requiresHuman,
+        requiresHuman: !!result.requiresHuman,
+        language: result.language,
+      });
+      for (const m of aiMessages) {
+        wsService.broadcastNewMessage(conversationId, m);
+      }
+    }
 
     if (result.messages && result.messages.length > 0) {
       for (const part of result.messages) {

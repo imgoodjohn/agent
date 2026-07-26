@@ -86,6 +86,7 @@ class AIController {
         aiHandling: !result.requiresHuman,
         requiresHuman: !!result.requiresHuman,
         reason: result.requiresHumanReason || '',
+        language: result.language,
       };
       if (conversation) {
         // 更新现有会话
@@ -128,7 +129,7 @@ class AIController {
           data: {
             status: 'unread',
             assignedTo: null, // 未分配，等待客服接管
-            context: { aiHandling: false, requiresHuman: true, reason: result.requiresHumanReason || '' },
+            context: { aiHandling: false, requiresHuman: true, reason: result.requiresHumanReason || '', language: result.language },
           },
           include: {
             customer: {

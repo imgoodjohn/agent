@@ -6,6 +6,9 @@ import { AppError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
 import { t } from '../utils/i18n';
 import { logger } from '../utils/logger';
+import { AIService } from '../services/ai/aiService';
+import { WhatsAppSenderService } from '../services/whatsappSender.service';
+import { getWebSocketService } from '../services/websocket.service';
 
 // Validation schemas
 const sendMessageSchema = z.object({
@@ -28,18 +31,75 @@ export const sendMessage = async (
     // Get conversation
     const conversation = await prisma.conversation.findUnique({
       where: { id: conversationId },
+      include: {
+        customer: {
+          select: { id: true, phoneNumber: true },
+        },
+      },
     });
 
     if (!conversation) {
       throw new AppError(404, t('errors.conversation_not_found'));
     }
 
+    let finalContent = content;
+    let contentZh = content;
+    let messageLanguage = 'zh';
+
+    // 人工消息自动翻译为客户语言，并保留中文翻译供后台显示
+    if (sender === 'agent' && conversation.customer?.phoneNumber) {
+      try {
+        const aiService = new AIService('translation');
+        const convContext = (conversation.context as any) || {};
+
+        let targetLanguage = convContext.language;
+        if (!targetLanguage) {
+          const messages = (conversation.messages as any[]) || [];
+          const lastCustomer = [...messages]
+            .reverse()
+            .find((m: any) => m.from === 'customer' && m.content);
+          if (lastCustomer) {
+            targetLanguage = await aiService.detectLanguage(lastCustomer.content);
+          }
+        }
+        targetLanguage = targetLanguage || 'en';
+
+        const sourceLanguage = await aiService.detectLanguage(content);
+        messageLanguage = targetLanguage;
+
+        if (sourceLanguage !== targetLanguage) {
+          const { translatedText } = await aiService.translateText(content, targetLanguage);
+          finalContent = translatedText;
+        }
+
+        if (targetLanguage === 'zh') {
+          contentZh = finalContent;
+        } else if (sourceLanguage === 'zh') {
+          contentZh = content;
+        } else {
+          const { translatedText: zhText } = await aiService.translateText(content, 'zh');
+          contentZh = zhText;
+        }
+
+        // 通过 WhatsApp 发送给客户
+        const senderService = new WhatsAppSenderService();
+        await senderService.sendText(conversation.customer.phoneNumber, finalContent);
+      } catch (error: any) {
+        logger.error('Agent message translation or send failed', {
+          conversationId,
+          error: error.message,
+        });
+      }
+    }
+
     // Append message to conversation
     const messages = conversation.messages as any[];
     const newMessage = {
       id: randomUUID(),
-      content,
-      sender,
+      from: sender,
+      content: finalContent,
+      contentZh,
+      language: messageLanguage,
       timestamp: new Date().toISOString(),
       context: context || {},
       tags: tags || [],
@@ -52,6 +112,8 @@ export const sendMessage = async (
       where: { id: conversationId },
       data: {
         messages: messages as any,
+        lastMessageAt: new Date(),
+        status: sender === 'agent' ? 'read' : 'unread',
       },
       include: {
         customer: {
@@ -63,6 +125,16 @@ export const sendMessage = async (
         },
       },
     });
+
+    // 实时广播给所有客服
+    const wsService = getWebSocketService();
+    if (wsService) {
+      wsService.broadcastNewMessage(conversation.id, newMessage);
+      wsService.broadcastConversationUpdate(conversation.id, {
+        status: sender === 'agent' ? 'read' : 'unread',
+        from: sender,
+      });
+    }
 
     logger.info('Message sent', {
       conversationId,

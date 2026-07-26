@@ -84,10 +84,15 @@ export const takeOverConversation = async (
       }),
     ]);
 
+    const existing = await prisma.conversation.findUnique({
+      where: { id },
+      select: { context: true },
+    });
+    const prevContext = (existing?.context as any) || {};
     await prisma.conversation.update({
       where: { id },
       data: {
-        context: { aiHandling: false, requiresHuman: false },
+        context: { ...prevContext, aiHandling: false, requiresHuman: false },
       },
     });
 
@@ -104,8 +109,10 @@ export const takeOverConversation = async (
     if (wsService) {
       // 通知所有客服：该会话已被接管（从待接管列表移除）
       wsService.broadcastConversationUpdate(id, {
-        status: 'processing',
+        status: 'read',
         assignedTo: userId,
+        aiHandling: false,
+        requiresHuman: false,
         takenOver: true,
         agentName,
       });
