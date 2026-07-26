@@ -124,8 +124,8 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
         sender: 'agent',
       })
       setInputValue('')
-    } catch (error) {
-      message.error('发送失败')
+    } catch (error: any) {
+      message.error(error?.response?.data?.message || '发送失败')
     } finally {
       setSending(false)
     }
@@ -414,7 +414,7 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
       styles={{ header: { flexShrink: 0 }, body: { flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', padding: 0 } }}
       extra={
         <Space>
-          {!conversation.assignedTo && conversation.status === 'processing' && (
+          {!conversation.assignedTo && (
             <Button
               type="primary"
               icon={<UserOutlined />}
