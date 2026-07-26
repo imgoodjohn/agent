@@ -9,7 +9,6 @@ import { logger } from '../utils/logger';
 import { AIService } from '../services/ai/aiService';
 import { WhatsAppSenderService } from '../services/whatsappSender.service';
 import { getWebSocketService } from '../services/websocket.service';
-import { detectTextLanguage } from '../services/knowledgeBase.service';
 
 // Validation schemas
 const sendMessageSchema = z.object({
@@ -20,15 +19,15 @@ const sendMessageSchema = z.object({
   tags: z.array(z.string()).optional(),
 });
 
-// 从最近客户消息采样，本地判断目标语言
-function detectCustomerLanguage(messages: any[]): string {
+// 从最近客户消息采样，让 AI 判断目标语言
+async function detectCustomerLanguage(messages: any[], aiService: AIService): Promise<string> {
   const samples = messages
     .filter((m: any) => m.from === 'customer' && m.content && !m.content?.startsWith('['))
     .slice(-5)
     .map((m: any) => m.content)
     .join('\n---\n');
   if (!samples.trim()) return 'en';
-  return detectTextLanguage(samples);
+  return aiService.detectLanguage(samples);
 }
 
 // Send message to customer
@@ -77,8 +76,8 @@ export const sendMessage = async (
       const aiService = new AIService('translation');
       const messages = (conversation.messages as any[]) || [];
 
-      const targetLanguage = detectCustomerLanguage(messages);
-      const sourceLanguage = detectTextLanguage(content);
+      const targetLanguage = await detectCustomerLanguage(messages, aiService);
+      const sourceLanguage = await aiService.detectLanguage(content);
       messageLanguage = targetLanguage;
 
       if (sourceLanguage !== targetLanguage) {

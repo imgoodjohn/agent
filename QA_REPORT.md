@@ -475,12 +475,6 @@
 - **修复**: 强制使用 `chatService` 注入的 `customerId`，按 `customerId` 查询订单；如果传 `orderId`，额外校验 `id` 属于该客户。返回结果中不再带出 `customer` 对象。
 - **状态**: 已修复
 
-### 78. `POST /api/messages` 仍调用系统 LLM `detectLanguage` 做客服消息翻译
-- **位置**: `src/controllers/message.controller.ts` `sendMessage`
-- **现象**: 人工发消息时通过 `aiService.detectLanguage` 判断客服输入语言和客户目标语言，这是系统层 LLM 调用，与「语言由业务 agent 自己识别」不一致，且增加失败/费用风险。
-- **修复**: 改用本地 `detectTextLanguage` 检测源语言与目标语言，保留 `aiService.translateText` 只在需要翻译时调用。
-- **状态**: 已修复
-
 ## 验证记录
 
 - 2026-07-26: `npx tsc --noEmit` 通过；`npm test` 89/89 通过；`frontend npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
