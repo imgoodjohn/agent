@@ -548,6 +548,7 @@ export const switchToAI = async (
       data: {
         status: 'read',
         assignedTo: null, // 取消人工分配
+        context: { aiHandling: true, requiresHuman: false },
       },
       include: {
         customer: {

@@ -82,6 +82,11 @@ class AIController {
         },
       };
 
+      const context = {
+        aiHandling: !result.requiresHuman,
+        requiresHuman: !!result.requiresHuman,
+        reason: result.requiresHumanReason || '',
+      };
       if (conversation) {
         // 更新现有会话
         conversation = await prisma.conversation.update({
@@ -93,6 +98,7 @@ class AIController {
             status: result.requiresHuman ? 'processing' : 'read',
             lastMessageAt: new Date(),
             lastCustomerMessageAt: new Date(),
+            context,
           },
         });
       } else {
@@ -104,6 +110,7 @@ class AIController {
             status: result.requiresHuman ? 'processing' : 'read',
             lastMessageAt: new Date(),
             lastCustomerMessageAt: new Date(),
+            context,
           },
         });
       }
@@ -121,6 +128,7 @@ class AIController {
           data: {
             status: 'processing',
             assignedTo: null, // 未分配，等待客服接管
+            context: { aiHandling: false, requiresHuman: true, reason: result.requiresHumanReason || '' },
           },
           include: {
             customer: {

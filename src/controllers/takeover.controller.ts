@@ -84,6 +84,13 @@ export const takeOverConversation = async (
       }),
     ]);
 
+    await prisma.conversation.update({
+      where: { id },
+      data: {
+        context: { aiHandling: false, requiresHuman: false },
+      },
+    });
+
     const agentName = conversation.assignee?.name || conversation.assignee?.email;
 
     logger.info('Conversation taken over', {

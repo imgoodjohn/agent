@@ -36,6 +36,7 @@ interface Conversation {
     name?: string
     email: string
   }
+  context?: any
   is24HourWindowOpen?: boolean
   canSendFreeMessage?: boolean
 }
@@ -191,7 +192,7 @@ export default function InboxPage() {
     try {
       const res = await api.post(`/inbox/conversations/${conv.id}/read`)
       const updated = res.data.conversation
-      const merged: Conversation = { ...conv, status: updated.status, messages: updated.messages }
+      const merged: Conversation = { ...conv, status: updated.status, messages: updated.messages, context: updated.context }
       setSelectedConversation(merged)
       await loadConversations()
     } catch {
@@ -200,28 +201,39 @@ export default function InboxPage() {
   }
 
   const getStatusText = (conv: Conversation) => {
-    if (conv.status === 'unread') return '未读'
-    if (conv.status === 'read') return '已读'
-    if (conv.status === 'processing') return conv.assignedTo ? '人工中' : 'AI接管中'
+    if (conv.status === 'unread') {
+      return conv.context?.aiHandling ? 'AI接管中' : '未读'
+    }
+    if (conv.status === 'read') {
+      return conv.context?.aiHandling ? 'AI接管中' : '已读'
+    }
+    if (conv.status === 'processing') {
+      if (conv.assignedTo) return '人工中'
+      if (conv.context?.requiresHuman) return '待接管'
+      return 'AI接管中'
+    }
     if (conv.status === 'resolved') return null
     if (conv.status === 'closed') return null
     return conv.status
   }
 
   const getStatusTooltip = (conv: Conversation) => {
-    if (conv.status === 'unread') return '有新的未读客户消息'
-    if (conv.status === 'read') return '会话已查看，等待客户继续'
+    if (conv.status === 'unread' && !conv.context?.aiHandling) return '有新的未读客户消息'
+    if (conv.status === 'read' && !conv.context?.aiHandling) return '会话已查看，等待客户继续'
+    if (conv.context?.aiHandling) return 'AI 自动接管中，可随时切换为真人'
     if (conv.status === 'processing') {
-      return conv.assignedTo
-        ? '真人客服已接管，可随时切回 AI'
-        : 'AI 自动接管中，可随时切换为真人'
+      if (conv.assignedTo) return '真人客服已接管，可随时切回 AI'
+      if (conv.context?.requiresHuman) return 'AI 无法处理，需要真人客服接管'
+      return 'AI 自动接管中，可随时切换为真人'
     }
     if (conv.status === 'resolved') return '订单/需求已处理完成'
     if (conv.status === 'closed') return '会话已关闭或超过24小时未互动'
     return `会话状态：${conv.status}`
   }
 
-  const getStatusColor = (status: string) => {
+  const getStatusColor = (conv: Conversation) => {
+    if (conv.context?.aiHandling) return 'green'
+    if (conv.context?.requiresHuman) return 'red'
     const colors: Record<string, string> = {
       unread: 'red',
       read: 'blue',
@@ -229,7 +241,7 @@ export default function InboxPage() {
       resolved: 'green',
       closed: 'default',
     }
-    return colors[status] || 'default'
+    return colors[conv.status] || 'default'
   }
 
   return (
@@ -363,7 +375,7 @@ export default function InboxPage() {
                       <span>{conv.customer.name || conv.customer.phoneNumber}</span>
                       {getStatusText(conv) ? (
                         <Tooltip title={getStatusTooltip(conv)}>
-                          <Tag color={getStatusColor(conv.status)}>{getStatusText(conv)}</Tag>
+                          <Tag color={getStatusColor(conv)}>{getStatusText(conv)}</Tag>
                         </Tooltip>
                       ) : null}
                       {conv.is24HourWindowOpen === false && (

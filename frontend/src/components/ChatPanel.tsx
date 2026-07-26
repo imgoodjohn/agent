@@ -277,60 +277,75 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                 return (
                   <div key={idx} style={{ marginBottom: 8 }}>
                     {part.type === 'voice' && part.audioUrl && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <Button
-                          type="link"
-                          size="small"
-                          icon={isPlaying ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
-                          onClick={() => toggleAudio(audioId, part.audioUrl)}
-                          style={{ padding: 0, height: 'auto' }}
-                        >
-                          {isPlaying ? '播放中...' : '播放语音'}
-                        </Button>
-                        {isPlaying && (
-                          <div style={{ width: 160 }}>
-                            <Slider
-                              min={0}
-                              max={audioDuration || 1}
-                              step={0.1}
-                              value={audioCurrentTime}
-                              onChange={(v) => {
-                                if (audioRef.current) {
-                                  audioRef.current.currentTime = v
-                                }
-                                setAudioCurrentTime(v)
-                              }}
-                              tooltip={{ formatter: (v) => `${(v || 0).toFixed(1)}s` }}
-                            />
-                            <div style={{ fontSize: 11, color: '#999', textAlign: 'right' }}>
-                              {audioCurrentTime.toFixed(1)}s / {audioDuration.toFixed(1)}s
-                            </div>
-                          </div>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          <Button
+                            type="link"
+                            size="small"
+                            icon={isPlaying ? <PauseCircleOutlined /> : <PlayCircleOutlined />}
+                            onClick={() => toggleAudio(audioId, part.audioUrl)}
+                            style={{ padding: 0, height: 'auto' }}
+                          >
+                            {isPlaying ? '播放中...' : '播放语音'}
+                          </Button>
+                          {isPlaying && (
+                            <>
+                              <div style={{ width: 120, display: 'flex', alignItems: 'center' }}>
+                                <Slider
+                                  min={0}
+                                  max={audioDuration || 1}
+                                  step={0.1}
+                                  value={audioCurrentTime}
+                                  onChange={(v) => {
+                                    if (audioRef.current) {
+                                      audioRef.current.currentTime = v
+                                    }
+                                    setAudioCurrentTime(v)
+                                  }}
+                                  tooltip={{ formatter: (v) => `${(v || 0).toFixed(1)}s` }}
+                                />
+                              </div>
+                              <span style={{ fontSize: 11, color: '#999' }}>
+                                {audioCurrentTime.toFixed(1)}s / {audioDuration.toFixed(1)}s
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        {hasTranscription && (
+                          <Button
+                            type="link"
+                            size="small"
+                            onClick={toggleExpand}
+                            style={{ padding: 0, height: 'auto', marginTop: 4, display: 'block' }}
+                          >
+                            {isExpanded ? '收起' : '展开转录'}
+                          </Button>
                         )}
                       </div>
                     )}
                     {part.type === 'image' && part.imageUrl && (
-                      <Image
-                        src={part.imageUrl}
-                        alt="图片"
-                        width={200}
-                        style={{ maxWidth: '100%', borderRadius: 4 }}
-                        preview={{ mask: '查看' }}
-                      />
-                    )}
-                    {part.type === 'image' && part.caption && (
-                      <div style={{ fontSize: 12, color: '#666', marginTop: 4 }}>{part.caption}</div>
-                    )}
-
-                    {(part.type === 'voice' || part.type === 'image') && hasTranscription && (
-                      <Button
-                        type="link"
-                        size="small"
-                        onClick={toggleExpand}
-                        style={{ padding: 0, height: 'auto' }}
-                      >
-                        {isExpanded ? '收起' : (part.type === 'voice' ? '展开转录' : '展开描述')}
-                      </Button>
+                      <div>
+                        <Image
+                          src={part.imageUrl}
+                          alt="图片"
+                          width={200}
+                          style={{ maxWidth: '100%', borderRadius: 4 }}
+                          preview={{ mask: '查看' }}
+                        />
+                        {part.caption && (
+                          <div style={{ fontSize: 12, color: '#666', marginTop: 4 }}>{part.caption}</div>
+                        )}
+                        {hasTranscription && (
+                          <Button
+                            type="link"
+                            size="small"
+                            onClick={toggleExpand}
+                            style={{ padding: 0, height: 'auto', marginTop: 4, display: 'block' }}
+                          >
+                            {isExpanded ? '收起' : '展开描述'}
+                          </Button>
+                        )}
+                      </div>
                     )}
 
                     {showContent && hasTranscription && (

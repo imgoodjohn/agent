@@ -279,6 +279,13 @@ class WhatsAppQueue {
 
     // 4. 保存会话（只保存转录/描述文本，不保留原始媒体 token）
     let updatedConversationId = conversation?.id;
+    const context = result.waitForCustomer
+      ? undefined
+      : {
+          aiHandling: !requiresHuman,
+          requiresHuman: !!requiresHuman,
+          reason: result.requiresHumanReason || '',
+        };
     if (conversation) {
       await prisma.conversation.update({
         where: { id: conversation.id },
@@ -287,7 +294,7 @@ class WhatsAppQueue {
           status: requiresHuman ? 'processing' : 'unread',
           lastMessageAt: new Date(),
           lastCustomerMessageAt,
-          context: result.waitForCustomer ? undefined : { set: {} },
+          context,
         },
       });
     } else {
@@ -298,6 +305,7 @@ class WhatsAppQueue {
           status: requiresHuman ? 'processing' : 'unread',
           lastMessageAt: new Date(),
           lastCustomerMessageAt,
+          context,
         },
       });
       updatedConversationId = created.id;
@@ -356,7 +364,11 @@ class WhatsAppQueue {
       data: {
         messages: { set: updatedMessages },
         lastMessageAt: new Date(),
-        context: { set: {} },
+        context: {
+          aiHandling: !result.requiresHuman,
+          requiresHuman: !!result.requiresHuman,
+          reason: result.requiresHumanReason || '',
+        },
       },
     });
 
