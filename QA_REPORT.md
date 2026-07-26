@@ -75,3 +75,15 @@
 - **现象**: `add_tag` / `remove_tag` 直接拿 payload 字符串写进 `customer.tags`，可能产生中文 id 或重复名称，与 `tagService` 不一致。
 - **修复**: `add_tag` 调用 `tagService.ensureTags` 取归一化 id，`remove_tag` 调用 `tagService.resolveTagId` 解析 id；`followUpService` 的 `add_tag` 也走 `ensureTags`。
 - **状态**: 已修复
+
+### 13. 工作流 `request_takeover` / `assign_to_user` 覆盖会话 `context.language`
+- **位置**: `src/services/workflow.service.ts`
+- **现象**: 两个动作在更新 `context` 时把 `language` 重置为空字符串，导致后续 WhatsApp 模板语言判断回退到 `zh_CN`，可能给非中文客户发中文模板。
+- **修复**: 更新 `context` 时合并原有 `context`，保留 `language` 等字段。
+- **状态**: 已修复
+
+### 14. 批量更新会话接口 `value` 未校验
+- **位置**: `src/controllers/inbox.controller.ts` `batchUpdateConversations`
+- **现象**: `action=status` 时 `value` 是 `z.any()`，可能写入任意非法状态；`assignedTo` / `priority` 也未做类型校验。
+- **修复**: 根据 action 对 `value` 分别校验状态枚举、UUID / null、0-5 整数。
+- **状态**: 已修复

@@ -493,8 +493,14 @@ export const batchUpdateConversations = async (
       value: z.any(),
     }).parse(req.body);
 
-    const updateData: any = {};
-    updateData[action] = value;
+    let updateData: any;
+    if (action === 'status') {
+      updateData = { status: z.enum(['unread', 'read', 'processing']).parse(value) };
+    } else if (action === 'assignedTo') {
+      updateData = { assignedTo: value === null ? null : z.string().uuid().parse(value) };
+    } else if (action === 'priority') {
+      updateData = { priority: z.number().min(0).max(5).parse(value) };
+    }
 
     const result = await prisma.conversation.updateMany({
       where: {
