@@ -265,3 +265,9 @@
 - **现象**: `PUT /customers/:id` 未校验客户是否存在，且未提供 `tags` 时会用空数组覆盖现有标签；`PATCH /:id/notes`、记忆 `PUT/DELETE` 也未校验归属，可通过任意 `memoryId` 修改其他客户记忆；`DELETE /customers/:id` 未阻止仍有订单/会话的客户，导致外键约束 500。
 - **修复**: 更新/备注/删除前 `findUnique` 校验；`PUT` 仅在 `tags` 显式传入时覆盖；记忆操作校验 `customerId` 匹配；删除前检查 `orders`/`conversations`，非空返回 409。
 - **状态**: 已修复
+
+### 44. 订单/用户/会话 CRUD 接口缺少存在性校验
+- **位置**: `src/controllers/order.controller.ts`、`user.controller.ts`、`inbox.controller.ts`
+- **现象**: `PATCH /orders/:id/status` 直接 `update` 不存在的订单会抛 P2025 错误；`PUT /users/:id` 和 `DELETE /users/:id` 缺少存在性/自我保护；`inbox` 的状态、分配、优先级、切回 AI 以及批量分配均未校验目标会话/用户是否存在，可能产生 500 或误报成功。
+- **修复**: 在更新/删除前加 `findUnique` 存在性检查；用户删除禁止自删和删除最后一个 active admin；inbox 批量分配也校验目标用户存在。
+- **状态**: 已修复
