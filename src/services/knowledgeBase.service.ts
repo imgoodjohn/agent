@@ -253,10 +253,18 @@ export class KnowledgeBaseService {
     return `[${vector.join(',')}]`;
   }
 
-  // 检测文档语言，采样标题+正文前 500 字符，本地检测
+  // 检测文档语言，采样标题+正文前 500 字符，本地检测失败再尝试 LLM
   async detectDocumentLanguage(title: string, content: string): Promise<string> {
     const sample = (title + '\n' + content).slice(0, 500);
-    return detectTextLanguage(sample);
+    const detected = detectTextLanguage(sample);
+    if (detected !== 'en') return detected;
+    try {
+      const ai = await this.aiService.detectLanguage(sample);
+      return ai || detected;
+    } catch (error: any) {
+      logger.warn('Document language detection failed', { error: error.message, title });
+      return detected;
+    }
   }
 
   async createDocument(input: CreateDocumentInput) {
@@ -456,7 +464,13 @@ export class KnowledgeBaseService {
   }
 
   private async detectQueryLanguage(query: string): Promise<string> {
-    // 完全使用本地检测，避免系统层 LLM 调用
+    // 优先用 LLM 检测，最准确；失败时回退到本地启发式
+    try {
+      const ai = await this.aiService.detectLanguage(query);
+      if (ai) return ai;
+    } catch (error: any) {
+      logger.warn('Query language detection failed', { error: error.message, query });
+    }
     return detectTextLanguage(query);
   }
 

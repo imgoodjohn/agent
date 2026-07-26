@@ -2,7 +2,6 @@ import { Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { AuthRequest } from '../middleware/auth';
 import { AIService } from '../services/ai/aiService';
-import { detectTextLanguage } from '../services/knowledgeBase.service';
 import { t } from '../utils/i18n';
 import { logger } from '../utils/logger';
 
@@ -106,7 +105,8 @@ export const detectLanguage = async (
       text: z.string().min(1).max(5000),
     }).parse(req.body);
 
-    const language = detectTextLanguage(text);
+    const aiService = new AIService('translation');
+    const language = await aiService.detectLanguage(text);
 
     logger.info('Language detected', {
       userId: req.userId,
