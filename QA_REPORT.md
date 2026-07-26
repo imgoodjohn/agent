@@ -481,8 +481,15 @@
 - **修复**: 两个 `buildHistory` 在过滤后只取最近 20 条消息传给模型，与 `ai.controller` 的 10 条策略保持一致方向。
 - **状态**: 已修复
 
+### 79. `customer_created` 工作流触发器从未被触发
+- **位置**: `src/routes/customer.routes.ts` `POST /`
+- **现象**: 工作流规则支持 `customer_created` 触发器，但创建客户时只保存数据，没有触发该工作流，导致相关业务规则（如欢迎消息、自动标签等）永远不会执行。
+- **修复**: 客户创建成功后调用 `workflowService.trigger('customer_created', { customerId: customer.id })`，并用 `.catch` 记录失败，不影响主请求。
+- **状态**: 已修复
+
 ## 验证记录
 
 - 2026-07-26: `npx tsc --noEmit` 通过；`npm test` 89/89 通过；`frontend npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
 - 2026-07-26（新一轮）: 修复 WhatsApp 媒体路径遍历与消息历史无截断问题后，`npx tsc --noEmit`、`npm test` 89/89、`frontend npm run build`、后端 `npm run build` + 重启 + `/health`、`api-crud-qa.js` 19/19、`ui-smoke/inbox/orders/settings` 9/9 全部通过。
+- 2026-07-26（再一轮）: 修复 `customer_created` 工作流触发器未触发后，`npx tsc --noEmit`、`npm test` 89/89、`frontend npm run build`、后端 `npm run build` + 重启 + `/health`、`api-crud-qa.js` 19/19、`ui-smoke/inbox/orders/settings` 9/9 全部通过。
 
