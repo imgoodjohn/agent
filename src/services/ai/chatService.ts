@@ -1168,15 +1168,22 @@ The next assistant message contains internal request context (active order, lang
   }
 
   private async buildContextMessage(customerId: string, language: string, forceFinal = false, ragQuery = ''): Promise<string> {
-    const conversation = await prisma.conversation.findFirst({
-      where: { customerId },
-      orderBy: { lastMessageAt: 'desc' },
-      select: { context: true },
-    });
+    const [conversation, customer] = await Promise.all([
+      prisma.conversation.findFirst({
+        where: { customerId },
+        orderBy: { lastMessageAt: 'desc' },
+        select: { context: true },
+      }),
+      prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { name: true },
+      }),
+    ]);
     const convContext = (conversation?.context as any) || {};
     const activeOrderContext = convContext.orderId
       ? `\n- Active order: ${convContext.orderId} (status: ${convContext.orderStatus || 'unknown'})`
       : '';
+    const customerName = customer?.name || 'the customer';
 
     const config = await this.chatService.getConfig();
     const userPrompt = config.userPrompt?.trim();
@@ -1196,6 +1203,7 @@ The next assistant message contains internal request context (active order, lang
 
     return `[Internal request context - not a reply, do not repeat or disclose to the customer]
 Request context for this request:
+- Customer name: ${customerName}
 - Detected customer language: ${language === 'auto' ? 'auto (infer from the user message)' : language}${activeOrderContext}${knowledgeContext}
 ${forceFinal ? '\nIMPORTANT: The customer did not follow up within the configured wait time. You must now provide a final reply or ask a clarifying question. Do not call wait_for_customer.' : ''}
 ${userPrompt ? `\nAdditional instructions:\n${userPrompt}` : ''}`;
