@@ -210,12 +210,26 @@ export default function InboxPage() {
     }
   }
 
-  const STATUS_TEXT: Record<string, string> = {
-    unread: '未读',
-    read: '已读',
-    processing: '处理中',
-    resolved: '已解决',
-    closed: '已关闭',
+  const getStatusText = (conv: Conversation) => {
+    if (conv.status === 'unread') return '未读'
+    if (conv.status === 'read') return '已读'
+    if (conv.status === 'processing') return conv.assignedTo ? '人工中' : '待接手'
+    if (conv.status === 'resolved') return '已完成'
+    if (conv.status === 'closed') return '已结束'
+    return conv.status
+  }
+
+  const getStatusTooltip = (conv: Conversation) => {
+    if (conv.status === 'unread') return '有新的未读客户消息'
+    if (conv.status === 'read') return '会话已查看，等待客户继续'
+    if (conv.status === 'processing') {
+      return conv.assignedTo
+        ? '真人客服已接管，可随时切回 AI'
+        : 'AI 处理中或需要真人客服接管'
+    }
+    if (conv.status === 'resolved') return '订单/需求已处理完成'
+    if (conv.status === 'closed') return '会话已手动关闭或结束'
+    return `会话状态：${conv.status}`
   }
 
   const getStatusColor = (status: string) => {
@@ -358,8 +372,8 @@ export default function InboxPage() {
                   title={
                     <Space>
                       <span>{conv.customer.name || conv.customer.phoneNumber}</span>
-                      <Tooltip title={`会话状态：${STATUS_TEXT[conv.status] || conv.status}`}>
-                        <Tag color={getStatusColor(conv.status)}>{STATUS_TEXT[conv.status] || conv.status}</Tag>
+                      <Tooltip title={getStatusTooltip(conv)}>
+                        <Tag color={getStatusColor(conv.status)}>{getStatusText(conv)}</Tag>
                       </Tooltip>
                       {conv.is24HourWindowOpen === false && (
                         <Tag color="orange" style={{ fontSize: 11 }}>
