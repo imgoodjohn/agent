@@ -158,3 +158,9 @@
 - **现象**: PostgreSQL 默认 `LIKE` 大小写敏感，前端/AI 搜索小写关键词时，无法匹配大写记录；产品列表还缺少 `sku` 搜索。
 - **修复**: 在这些接口的 `contains` 查询中加入 `mode: 'insensitive'`；产品列表额外按 `sku` 搜索。
 - **状态**: 已修复
+
+### 27. `/api/conversations` 列表按创建时间排序，活跃会话会被沉底
+- **位置**: `src/controllers/conversation.controller.ts` `listConversations`
+- **现象**: 该接口（聊天/会话管理页使用）按 `createdAt desc` 排序，客户重新发消息后不会排到最前，影响客服查看最新会话。
+- **修复**: 改为按 `lastMessageAt: 'desc'` 排序，与收件箱列表一致。
+- **状态**: 已修复

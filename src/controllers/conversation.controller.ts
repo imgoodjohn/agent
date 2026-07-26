@@ -132,7 +132,7 @@ export const listConversations = async (
         where,
         skip,
         take: limitNum,
-        orderBy: { createdAt: 'desc' },
+        orderBy: { lastMessageAt: 'desc' },
         include: {
           customer: {
             select: {
