@@ -497,27 +497,23 @@ export class KnowledgeBaseService {
       searchBuckets.push({ query: rawQuery, language: detectedLanguage, results: detectedLangResults });
     }
 
-    // 4. 只有当向量/原语言召回不足时才做跨语言翻译召回
-    const needCrossLingual = this.embeddingAvailable === false &&
-      vectorResults.length + detectedLangResults.length < limit;
-
-    if (needCrossLingual) {
+    // 4. 向量 + 原语言召回不足时，逐个语言翻译召回，够了就提前停止
+    let collected = vectorResults.length + detectedLangResults.length;
+    if (collected < limit) {
       const fallbackLanguages = docLanguages.filter((lang) => lang && lang !== detectedLanguage);
-      const crossResults = await Promise.all(
-        fallbackLanguages.map(async (lang) => {
-          try {
-            const searchQuery = await this.translateQuery(rawQuery, lang);
-            if (!searchQuery) return null;
-            const results = await this.fullTextSearch(searchQuery, type, category, status, limit * 3, minScore, lang, includeArchived);
-            return results.length > 0 ? { query: searchQuery, language: lang, results } : null;
-          } catch (error: any) {
-            logger.warn(`Full-text search failed for language ${lang}`, { error: error.message });
-            return null;
+      for (const lang of fallbackLanguages) {
+        try {
+          const searchQuery = await this.translateQuery(rawQuery, lang);
+          if (!searchQuery) continue;
+          const results = await this.fullTextSearch(searchQuery, type, category, status, limit * 3, minScore, lang, includeArchived);
+          if (results.length > 0) {
+            searchBuckets.push({ query: searchQuery, language: lang, results });
+            collected += results.length;
           }
-        })
-      );
-      for (const bucket of crossResults) {
-        if (bucket) searchBuckets.push(bucket);
+          if (collected >= limit) break;
+        } catch (error: any) {
+          logger.warn(`Full-text search failed for language ${lang}`, { error: error.message });
+        }
       }
     }
 

@@ -288,6 +288,7 @@ export class WorkflowService {
           const updated = await prisma.conversation.update({
             where: { id: conversation.id },
             data: {
+              status: 'unread',
               assignedTo: null,
               context: { aiHandling: false, requiresHuman: true, reason: payload.reason || 'workflow_request', language: '' },
             },
@@ -322,7 +323,7 @@ export class WorkflowService {
             if (!user) return { success: false, error: 'User not found' };
             const updated = await prisma.conversation.updateMany({
               where: { id: conversation.id, OR: [{ assignedTo: null }, { assignedTo: userId }] },
-              data: { assignedTo: userId, context: { aiHandling: false, requiresHuman: false, reason: payload.reason || 'workflow_assign', language: '' } },
+              data: { status: 'unread', assignedTo: userId, context: { aiHandling: false, requiresHuman: false, reason: payload.reason || 'workflow_assign', language: '' } },
             });
             if (updated.count === 0) {
               return { success: false, error: 'Conversation already assigned to another agent' };
