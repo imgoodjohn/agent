@@ -85,7 +85,6 @@ router.get(
       where: { id },
       include: {
         conversations: {
-          orderBy: { lastMessageAt: 'desc' },
           take: 10,
         },
         orders: {
@@ -366,7 +365,6 @@ router.get(
     const [conversations, orders, memories, scheduledMessages, followUpLogs, workflowRules] = await Promise.all([
       prisma.conversation.findMany({
         where: { customerId: id },
-        orderBy: { lastMessageAt: 'desc' },
         take: 20,
       }),
       prisma.order.findMany({

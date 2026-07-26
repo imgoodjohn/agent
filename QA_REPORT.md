@@ -326,10 +326,10 @@
 - **修复**: 把 `runScheduledMessages` 改为循环，持续处理新创建的定时消息，最多 10 轮，避免链式工作流断档。
 - **状态**: 已修复
 
-### 54. 客户列表/客户详情里的会话仍按创建时间排序
+### 54. 客户列表排序按最近互动；客户详情会话排序已移除
 - **位置**: `src/routes/customer.routes.ts`
-- **现象**: 客户列表按 `createdAt` 排序，最近有互动的老客户会沉底；客户详情里的 `conversations` 也按 `createdAt` 排序，导致客服点进客户后看不到最新会话。
-- **修复**: 客户列表/按标签搜索改为 `updatedAt: 'desc'`，客户详情里的会话改为 `lastMessageAt: 'desc'`。
+- **现象**: 客户列表按 `createdAt` 排序，最近有互动的老客户会沉底；客户详情里的 `conversations` 原先按 `createdAt` 排序。
+- **修复**: 客户列表/按标签搜索改为 `updatedAt: 'desc'`。由于业务上一个客户只对应一个会话、共用上下文，客户详情里的会话排序已移除，不再按 `lastMessageAt` 排序。
 - **状态**: 已修复
 
 ### 55. AI 看不到人工客服发送的消息，API 入口也未把历史消息转成模型格式
@@ -392,10 +392,10 @@
 - **修复**: 前端 `ChatPanel` 改为根据 `conversation.messages` 中最新客户消息时间本地计算 24h 窗口，不再依赖后端单点字段；发送按钮/输入框在窗口关闭时自动禁用。
 - **状态**: 已修复
 
-### 65. 客户详情里的会话排序未按最近活跃
-- **位置**: `src/routes/customer.routes.ts` `GET /:id`
-- **现象**: 客户详情页关联会话按 `createdAt` 排序，新消息不会排到最前，客服查看时找不到当前活跃会话。
-- **修复**: 关联 `conversations` 改为 `orderBy: { lastMessageAt: 'desc' }`。
+### 65. 客户详情里的会话排序已移除
+- **位置**: `src/routes/customer.routes.ts` `GET /:id` / `GET /:id/system-data`
+- **现象**: 之前将客户详情页关联会话改为 `lastMessageAt: 'desc'` 排序，但业务上一个客户只对应一个会话，排序无意义。
+- **修复**: 移除客户详情里 `conversations` 的 `orderBy` 排序。
 - **状态**: 已修复
 
 ### 66. 顶部通知点击跳转参数与收件箱不匹配
