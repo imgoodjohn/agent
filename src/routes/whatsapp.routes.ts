@@ -28,6 +28,26 @@ function buildHistory(messages: any[]): any[] {
     }));
 }
 
+function extractOrderContext(toolCalls: any[] = []): { orderId?: string; orderStatus?: string } {
+  const orderContext: { orderId?: string; orderStatus?: string } = {};
+  for (const call of toolCalls) {
+    if (call?.name === 'create_order' && call?.result?.success && call?.result?.data?.id) {
+      orderContext.orderId = call.result.data.id;
+      orderContext.orderStatus = call.result.data.status || orderContext.orderStatus;
+    }
+    if (call?.name === 'update_order_status' && call?.result?.success && call?.result?.data?.id) {
+      orderContext.orderId = call.result.data.id;
+      orderContext.orderStatus = call.result.data.status || orderContext.orderStatus;
+    }
+    if (call?.name === 'check_order_status' && call?.result?.success && call?.result?.data?.[0]?.id) {
+      const order = call.result.data[0];
+      orderContext.orderId = order.id;
+      orderContext.orderStatus = order.status || orderContext.orderStatus;
+    }
+  }
+  return orderContext;
+}
+
 // Webhook验证（GET请求）
 router.get('/webhook', async (req: Request, res: Response) => {
   try {
@@ -260,8 +280,10 @@ router.post(
         ? new Date(customerMessages[customerMessages.length - 1].timestamp)
         : new Date();
       const prevContext = (conversation?.context as any) || {};
+      const orderContext = extractOrderContext(result.toolCalls);
       const context = {
         ...prevContext,
+        ...orderContext,
         aiHandling: !result.requiresHuman,
         requiresHuman: !!result.requiresHuman,
         reason: result.requiresHumanReason || '',

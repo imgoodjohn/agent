@@ -1190,6 +1190,16 @@ ${contextBlock}`;
       ),
     ].slice(0, 3);
 
+    const conversation = await prisma.conversation.findFirst({
+      where: { customerId },
+      orderBy: { lastMessageAt: 'desc' },
+      select: { context: true },
+    });
+    const convContext = (conversation?.context as any) || {};
+    const activeOrderContext = convContext.orderId
+      ? `\n- Active order: ${convContext.orderId} (status: ${convContext.orderStatus || 'unknown'})`
+      : '';
+
     const customerName = customer?.name || 'the customer';
 
     const config = await this.chatService.getConfig();
@@ -1228,7 +1238,7 @@ Rules:
 Customer context for this request:
 - Customer name: ${customerName}
 - Detected customer language: ${language === 'auto' ? 'auto (infer from the user message)' : language}
-- Recent product interests: ${recentCategories.join(', ') || 'None'} (inferred from the customer's recent order product categories)${knowledgeContext}
+- Recent product interests: ${recentCategories.join(', ') || 'None'} (inferred from the customer's recent order product categories)${activeOrderContext}${knowledgeContext}
 ${forceFinal ? '\nIMPORTANT: The customer did not follow up within the configured wait time. You must now provide a final reply or ask a clarifying question. Do not call wait_for_customer.' : ''}
 ${userPrompt ? `\nAdditional instructions:\n${userPrompt}` : ''}`;
 

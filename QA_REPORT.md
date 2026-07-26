@@ -176,3 +176,15 @@
 - **现象**: `conversation.messages` 为 `null` 时，`messages.push` 会抛出 `Cannot read properties of null`，导致客服无法发消息；`detectCustomerLanguage` 中 `m.content.startsWith` 也未做空值保护。
 - **修复**: 发消息前使用 `(conversation.messages as any[]) || []`；采样语言时用 `m.content?.startsWith`。
 - **状态**: 已修复
+
+### 30. AI 创建/查询订单后没有把订单上下文同步到会话
+- **位置**: `src/services/queue/messageQueue.ts` `processIncomingBatch`、`src/routes/whatsapp.routes.ts` `/api/whatsapp/simulate`
+- **现象**: `create_order` / `check_order_status` 工具执行后，返回的订单 `id` / `status` 没有写进 `conversation.context`，导致后续多轮对话无法知道当前处理的是哪笔订单，也无法准确回答“我的订单到哪了”。
+- **修复**: 新增 `extractOrderContext` 工具结果解析，处理完消息后把 `orderId` 和 `orderStatus` 合并进会话 `context`；模拟接口也做同样处理。
+- **状态**: 已修复
+
+### 31. AI 系统提示词未注入当前订单上下文
+- **位置**: `src/services/ai/chatService.ts` `buildSystemPrompt`
+- **现象**: 即使 `conversation.context` 里有 `orderId`，`buildSystemPrompt` 也没有把它告诉模型，模型只能靠工具再次查询，增加延迟且容易出错。
+- **修复**: 在 `buildSystemPrompt` 中根据 `customerId` 读取最新会话的 `context`，把 `orderId` 和 `orderStatus` 作为 `- Active order` 注入 Customer context。
+- **状态**: 已修复
