@@ -337,6 +337,10 @@ class WhatsAppQueue {
           });
         }
       }
+      this.workflow.trigger('message_received', {
+        customerId: customer.id,
+        conversationId: updatedConversation2.id,
+      }).catch((error: any) => logger.error('Workflow message_received trigger failed', { error: error.message, customerId: customer.id, conversationId: updatedConversation2.id }));
       return;
     }
 

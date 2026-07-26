@@ -9,6 +9,7 @@ import { logger } from '../utils/logger';
 import { AIService } from '../services/ai/aiService';
 import { WhatsAppSenderService } from '../services/whatsappSender.service';
 import { getWebSocketService } from '../services/websocket.service';
+import { WorkflowService } from '../services/workflow.service';
 
 // Validation schemas
 const sendMessageSchema = z.object({
@@ -143,6 +144,15 @@ export const sendMessage = async (
         },
       },
     });
+
+    // 模拟客户消息时同步触发 message_received 工作流，便于测试
+    if (sender === 'customer') {
+      const workflowService = new WorkflowService();
+      workflowService.trigger('message_received', {
+        customerId: conversation.customerId,
+        conversationId,
+      }).catch((error: any) => logger.error('Workflow message_received trigger failed', { error: error.message, conversationId }));
+    }
 
     // 实时广播给所有客服
     const wsService = getWebSocketService();

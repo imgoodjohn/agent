@@ -584,3 +584,19 @@
 
 - 2026-07-26（继续）: 修复 WhatsApp 队列与模拟入口的工作流触发遗漏后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
 
+### 92. WhatsApp 入队「人工接管」分支未触发 `message_received` 工作流
+- **位置**: `src/services/queue/messageQueue.ts` `processIncomingBatch` 人工处理分支
+- **现象**: 当会话已分配给人工或 `context.aiHandling === false` 时，消息只保存并广播，没有调用 `message_received` 工作流；配置了新消息自动标签/通知等规则时不会生效。
+- **修复**: 在人工处理分支返回前，增加 `this.workflow.trigger('message_received', { customerId, conversationId })`；失败仅记录日志。
+- **状态**: 已修复
+
+### 93. `POST /api/messages` 以 `customer` 身份发消息未触发 `message_received` 工作流
+- **位置**: `src/controllers/message.controller.ts` `sendMessage`
+- **现象**: 后台以 `sender === 'customer'` 模拟客户消息时，只更新了会话消息和 `lastCustomerMessageAt`，没有触发 `message_received` 工作流，导致模拟路径与真实入站消息的行为不一致。
+- **修复**: 在消息保存后、广播前，对 `sender === 'customer'` 调用 `WorkflowService.trigger('message_received', { customerId, conversationId })`；失败仅记录日志。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复 `messageQueue` 人工分支和 `POST /api/messages` 客户模拟路径的 `message_received` 触发遗漏后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
