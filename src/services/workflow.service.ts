@@ -3,6 +3,7 @@ import { logger } from '../utils/logger';
 import { WhatsAppSenderService } from './whatsappSender.service';
 import { messageVariableService } from './messageVariable.service';
 import { getWebSocketService } from './websocket.service';
+import { tagService } from './tag.service';
 
 export function isWorkflowEnabled(): boolean {
   return process.env.WORKFLOW_ENABLED !== 'false';
@@ -245,28 +246,32 @@ export class WorkflowService {
           const tag = payload.tag || '';
           if (!tag) return { success: false, error: 'Missing tag' };
           const resolvedTag = await messageVariableService.resolveVariables(tag, context);
+          const tagIds = await tagService.ensureTags([resolvedTag]);
+          const tagId = tagIds[0];
           const customer = await prisma.customer.findUnique({ where: { id: context.customerId } });
-          if (customer && Array.isArray(customer.tags) && !customer.tags.includes(resolvedTag)) {
+          if (customer && Array.isArray(customer.tags) && !customer.tags.includes(tagId)) {
             await prisma.customer.update({
               where: { id: context.customerId },
-              data: { tags: { push: resolvedTag } },
+              data: { tags: { push: tagId } },
             });
           }
-          return { success: true, data: { tag: resolvedTag } };
+          return { success: true, data: { tag: tagId } };
         }
 
         case 'remove_tag': {
           const tag = payload.tag || '';
           if (!tag) return { success: false, error: 'Missing tag' };
           const resolvedTag = await messageVariableService.resolveVariables(tag, context);
+          const tagId = await tagService.resolveTagId(resolvedTag);
+          const resolvedTagId = tagId || resolvedTag;
           const customer = await prisma.customer.findUnique({ where: { id: context.customerId } });
-          if (customer && Array.isArray(customer.tags) && customer.tags.includes(resolvedTag)) {
+          if (customer && Array.isArray(customer.tags) && customer.tags.includes(resolvedTagId)) {
             await prisma.customer.update({
               where: { id: context.customerId },
-              data: { tags: customer.tags.filter((t) => t !== resolvedTag) },
+              data: { tags: customer.tags.filter((t) => t !== resolvedTagId) },
             });
           }
-          return { success: true, data: { removed: resolvedTag } };
+          return { success: true, data: { removed: resolvedTagId } };
         }
 
         case 'set_customer_field': {

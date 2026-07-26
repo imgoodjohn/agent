@@ -1,5 +1,6 @@
 import prisma from '../config/database';
 import { logger } from '../utils/logger';
+import { tagService } from './tag.service';
 
 const DEFAULT_TEMPLATES: Record<string, string> = {
   no_interaction_12h: '您好，我们注意到您暂时没有回复。如有任何疑问，欢迎随时联系客服。',
@@ -95,12 +96,14 @@ export class FollowUpService {
       const payload = (rule?.payload as any) || {};
 
       if (action === 'add_tag') {
-        const tag = payload.tag || DEFAULT_TEMPLATES[trigger]?.slice(0, 10) || trigger;
+        const rawTag = payload.tag || DEFAULT_TEMPLATES[trigger]?.slice(0, 10) || trigger;
+        const tagIds = await tagService.ensureTags([rawTag]);
+        const tagId = tagIds[0];
         const currentTags = Array.isArray(customer.tags) ? customer.tags : [];
-        if (!currentTags.includes(tag)) {
+        if (!currentTags.includes(tagId)) {
           await prisma.customer.update({
             where: { id: customer.id },
-            data: { tags: { push: tag } },
+            data: { tags: { push: tagId } },
           });
         }
       } else {

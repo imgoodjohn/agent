@@ -63,3 +63,15 @@
 - **现象**: `createTag` 直接保存原始 id，而 `ensureTags` / `resolveTagId` 会把中文转成拼音 slug。AI 用中文 id 创建标签后，再按名称添加/查找时会重复创建不同 id 的同名标签。
 - **修复**: `createTag` 也调用 `toId` 对 id 做 ASCII slug 归一化，同时保留原始 id 作为 `name` 默认值。
 - **状态**: 已修复
+
+### 11. `get_customer_memory` 返回结果缺少 `id`
+- **位置**: `src/services/ai/toolExecutor.ts` `getCustomerMemory`
+- **现象**: 返回的记忆列表没有 `id` 字段，AI 后续要调用 `update_customer_memory` 时拿不到 `memoryId`。
+- **修复**: 在返回数据中加入 `id`。
+- **状态**: 已修复
+
+### 12. 工作流/跟进规则的 `add_tag` 没有走标签归一化
+- **位置**: `src/services/workflow.service.ts` / `src/services/followUp.service.ts`
+- **现象**: `add_tag` / `remove_tag` 直接拿 payload 字符串写进 `customer.tags`，可能产生中文 id 或重复名称，与 `tagService` 不一致。
+- **修复**: `add_tag` 调用 `tagService.ensureTags` 取归一化 id，`remove_tag` 调用 `tagService.resolveTagId` 解析 id；`followUpService` 的 `add_tag` 也走 `ensureTags`。
+- **状态**: 已修复
