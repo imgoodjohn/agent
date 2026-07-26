@@ -377,7 +377,7 @@ export class WorkflowService {
 
         case 'set_priority': {
           const priority = Number(payload.priority);
-          if (Number.isNaN(priority)) return { success: false, error: 'Invalid priority' };
+          if (Number.isNaN(priority) || priority < 0 || priority > 5) return { success: false, error: 'Invalid priority, must be 0-5' };
           const conversation = await this.findOrCreateConversation(context.customerId, context.conversationId);
           const updated = await prisma.conversation.update({
             where: { id: conversation.id },
