@@ -181,6 +181,11 @@ router.put(
     const { id } = req.params;
     const { name, email, phoneNumber, notes, tags } = req.body;
 
+    const existingCustomer = await prisma.customer.findUnique({ where: { id } });
+    if (!existingCustomer) {
+      return res.status(404).json({ status: 'error', message: 'Customer not found' });
+    }
+
     if (phoneNumber) {
       const existing = await prisma.customer.findFirst({
         where: { phoneNumber, id: { not: id } },
@@ -190,16 +195,14 @@ router.put(
       }
     }
 
-    const tagIds = tags && tags.length ? await tagService.ensureTags(tags) : [];
+    const data: any = { name, email, phoneNumber, notes };
+    if (tags !== undefined) {
+      data.tags = tags && tags.length ? await tagService.ensureTags(tags) : [];
+    }
+
     const customer = await prisma.customer.update({
       where: { id },
-      data: {
-        name,
-        email,
-        phoneNumber,
-        notes,
-        tags: tagIds,
-      },
+      data,
     });
 
     return res.json({ status: 'success', data: { customer } });
@@ -212,6 +215,11 @@ router.patch(
   asyncHandler(async (req, res) => {
     const { id } = req.params;
     const { notes } = req.body;
+
+    const existingCustomer = await prisma.customer.findUnique({ where: { id } });
+    if (!existingCustomer) {
+      return res.status(404).json({ status: 'error', message: 'Customer not found' });
+    }
 
     const customer = await prisma.customer.update({
       where: { id },
@@ -254,6 +262,11 @@ router.post(
       return res.status(400).json({ status: 'error', message: 'Content is required' });
     }
 
+    const customer = await prisma.customer.findUnique({ where: { id } });
+    if (!customer) {
+      return res.status(404).json({ status: 'error', message: 'Customer not found' });
+    }
+
     const memory = await prisma.customerMemory.create({
       data: {
         customerId: id,
@@ -271,10 +284,15 @@ router.post(
 router.put(
   '/:id/memories/:memoryId',
   asyncHandler(async (req, res) => {
-    const { memoryId } = req.params;
+    const { id, memoryId } = req.params;
     const { content, source, tags } = req.body;
 
-    const memory = await prisma.customerMemory.update({
+    const memory = await prisma.customerMemory.findUnique({ where: { id: memoryId } });
+    if (!memory || memory.customerId !== id) {
+      return res.status(404).json({ status: 'error', message: 'Memory not found' });
+    }
+
+    const updated = await prisma.customerMemory.update({
       where: { id: memoryId },
       data: {
         content,
@@ -283,7 +301,7 @@ router.put(
       },
     });
 
-    return res.json({ status: 'success', data: { memory } });
+    return res.json({ status: 'success', data: { memory: updated } });
   })
 );
 
@@ -291,7 +309,12 @@ router.put(
 router.delete(
   '/:id/memories/:memoryId',
   asyncHandler(async (req, res) => {
-    const { memoryId } = req.params;
+    const { id, memoryId } = req.params;
+
+    const memory = await prisma.customerMemory.findUnique({ where: { id: memoryId } });
+    if (!memory || memory.customerId !== id) {
+      return res.status(404).json({ status: 'error', message: 'Memory not found' });
+    }
 
     await prisma.customerMemory.delete({
       where: { id: memoryId },
@@ -306,6 +329,17 @@ router.delete(
   '/:id',
   asyncHandler(async (req, res) => {
     const { id } = req.params;
+
+    const existingCustomer = await prisma.customer.findUnique({
+      where: { id },
+      include: { orders: true, conversations: true },
+    });
+    if (!existingCustomer) {
+      return res.status(404).json({ status: 'error', message: 'Customer not found' });
+    }
+    if (existingCustomer.orders.length > 0 || existingCustomer.conversations.length > 0) {
+      return res.status(409).json({ status: 'error', message: 'Customer has orders or conversations and cannot be deleted' });
+    }
 
     await prisma.customer.delete({
       where: { id },
