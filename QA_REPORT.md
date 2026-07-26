@@ -561,7 +561,7 @@
 ### 89. `search_products` 工具向 LLM 返回商品内部 `tags`/`details`/相关度分数
 - **位置**: `src/services/ai/toolExecutor.ts` `searchProducts` / `fullTextSearch`
 - **现象**: `searchProducts` 返回的每个商品对象包含 `tags`、`details` 和内部计分字段 `relevanceScore`；`details` 可能存内部规格，`tags` 可能包含内部商品标签，相关度分数也不应暴露给模型。
-- **修复**: 最终返回前用 `cleanProduct` 剔除 `tags`、`details`、`relevanceScore`；保留 `id/sku/name/description/price/stock/category/imageUrl`。`fullTextSearch` 原始 SQL 仍保留这些字段用于评分和过滤，但结果经统一清洗后再返回。SQL 中补充 `image_url` 别名，确保图片链接不丢失。
+- **修复**: 最终返回前用 `cleanProduct` 剔除 `tags`、`details`、`relevanceScore`、`rank`；保留 `id/sku/name/description/price/stock/category/imageUrl`。`fullTextSearch` 原始 SQL 仍保留这些字段用于评分和过滤，但结果经统一清洗后再返回。SQL 中补充 `image_url` 别名，确保图片链接不丢失。
 - **状态**: 已修复
 
 ## 验证记录

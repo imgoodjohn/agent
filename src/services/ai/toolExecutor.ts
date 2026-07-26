@@ -128,7 +128,7 @@ export class ToolExecutor {
 
       // 只向 LLM 返回公开商品字段，避免泄露内部 tags/details/相关度分数
       const cleanProduct = (p: any) => {
-        const { tags, details, relevanceScore, ...rest } = p;
+        const { tags, details, relevanceScore, rank, ...rest } = p;
         return rest;
       };
 
