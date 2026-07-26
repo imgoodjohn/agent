@@ -232,11 +232,30 @@ router.put(
   })
 );
 
+// 获取工作流全局开关（给工作流页面用，不涉及敏感 token）
+router.get(
+  '/workflow-enabled',
+  asyncHandler(async (_req, res) => {
+    return res.json({ status: 'success', data: { workflowEnabled: getEnv('WORKFLOW_ENABLED') !== 'false' } });
+  })
+);
+
+// 更新工作流全局开关
+router.put(
+  '/workflow-enabled',
+  asyncHandler(async (req, res) => {
+    const { workflowEnabled } = req.body;
+    await saveSystemConfig({ WORKFLOW_ENABLED: String(!!workflowEnabled) });
+    return res.json({ status: 'success', data: { workflowEnabled: !!workflowEnabled } });
+  })
+);
+
 // 获取系统环境变量配置
 import { getEnv, saveSystemConfig, SYSTEM_CONFIG_KEYS } from '../config/system';
 
 router.get(
   '/system-config',
+  authorize('admin'),
   asyncHandler(async (_req, res) => {
     const env: Record<string, string> = {};
     for (const key of SYSTEM_CONFIG_KEYS) {

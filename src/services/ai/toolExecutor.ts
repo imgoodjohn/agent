@@ -710,13 +710,18 @@ export class ToolExecutor {
       }
 
       const method = config.method?.toUpperCase() === 'POST' ? 'post' : 'get';
-      const body = config.bodyTemplate
-        ? JSON.parse(
-            config.bodyTemplate
-              .replace(/\{\{query\}\}/g, query)
-              .replace(/\{\{limit\}\}/g, String(limit))
-          )
-        : undefined;
+      let body: any;
+      if (config.bodyTemplate) {
+        const rendered = config.bodyTemplate
+          .replace(/\{\{query\}\}/g, query)
+          .replace(/\{\{limit\}\}/g, String(limit));
+        try {
+          body = JSON.parse(rendered);
+        } catch (error: any) {
+          logger.error('External network body template is not valid JSON', { bodyTemplate: config.bodyTemplate, error: error.message });
+          return { success: false, error: 'External network body template is not valid JSON' };
+        }
+      }
 
       const response =
         method === 'post'

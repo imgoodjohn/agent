@@ -433,6 +433,24 @@
 - **修复**: 返回字段精简为 `id` / `content` / `tags`，去掉 `updatedAt`。
 - **状态**: 已修复
 
+### 71. 外部网络搜索 bodyTemplate JSON 解析未做容错
+- **位置**: `src/services/ai/toolExecutor.ts` `searchExternalNetwork`
+- **现象**: `config.bodyTemplate` 直接 `JSON.parse`，如果管理员配置的模板渲染后不是合法 JSON，会抛出未捕获异常导致 500。
+- **修复**: 加 `try/catch`，解析失败返回清晰的错误信息而不是崩溃。
+- **状态**: 已修复
+
+### 72. `GET /api/settings/system-config` 对普通用户泄露全部环境变量/密钥
+- **位置**: `src/routes/settings.routes.ts`
+- **现象**: 该接口返回 `JWT_SECRET`、`OPENAI_API_KEY`、`SMTP_PASS`、`S3_SECRET_KEY` 等全部系统配置，只要登录就能查看。
+- **修复**: `GET /system-config` 增加 `authorize('admin')`；工作流页面需要的 `WORKFLOW_ENABLED` 单独拆成 `GET /settings/workflow-enabled` 和 `PUT /settings/workflow-enabled`，不暴露敏感 token。
+- **状态**: 已修复
+
+### 73. 工作流页面仍调用 `/settings/system-config` 读取开关
+- **位置**: `frontend/src/components/WorkflowSettings.tsx`
+- **现象**: 前台工作流设置页读取/写入 `WORKFLOW_ENABLED` 时走的是 `/settings/system-config`，该接口改 admin 鉴权后普通客服会 403。
+- **修复**: 改为调用新的 `/settings/workflow-enabled` 读取和更新开关。
+- **状态**: 已修复
+
 ## 验证记录
 
 - 2026-07-26: `npx tsc --noEmit` 通过；`npm test` 89/89 通过；`frontend npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
