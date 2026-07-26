@@ -9,6 +9,7 @@ import { logger } from '../utils/logger';
 import { AIService } from '../services/ai/aiService';
 import { WhatsAppSenderService } from '../services/whatsappSender.service';
 import { getWebSocketService } from '../services/websocket.service';
+import { WorkflowService } from '../services/workflow.service';
 
 // Validation schemas
 const sendMessageSchema = z.object({
@@ -76,20 +77,27 @@ export const sendMessage = async (
       const aiService = new AIService('translation');
       const messages = (conversation.messages as any[]) || [];
 
-      const targetLanguage = await detectCustomerLanguage(messages, aiService);
-      const sourceLanguage = await aiService.detectLanguage(content);
-      messageLanguage = targetLanguage;
+      try {
+        const targetLanguage = await detectCustomerLanguage(messages, aiService);
+        const sourceLanguage = await aiService.detectLanguage(content);
+        messageLanguage = targetLanguage;
 
-      if (sourceLanguage !== targetLanguage) {
-        const { translatedText } = await aiService.translateText(content, targetLanguage);
-        customerContent = translatedText;
-      }
+        if (sourceLanguage !== targetLanguage) {
+          const { translatedText } = await aiService.translateText(content, targetLanguage);
+          customerContent = translatedText;
+        }
 
-      if (sourceLanguage === 'zh') {
+        if (sourceLanguage === 'zh') {
+          contentZh = content;
+        } else {
+          const { translatedText: zhText } = await aiService.translateText(content, 'zh');
+          contentZh = zhText;
+        }
+      } catch (translationError: any) {
+        logger.warn('Agent message translation failed, falling back to original content', { error: translationError.message, conversationId });
+        customerContent = content;
         contentZh = content;
-      } else {
-        const { translatedText: zhText } = await aiService.translateText(content, 'zh');
-        contentZh = zhText;
+        messageLanguage = 'zh';
       }
 
       const senderService = new WhatsAppSenderService();
@@ -143,6 +151,17 @@ export const sendMessage = async (
         },
       },
     });
+
+    // 模拟客户消息时同步触发 message_received 工作流，便于测试
+    if (sender === 'customer') {
+      const workflowService = new WorkflowService();
+      workflowService.trigger('message_received', {
+        customerId: conversation.customerId,
+        conversationId,
+        orderId: prevContext.orderId,
+        status: prevContext.orderStatus,
+      }).catch((error: any) => logger.error('Workflow message_received trigger failed', { error: error.message, conversationId }));
+    }
 
     // 实时广播给所有客服
     const wsService = getWebSocketService();

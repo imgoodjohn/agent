@@ -469,7 +469,244 @@
 - **修复**: 增加 `authorize('admin')`。
 - **状态**: 已修复
 
+### 77. WhatsApp 媒体保存接口存在路径遍历风险
+- **位置**: `src/services/whatsapp/mediaService.ts` `saveAudioFile` / `saveImageFile`
+- **现象**: 文件名直接来自用户上传的 `originalname` / 模拟接口构造值，未做归一化；若文件名包含 `../` 可写出到 `uploads/audio` 或 `uploads/images` 目录之外。
+- **修复**: 使用 `path.basename` 并过滤掉路径分隔符/特殊字符，再拼接到目标目录；返回的 URL 也使用安全文件名。
+- **状态**: 已修复
+
+### 78. WhatsApp 队列与模拟入口传入模型的对话历史未做长度限制
+- **位置**: `src/services/queue/messageQueue.ts` `buildHistory`、`src/routes/whatsapp.routes.ts` `buildHistory`
+- **现象**: 两个 `buildHistory` 把客户/AI/客服的全部历史消息无截断地传进 `chatService`，消息多时会超出模型上下文窗口、降低命中率并可能把较早的内部上下文/客户信息挤进长对话。
+- **修复**: 两个 `buildHistory` 在过滤后只取最近 20 条消息传给模型，与 `ai.controller` 的 10 条策略保持一致方向。
+- **状态**: 已修复
+
+### 79. `customer_created` 工作流触发器从未被触发
+- **位置**: `src/routes/customer.routes.ts` `POST /`
+- **现象**: 工作流规则支持 `customer_created` 触发器，但创建客户时只保存数据，没有触发该工作流，导致相关业务规则（如欢迎消息、自动标签等）永远不会执行。
+- **修复**: 客户创建成功后调用 `workflowService.trigger('customer_created', { customerId: customer.id })`，并用 `.catch` 记录失败，不影响主请求。
+- **状态**: 已修复
+
+### 80. `PUT /settings/integration-config` 强制要求所有 WhatsApp 字段，无法部分更新
+- **位置**: `src/routes/settings.routes.ts` `PUT /integration-config`
+- **现象**: 集成配置同时包含 WhatsApp 与 Meta 字段；更新接口要求 `whatsappAccessToken`、`whatsappPhoneNumberId`、`whatsappVerifyToken` 全部非空，导致只想更新 `metaAppSecret` 或 `testMode` 时被 400 拒绝，且首次创建时也必须提供全部 WhatsApp 字段。
+- **修复**: 允许按字段部分更新；仅当真正提供新 token/字段时才写入，脱敏值不会覆盖；创建时只要提供任意一个有效字段即可，避免必须一次填齐所有配置。
+- **状态**: 已修复
+
+### 81. Meta 广告写操作未限制 admin
+- **位置**: `src/routes/meta.routes.ts`
+- **现象**: Meta 广告账户、预算规则、同步、应用规则等写操作仅要求登录，普通客服可创建/修改广告账户、修改预算规则并触发 Meta API 同步/投放调整。
+- **修复**: `POST /accounts`、`PUT /accounts/:id`、`DELETE /accounts/:id`、`POST /sync/:id`、`POST /sync-all`、`POST /budget-rules`、`PUT /budget-rules/:id`、`DELETE /budget-rules/:id`、`POST /apply-budget-rules` 统一加 `authorize('admin')`；查询类接口保持 `authenticate` 不变。
+- **状态**: 已修复
+
+### 82. `check_order_status` 工具描述仍暗示可通过任意手机号查询
+- **位置**: `src/services/ai/chatService.ts` `TOOLS`
+- **现象**: `check_order_status` 的 description 写的是 "Check order status by order ID or customer phone number"，容易让模型尝试用任意手机号跨客户查询；参数里也没有 `customerId`。
+- **修复**: 将描述改为仅针对当前客户，并加上 `customerId` 参数说明；`phoneNumber` 描述改为必须匹配当前客户手机号。
+- **状态**: 已修复
+
 ## 验证记录
 
 - 2026-07-26: `npx tsc --noEmit` 通过；`npm test` 89/89 通过；`frontend npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+- 2026-07-26（新一轮）: 修复 WhatsApp 媒体路径遍历与消息历史无截断问题后，`npx tsc --noEmit`、`npm test` 89/89、`frontend npm run build`、后端 `npm run build` + 重启 + `/health`、`api-crud-qa.js` 19/19、`ui-smoke/inbox/orders/settings` 9/9 全部通过。
+- 2026-07-26（再一轮）: 修复 `customer_created` 工作流触发器未触发后，`npx tsc --noEmit`、`npm test` 89/89、`frontend npm run build`、后端 `npm run build` + 重启 + `/health`、`api-crud-qa.js` 19/19、`ui-smoke/inbox/orders/settings` 9/9 全部通过。
+- 2026-07-26（继续）: 修复集成配置 `PUT /integration-config` 部分更新问题后，上述验证全部通过。
+- 2026-07-26（继续）: 修复 Meta 广告写操作 admin 鉴权后，上述验证全部通过。
+- 2026-07-26（继续）: 修复 `check_order_status` 工具描述后，上述验证全部通过。
+
+### 83. `/api/ai/chat` 等入口 `conversationId` 与客户 ID 不匹配时未校验
+- **位置**: `src/controllers/ai.controller.ts` `chat` / `voiceMessage` / `whatsappVoiceMessage`
+- **现象**: 这三个入口接受 `conversationId` 参数，但之前仅按 `id` 查找会话，没有校验 `conversation.customerId === body.customerId`。传错 `conversationId` 会把消息写入其他客户的会话，造成会话数据串户。
+- **修复**: 当 `conversationId` 传入时，查询会话并校验归属；找不到返回 404，归属不一致返回 409。同时补充 `customer` 不存在返回 404。
+- **状态**: 已修复
+
+### 84. 分配会话时允许分配给已禁用用户
+- **位置**: `src/controllers/inbox.controller.ts` `assignConversation` / `batchUpdateConversations`，`src/services/workflow.service.ts` `assign_to_user`
+- **现象**: 手动分配、批量分配和工作流分配都只校验用户是否存在，未校验 `isActive`。把会话分配给已禁用客服后，会话可能无人可见。
+- **修复**: 三个地方都增加 `isActive: true` 校验，只有有效客服才能被分配。
+- **状态**: 已修复
+
+### 85. AI 工具 `get_customer_info` / `update_customer_info` 返回 `notes` 给客户模型
+- **位置**: `src/services/ai/toolExecutor.ts` `getCustomerInfo` / `updateCustomerInfo`，`src/services/ai/chatService.ts` 工具描述
+- **现象**: `get_customer_info` 查询返回 `notes`，`update_customer_info` 更新后返回 `notes`，工具描述里也鼓励 AI 读取和追加 `notes`。`notes` 是内部客服备注，返回给对话模型有向客户泄露内部信息的风险。
+- **修复**: `getCustomerInfo` 结果只保留 `name/phoneNumber/email`；`updateCustomerInfo` 返回结果也去掉 `notes`；`update_customer_info` 工具参数从 schema 中移除 `notes` 字段，并更新两处 description，明确“客户资料只关注需要的信息，notes/tags/memory 等内部信息不要透露”。`updateCustomerInfo` 内部仍会在手机号冲突时把备用号写入 notes，但这不再暴露给 LLM。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（本轮）: 修复会话归属校验、禁用用户分配、AI 客户信息过度暴露问题后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
+### 86. AI 标签工具 `add/update/delete_customer_tag` 向模型返回完整客户记录，泄露内部信息
+- **位置**: `src/services/ai/toolExecutor.ts` `addCustomerTag` / `updateCustomerTag` / `deleteCustomerTag`
+- **现象**: 三个工具在更新客户标签后把 `prisma.customer.update` 的完整返回值作为 `data` 传回给 LLM，返回值包含 `notes`、`phoneNumber`、`tags` 等；AI 可借此读取到内部客服备注等不应披露的信息。
+- **修复**: 三个工具的查询与更新都改用 `select: { tags: true }`，返回结果统一为 `{ customerId, tags }`，不再暴露其他客户字段。
+- **状态**: 已修复
+
+### 87. AI 标签工具未过滤/保护系统内部标签，且 `list_customer_tags` 会暴露内部标签
+- **位置**: `src/services/ai/toolExecutor.ts` `listCustomerTags`、`updateCustomerTag`、`deleteCustomerTag`
+- **现象**: `list_customer_tags` 直接返回客户 `tags` 数组，其中可能包含 `intent:`、`sku:`、`phone:`、`time:` 等系统自动提取的内部标签；`update_customer_tag` 和 `delete_customer_tag` 可对这些内部标签进行改名或删除，破坏系统意图/记忆。
+- **修复**: 提取 `INTERNAL_TAG_PREFIXES` 和 `isInternalTag` 公共判断；`list_customer_tags` 过滤掉内部标签；`update/delete_customer_tag` 命中内部标签时返回错误，禁止通过该工具修改系统标签。
+- **状态**: 已修复
+
+### 88. `create_order` 工具返回的订单商品包含完整 `Product` 字段
+- **位置**: `src/services/ai/toolExecutor.ts` `createOrder`
+- **现象**: `createOrder` 在返回订单数据时 `include` 了 `items.product: true`，会把 `stock`、`details`、`tags` 等内部/额外商品字段也返回给 LLM，存在泄露库存等内部数据的风险。
+- **修复**: 订单项中的商品只 select `name`、`sku`、`price`、`imageUrl` 四个对外确认订单所需字段。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复 AI 标签工具客户信息泄露、内部标签保护、订单商品字段精简后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
+### 89. `search_products` 工具向 LLM 返回商品内部 `tags`/`details`/相关度分数
+- **位置**: `src/services/ai/toolExecutor.ts` `searchProducts` / `fullTextSearch`
+- **现象**: `searchProducts` 返回的每个商品对象包含 `tags`、`details` 和内部计分字段 `relevanceScore`；`details` 可能存内部规格，`tags` 可能包含内部商品标签，相关度分数也不应暴露给模型。
+- **修复**: 最终返回前用 `cleanProduct` 剔除 `tags`、`details`、`relevanceScore`、`rank`；保留 `id/sku/name/description/price/stock/category/imageUrl`。`fullTextSearch` 原始 SQL 仍保留这些字段用于评分和过滤，但结果经统一清洗后再返回。SQL 中补充 `image_url` 别名，确保图片链接不丢失。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复 `search_products` 商品字段泄露后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
+### 90. WhatsApp 入队处理新建客户时未触发 `customer_created` 工作流
+- **位置**: `src/services/queue/messageQueue.ts` `processIncomingBatch`
+- **现象**: 真实 WhatsApp 消息进来后若手机号不存在，会新建客户，但只打了日志没有触发 `customer_created` 工作流。配置了“新客户欢迎消息/自动标签”等工作流规则时不会执行。
+- **修复**: 客户创建成功后调用 `this.workflow.trigger('customer_created', { customerId })`，失败仅记录日志不影响主流程。
+- **状态**: 已修复
+
+### 91. `/api/whatsapp/simulate` 模拟入口新建客户/收消息时未触发工作流
+- **位置**: `src/routes/whatsapp.routes.ts` `/simulate`
+- **现象**: 测试模拟入口创建新客户、收到消息后，没有触发 `customer_created` 和 `message_received` 工作流；与真实 webhook 路径不一致，导致规则在模拟时无法验证。
+- **修复**: 在 `/simulate` 中客户创建后触发 `customer_created`，消息处理完成后触发 `message_received`；失败仅记录日志。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复 WhatsApp 队列与模拟入口的工作流触发遗漏后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
+### 92. WhatsApp 入队「人工接管」分支未触发 `message_received` 工作流
+- **位置**: `src/services/queue/messageQueue.ts` `processIncomingBatch` 人工处理分支
+- **现象**: 当会话已分配给人工或 `context.aiHandling === false` 时，消息只保存并广播，没有调用 `message_received` 工作流；配置了新消息自动标签/通知等规则时不会生效。
+- **修复**: 在人工处理分支返回前，增加 `this.workflow.trigger('message_received', { customerId, conversationId })`；失败仅记录日志。
+- **状态**: 已修复
+
+### 93. `POST /api/messages` 以 `customer` 身份发消息未触发 `message_received` 工作流
+- **位置**: `src/controllers/message.controller.ts` `sendMessage`
+- **现象**: 后台以 `sender === 'customer'` 模拟客户消息时，只更新了会话消息和 `lastCustomerMessageAt`，没有触发 `message_received` 工作流，导致模拟路径与真实入站消息的行为不一致。
+- **修复**: 在消息保存后、广播前，对 `sender === 'customer'` 调用 `WorkflowService.trigger('message_received', { customerId, conversationId })`；失败仅记录日志。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复 `messageQueue` 人工分支和 `POST /api/messages` 客户模拟路径的 `message_received` 触发遗漏后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
+### 94. 人工分配/批量取消分配后 `aiHandling` 状态错误
+- **位置**: `src/controllers/inbox.controller.ts` `assignConversation` / `batchUpdateConversations`
+- **现象**: `assignConversation` 把会话 `assignedTo` 设为 `null`（取消分配）时保留原 `context` 不变；若原 `aiHandling` 为 `false`（之前需要人工），会话既无分配对象又不让 AI 处理，处于无人处理状态。`batchUpdateConversations` 取消分配时把 `aiHandling` 硬编码为 `false`，同样导致无人处理。
+- **修复**: 两处都改为 `aiHandling: assignedTo ? false : true`；分配给客服时 `aiHandling=false`，取消分配/解绑时 `aiHandling=true` 让 AI 重新接管，并同步广播字段。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复会话分配 `aiHandling` 状态错误后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
+### 95. 工作流 `add_tag` / `remove_tag` 可操作内部系统标签
+- **位置**: `src/services/workflow.service.ts` `add_tag` / `remove_tag`
+- **现象**: 工作流动作里添加或移除 `intent:`、`sku:`、`phone:`、`time:` 等系统内部标签，会破坏 AI 自动提取的意图/商品/电话/时间标签，导致客户画像紊乱。
+- **修复**: 在 `add_tag` / `remove_tag` 中，对 `messageVariableService.resolveVariables` 解析后的标签值调用 `isInternalTag` 检查；若匹配内部前缀，返回失败并不写入客户 tags。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复工作流内部标签保护后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
+### 96. 人工发送消息时翻译/语言检测失败会导致 500
+- **位置**: `src/controllers/message.controller.ts` `sendMessage`
+- **现象**: 客服向客户发消息时，会调用 `aiService.detectLanguage` / `translateText` 做自动翻译；若 OpenAI 调用失败或配置无效，整个接口抛 500，客服无法发送消息。
+- **修复**: 把翻译块包进 `try/catch`，失败时记录 warn 并回退到原始 `content` 作为 `customerContent` 和 `contentZh`，`messageLanguage` 默认 `zh`，保证消息仍然能发出。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复人工消息翻译失败兜底后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
+### 97. 客户标签工具返回结果未过滤内部标签
+- **位置**: `src/services/ai/toolExecutor.ts` `addCustomerTag` / `updateCustomerTag` / `deleteCustomerTag`
+- **现象**: 增删改标签的工具返回 `tags` 数组时把 `intent:`、`sku:`、`phone:`、`time:` 等系统内部标签一起返回给业务模型，造成内部客户画像信息泄露。
+- **修复**: 三个工具返回的 `tags` 数组都经过 `isInternalTag` 过滤，只向 LLM 暴露业务标签。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复标签工具结果过滤后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
+### 98. 订单状态改为 `cancelled` 时未恢复库存，创建 `cancelled` 订单仍扣减库存
+- **位置**: `src/controllers/order.controller.ts` `createOrder` / `updateOrderStatus`
+- **现象**: 创建订单会扣减库存，但把订单状态更新为 `cancelled` 时库存没有加回来；如果 API 直接以 `cancelled` 创建订单，仍会扣减库存，导致库存数据与实际不一致。
+- **修复**: `createOrder` 仅在 `orderStatus !== 'cancelled'` 时扣减库存；`updateOrderStatus` 在状态跨入/退出 `cancelled` 时，使用事务对订单 items 逐个恢复或重新扣减库存，并在重新扣减前校验库存是否充足。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复订单取消/创建取消库存同步后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
+### 99. AI `create_order` 工具对 `appointment` 订单仍扣减库存
+- **位置**: `src/services/ai/toolExecutor.ts` `createOrder`
+- **现象**: 预约/到店类订单 (`orderType === 'appointment'`) 不应消耗库存，但工具仍逐条检查并扣减库存，与 `POST /api/orders` 行为不一致。
+- **修复**: 在 `createOrder` 工具中，仅当 `orderType !== 'appointment'` 时才检查/扣减库存，预约单只生成订单记录。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复 AI `create_order` 预约单库存扣减后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
+### 100. `updateOrderStatus` 对 `appointment` 订单调整库存
+- **位置**: `src/controllers/order.controller.ts` `updateOrderStatus`
+- **现象**: 预约/到店类订单本不应扣减库存；但 `updateOrderStatus` 在状态跨入/退出 `cancelled` 时会对订单 items 恢复或重新扣减库存，导致预约单库存被错误地增加或减少，与 `createOrder` 预约单不扣库存的规则不一致。
+- **修复**: `updateOrderStatus` 在判断是否需要调整库存时，增加 `existing.orderType !== 'appointment'` 条件，仅对 `sale`/`delivery` 订单做库存调整。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复 `updateOrderStatus` 预约单库存调整后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
+### 101. `updateUser` 可导致系统无活跃管理员
+- **位置**: `src/controllers/user.controller.ts` `updateUser`
+- **现象**: 管理后台修改用户角色或状态时，没有校验是否会移除最后一个活跃管理员。管理员可以将自己或其他管理员的 `role` 改为 `agent` 或将 `isActive` 设为 `false`，导致数据库中没有活跃管理员，无法登录后台。
+- **修复**: 在 `updateUser` 中，如果目标用户当前是管理员，且本次更新会把其 `role` 改为非 `admin` 或 `isActive` 设为 `false`，先统计活跃管理员数量；若仅剩 1 人则返回 409，禁止移除最后一个活跃管理员。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复 `updateUser` 最后管理员保护后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
+### 102. AI 订单工具返回结果泄露客户 phone/notes/address
+- **位置**: `src/services/ai/toolExecutor.ts` `createOrder` / `checkOrderStatus`
+- **现象**: `create_order` 和 `check_order_status` 工具把完整 `order` 对象返回给业务模型，其中包含 `phoneNumber`、`notes`、`shippingAddress`、`customerId` 等客户隐私或内部字段；模型可能在同轮回复中无意泄露。
+- **修复**: 新增 `sanitizeOrder` 方法，仅向 LLM 暴露 `id`、`orderNumber`、`orderType`、`status`、`totalAmount`、`items`（仅商品名/SKU/数量/价格/小计）及时间戳；`createOrder` 和 `checkOrderStatus` 返回数据均经过该方法过滤。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复 AI 订单工具返回隐私字段后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
+### 103. `message_received` / `order_created` 工作流触发上下文缺少 `orderId`/`status`
+- **位置**: `src/services/queue/messageQueue.ts`、`src/routes/whatsapp.routes.ts`、`src/controllers/message.controller.ts`、`src/services/ai/toolExecutor.ts`
+- **现象**: `WorkflowService.trigger('message_received', ...)` 仅传 `customerId` 和 `conversationId`，没把当前会话上下文中的 `orderId`/`orderStatus` 传给工作流。结果 `message_received` 工作流里的动作（如 `send_message`）使用 `{{orderNumber}}`、`{{orderStatus}}` 等变量时解析为空；`order_created` 触发也未传 `status`。
+- **修复**: 所有 `message_received` 触发点（人工接管分支、AI 处理分支、`/api/whatsapp/simulate`、`POST /api/messages` 模拟客户消息）都补上 `orderId: context.orderId` 和 `status: context.orderStatus`；`toolExecutor.createOrder` 触发 `order_created` 时也带上 `status: order.status`。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复工作流触发上下文缺失 `orderId`/`status` 后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
+
+### 104. `/api/whatsapp/simulate` 历史记录未优先使用 `customerContent`
+- **位置**: `src/routes/whatsapp.routes.ts` `buildHistory`
+- **现象**: WhatsApp 模拟入口构建对话历史时，直接取 `m.content || m.contentZh`，没有优先使用 `m.customerContent`。如果历史中有客服回复（`from === 'agent'`），`content` 是客服源语言，`customerContent` 才是翻译后的客户语言版本；模拟时把客服原文喂给 AI，会导致多语言上下文混乱。
+- **修复**: 过滤条件增加 `m.customerContent`，内容选取顺序改为 `m.customerContent || m.content || m.contentZh`，与 `messageQueue.buildHistory` / `ai.controller.buildChatHistory` 保持一致。
+- **状态**: 已修复
+
+## 验证记录
+
+- 2026-07-26（继续）: 修复 WhatsApp 模拟入口历史记录语言版本后，`npx tsc --noEmit` 通过；`npm test` 89/89 通过；`cd frontend && npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。
 

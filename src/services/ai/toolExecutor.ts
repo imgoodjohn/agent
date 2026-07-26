@@ -15,6 +15,12 @@ interface ToolResult {
   error?: string;
 }
 
+const INTERNAL_TAG_PREFIXES = ['intent:', '意向：', 'sku:', 'sku：', 'phone:', '电话：', 'time:', '时间：'];
+
+function isInternalTag(tag: string): boolean {
+  return INTERNAL_TAG_PREFIXES.some((p) => tag.toLowerCase().startsWith(p.toLowerCase()));
+}
+
 export class ToolExecutor {
   // 搜索商品（支持多关键词、标签过滤、批量查询，类似 RAG 召回排序）
   async searchProducts(params: {
@@ -86,6 +92,7 @@ export class ToolExecutor {
             price: true,
             stock: true,
             category: true,
+            imageUrl: true,
             tags: true,
             details: true,
           },
@@ -119,9 +126,15 @@ export class ToolExecutor {
       const scoredProducts = Array.from(productMap.values());
       scoredProducts.sort((a, b) => b.relevanceScore - a.relevanceScore);
 
+      // 只向 LLM 返回公开商品字段，避免泄露内部 tags/details/相关度分数
+      const cleanProduct = (p: any) => {
+        const { tags, details, relevanceScore, rank, ...rest } = p;
+        return rest;
+      };
+
       return {
         success: true,
-        data: scoredProducts.slice(0, limit),
+        data: scoredProducts.slice(0, limit).map(cleanProduct),
       };
     } catch (error: any) {
       logger.error('Product search failed', { error: error.message, params });
@@ -154,6 +167,7 @@ export class ToolExecutor {
           p.price::text as price,
           p.stock,
           p.category,
+          p.image_url as "imageUrl",
           p.tags,
           p.details,
           ts_rank_cd(to_tsvector('pg_catalog.simple', coalesce(p.name, '') || ' ' || coalesce(p.description, '') || ' ' || coalesce(p.sku, '')), ${tsQuery}) as rank
@@ -283,7 +297,7 @@ export class ToolExecutor {
 
       return {
         success: true,
-        data: orders,
+        data: orders.map((order: any) => this.sanitizeOrder(order)),
       };
     } catch (error: any) {
       logger.error('Order status check failed', { error: error.message, params });
@@ -394,13 +408,6 @@ export class ToolExecutor {
           };
         }
 
-        if (product.stock < item.quantity) {
-          return {
-            success: false,
-            error: `Insufficient stock for ${product.name}`,
-          };
-        }
-
         const itemTotal = product.price.toNumber() * item.quantity;
         totalAmount += itemTotal;
 
@@ -410,7 +417,16 @@ export class ToolExecutor {
           price: product.price,
           subtotal: itemTotal,
         });
-        stockDecrements.push({ productId: product.id, quantity: item.quantity });
+
+        if (orderType !== 'appointment') {
+          if (product.stock < item.quantity) {
+            return {
+              success: false,
+              error: `Insufficient stock for ${product.name}`,
+            };
+          }
+          stockDecrements.push({ productId: product.id, quantity: item.quantity });
+        }
       }
 
       // 创建订单并扣减库存放在同一个事务里
@@ -434,7 +450,14 @@ export class ToolExecutor {
           include: {
             items: {
               include: {
-                product: true,
+                product: {
+                  select: {
+                    name: true,
+                    sku: true,
+                    price: true,
+                    imageUrl: true,
+                  },
+                },
               },
             },
           },
@@ -450,13 +473,13 @@ export class ToolExecutor {
         return created;
       });
 
-      workflowService.trigger('order_created', { customerId, orderId: order.id }).catch((error: any) => {
+      workflowService.trigger('order_created', { customerId, orderId: order.id, status: order.status }).catch((error: any) => {
         logger.error('Workflow trigger failed', { error: error.message });
       });
 
       return {
         success: true,
-        data: order,
+        data: this.sanitizeOrder(order),
       };
     } catch (error: any) {
       logger.error('Order creation failed', { error: error.message, params });
@@ -478,7 +501,8 @@ export class ToolExecutor {
       if (!customer) {
         return { success: false, error: 'Customer not found' };
       }
-      return { success: true, data: [...new Set(customer.tags || [])] };
+      const tags = [...new Set((customer.tags || []) as string[])].filter((t) => !isInternalTag(t));
+      return { success: true, data: tags };
     } catch (error: any) {
       logger.error('List customer tags failed', { error: error.message, params });
       return { success: false, error: error.message };
@@ -493,9 +517,9 @@ export class ToolExecutor {
   }): Promise<ToolResult> {
     try {
       const { customerId, tag, allowInternal } = params;
+      if (!tag || !tag.trim()) return { success: false, error: 'Tag is required' };
 
-      const internalPrefixes = ['intent:', '意向：', 'sku:', 'sku：', 'phone:', '电话：', 'time:', '时间：'];
-      if (!allowInternal && internalPrefixes.some((p) => tag.toLowerCase().startsWith(p.toLowerCase()))) {
+      if (!allowInternal && isInternalTag(tag)) {
         return { success: false, error: 'Tags starting with intent:/sku:/phone:/time: are reserved for system-managed data. Use update_customer_info for contact details, and add_customer_tag for custom business tags only.' };
       }
 
@@ -503,6 +527,7 @@ export class ToolExecutor {
 
       const customer = await prisma.customer.findUnique({
         where: { id: customerId },
+        select: { tags: true },
       });
 
       if (!customer) {
@@ -518,22 +543,23 @@ export class ToolExecutor {
       if (currentTags.includes(tagId)) {
         return {
           success: true,
-          data: { message: 'Tag already exists' },
+          data: { customerId, tags: currentTags },
         };
       }
 
-      const updatedCustomer = await prisma.customer.update({
+      const updated = await prisma.customer.update({
         where: { id: customerId },
         data: {
           tags: {
             push: tagId,
           },
         },
+        select: { tags: true },
       });
 
       return {
         success: true,
-        data: updatedCustomer,
+        data: { customerId, tags: (updated.tags || []).filter((t: any) => !isInternalTag(String(t))) },
       };
     } catch (error: any) {
       logger.error('Add customer tag failed', { error: error.message, params });
@@ -577,19 +603,26 @@ export class ToolExecutor {
           error: `Tag "${oldTag}" not found on this customer. Call list_customer_tags first, then retry update_customer_tag.`,
         };
       }
+      if (isInternalTag(matchedId)) {
+        return { success: false, error: 'Internal system tags cannot be renamed via this tool' };
+      }
 
       const newTagIds = await tagService.ensureTags([newTag]);
       const newTagId = newTagIds[0];
+      if (isInternalTag(newTagId)) {
+        return { success: false, error: 'Tags starting with intent:/sku:/phone:/time: are reserved for system-managed data' };
+      }
       if (newTagId === matchedId) {
-        return { success: true, data: { tags: currentTagIds } };
+        return { success: true, data: { tags: currentTagIds.filter((t) => !isInternalTag(t)) } };
       }
 
       const tags = currentTagIds.map((id) => (id === matchedId ? newTagId : id));
       const updated = await prisma.customer.update({
         where: { id: customerId },
         data: { tags: { set: [...new Set(tags)] } },
+        select: { tags: true },
       });
-      return { success: true, data: updated };
+      return { success: true, data: { customerId, tags: (updated.tags || []).filter((t: any) => !isInternalTag(String(t))) } };
     } catch (error: any) {
       logger.error('Update customer tag failed', { error: error.message, params });
       return { success: false, error: error.message };
@@ -627,13 +660,17 @@ export class ToolExecutor {
           error: `Tag "${tag}" not found on this customer. Call list_customer_tags first, then retry delete_customer_tag.`,
         };
       }
+      if (isInternalTag(matchedId)) {
+        return { success: false, error: 'Internal system tags cannot be deleted via this tool' };
+      }
 
       const tags = currentTagIds.filter((id) => id !== matchedId);
       const updated = await prisma.customer.update({
         where: { id: customerId },
         data: { tags: { set: tags } },
+        select: { tags: true },
       });
-      return { success: true, data: updated };
+      return { success: true, data: { customerId, tags: (updated.tags || []).filter((t: any) => !isInternalTag(String(t))) } };
     } catch (error: any) {
       logger.error('Delete customer tag failed', { error: error.message, params });
       return { success: false, error: error.message };
@@ -928,7 +965,7 @@ export class ToolExecutor {
       const { customerId } = params;
       const customer = await prisma.customer.findUnique({
         where: { id: customerId },
-        select: { name: true, phoneNumber: true, email: true, notes: true },
+        select: { name: true, phoneNumber: true, email: true },
       });
       if (!customer) return { success: false, error: 'Customer not found' };
       return { success: true, data: customer };
@@ -938,16 +975,15 @@ export class ToolExecutor {
     }
   }
 
-  // 更新客户信息（先 get_customer_info 读当前资料，再合并）
+  // 更新客户信息（name/email/phone；内部 notes 仅用于备份电话，不暴露给 LLM）
   async updateCustomerInfo(params: {
     customerId: string;
     name?: string;
     email?: string;
     phoneNumber?: string;
-    notes?: string;
   }): Promise<ToolResult> {
     try {
-      const { customerId, name, email, phoneNumber, notes } = params;
+      const { customerId, name, email, phoneNumber } = params;
       const existing = await prisma.customer.findUnique({
         where: { id: customerId },
         select: { name: true, phoneNumber: true, email: true, notes: true },
@@ -957,14 +993,6 @@ export class ToolExecutor {
       const data: any = {};
       if (name !== undefined && name.trim()) data.name = name.trim();
       if (email !== undefined && email.trim()) data.email = email.trim();
-
-      if (notes !== undefined) {
-        const trimmedNotes = notes.trim();
-        const currentNotes = existing.notes || '';
-        if (trimmedNotes && !currentNotes.includes(trimmedNotes)) {
-          data.notes = currentNotes ? `${currentNotes}\n${trimmedNotes}` : trimmedNotes;
-        }
-      }
 
       if (phoneNumber !== undefined && phoneNumber.trim()) {
         const normalized = phoneNumber.trim();
@@ -989,7 +1017,7 @@ export class ToolExecutor {
       const updated = await prisma.customer.update({
         where: { id: customerId },
         data,
-        select: { id: true, name: true, phoneNumber: true, email: true, notes: true },
+        select: { id: true, name: true, phoneNumber: true, email: true },
       });
       return { success: true, data: updated };
     } catch (error: any) {
@@ -1045,5 +1073,26 @@ export class ToolExecutor {
           error: `Unknown tool: ${toolName}`,
         };
     }
+  }
+
+  // 只向业务模型返回订单安全字段，避免在 tool result 中泄露 phone/notes/address 等客户隐私
+  private sanitizeOrder(order: any): any {
+    return {
+      id: order.id,
+      orderNumber: order.orderNumber,
+      orderType: order.orderType,
+      status: order.status,
+      totalAmount: order.totalAmount?.toNumber ? order.totalAmount.toNumber() : Number(order.totalAmount),
+      items: (order.items || []).map((item: any) => ({
+        id: item.id,
+        productName: item.product?.name,
+        sku: item.product?.sku,
+        quantity: item.quantity,
+        price: item.price?.toNumber ? item.price.toNumber() : Number(item.price),
+        subtotal: item.subtotal?.toNumber ? item.subtotal.toNumber() : Number(item.subtotal),
+      })),
+      createdAt: order.createdAt,
+      updatedAt: order.updatedAt,
+    };
   }
 }

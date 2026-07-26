@@ -97,16 +97,34 @@ class AIController {
         where: { id: customerId },
         select: { phoneNumber: true, name: true },
       });
+      if (!customer) {
+        res.status(404).json({ status: 'error', message: 'Customer not found' });
+        return;
+      }
 
-      // 获取或创建长期会话
-      let conversation = conversationId
-        ? await prisma.conversation.findUnique({ where: { id: conversationId } })
-        : await prisma.conversation.findFirst({
-            where: { customerId },
-            orderBy: { lastMessageAt: 'desc' },
-          });
+      // 获取或创建长期会话，并校验 conversationId 归属
+      let conversation = null;
+      if (conversationId) {
+        conversation = await prisma.conversation.findUnique({
+          where: { id: conversationId },
+          select: { id: true, customerId: true, messages: true, context: true, lastMessageAt: true },
+        });
+        if (!conversation) {
+          res.status(404).json({ status: 'error', message: 'Conversation not found' });
+          return;
+        }
+        if (conversation.customerId !== customerId) {
+          res.status(409).json({ status: 'error', message: 'Conversation does not belong to customer' });
+          return;
+        }
+      } else {
+        conversation = await prisma.conversation.findFirst({
+          where: { customerId },
+          orderBy: { lastMessageAt: 'desc' },
+        });
+      }
 
-      const conversationHistory: any[] = buildChatHistory(conversation?.messages as any[] || []);
+      const conversationHistory: any[] = buildChatHistory((conversation as any)?.messages || []);
 
       // 处理消息（支持手动指定语言）
       const result = await this.chatService.processText(customerId, message, conversationHistory, language);
@@ -283,15 +301,33 @@ class AIController {
         where: { id: customerId },
         select: { phoneNumber: true, name: true },
       });
+      if (!customer) {
+        res.status(404).json({ status: 'error', message: 'Customer not found' });
+        return;
+      }
 
-      // 获取或创建长期会话
-      let conversation = conversationId
-        ? await prisma.conversation.findUnique({ where: { id: conversationId } })
-        : await prisma.conversation.findFirst({
-            where: { customerId },
-            orderBy: { lastMessageAt: 'desc' },
-          });
-      const conversationHistory: any[] = buildChatHistory(conversation?.messages as any[] || []);
+      // 获取或创建长期会话，并校验 conversationId 归属
+      let conversation: any = null;
+      if (conversationId) {
+        conversation = await prisma.conversation.findUnique({
+          where: { id: conversationId },
+          select: { id: true, customerId: true, messages: true, context: true, lastMessageAt: true },
+        });
+        if (!conversation) {
+          res.status(404).json({ status: 'error', message: 'Conversation not found' });
+          return;
+        }
+        if (conversation.customerId !== customerId) {
+          res.status(409).json({ status: 'error', message: 'Conversation does not belong to customer' });
+          return;
+        }
+      } else {
+        conversation = await prisma.conversation.findFirst({
+          where: { customerId },
+          orderBy: { lastMessageAt: 'desc' },
+        });
+      }
+      const conversationHistory: any[] = buildChatHistory((conversation as any)?.messages || []);
 
       // 处理语音消息
       const result = await this.chatService.handleVoiceMessage(
@@ -430,15 +466,33 @@ class AIController {
         where: { id: customerId },
         select: { phoneNumber: true, name: true },
       });
+      if (!customer) {
+        res.status(404).json({ status: 'error', message: 'Customer not found' });
+        return;
+      }
 
-      // 获取或创建长期会话
-      let conversation = conversationId
-        ? await prisma.conversation.findUnique({ where: { id: conversationId } })
-        : await prisma.conversation.findFirst({
-            where: { customerId },
-            orderBy: { lastMessageAt: 'desc' },
-          });
-      const conversationHistory: any[] = buildChatHistory(conversation?.messages as any[] || []);
+      // 获取或创建长期会话，并校验 conversationId 归属
+      let conversation: any = null;
+      if (conversationId) {
+        conversation = await prisma.conversation.findUnique({
+          where: { id: conversationId },
+          select: { id: true, customerId: true, messages: true, context: true, lastMessageAt: true },
+        });
+        if (!conversation) {
+          res.status(404).json({ status: 'error', message: 'Conversation not found' });
+          return;
+        }
+        if (conversation.customerId !== customerId) {
+          res.status(409).json({ status: 'error', message: 'Conversation does not belong to customer' });
+          return;
+        }
+      } else {
+        conversation = await prisma.conversation.findFirst({
+          where: { customerId },
+          orderBy: { lastMessageAt: 'desc' },
+        });
+      }
+      const conversationHistory: any[] = buildChatHistory((conversation as any)?.messages || []);
 
       // 处理 WhatsApp 语音消息
       const result = await this.chatService.handleVoiceMessageFromWebhook(

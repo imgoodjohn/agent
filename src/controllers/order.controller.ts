@@ -90,7 +90,7 @@ export const createOrder = async (
     const orderNumber = `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
     const order = await prisma.$transaction(async (tx) => {
-      if (orderItems.length > 0) {
+      if (orderItems.length > 0 && orderStatus !== 'cancelled') {
         await tx.product.update({
           where: { id: orderItems[0].productId },
           data: { stock: { decrement: orderItems[0].quantity } },
@@ -312,26 +312,60 @@ export const updateOrderStatus = async (
       throw new AppError(400, `Invalid order status: ${status}`);
     }
 
-    const existing = await prisma.order.findUnique({ where: { id } });
+    const existing = await prisma.order.findUnique({
+      where: { id },
+      include: { items: true },
+    });
     if (!existing) {
       throw new AppError(404, t('errors.order_not_found'));
     }
 
-    const order = await prisma.order.update({
-      where: { id },
-      data: { status },
-      include: {
-        customer: {
-          select: { phoneNumber: true, name: true },
-        },
-        items: {
-          include: {
-            product: {
-              select: { name: true, price: true, sku: true },
+    const wasCancelled = existing.status === 'cancelled';
+    const isCancelled = status === 'cancelled';
+    // Appointment/reservation orders do not consume physical inventory
+    const adjustStock = existing.orderType !== 'appointment' && wasCancelled !== isCancelled;
+
+    const order = await prisma.$transaction(async (tx) => {
+      if (adjustStock && existing.items) {
+        for (const item of existing.items) {
+          if (!item.productId || !item.quantity) continue;
+          if (isCancelled) {
+            await tx.product.update({
+              where: { id: item.productId },
+              data: { stock: { increment: item.quantity } },
+            });
+          } else {
+            const product = await tx.product.findUnique({
+              where: { id: item.productId },
+              select: { stock: true },
+            });
+            if (!product || product.stock < item.quantity) {
+              throw new AppError(400, t('errors.insufficient_stock'));
+            }
+            await tx.product.update({
+              where: { id: item.productId },
+              data: { stock: { decrement: item.quantity } },
+            });
+          }
+        }
+      }
+
+      return tx.order.update({
+        where: { id },
+        data: { status },
+        include: {
+          customer: {
+            select: { phoneNumber: true, name: true },
+          },
+          items: {
+            include: {
+              product: {
+                select: { name: true, price: true, sku: true },
+              },
             },
           },
         },
-      },
+      });
     });
 
     logger.info('Order status updated', {

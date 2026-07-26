@@ -9,9 +9,11 @@ import { authenticate } from '../middleware/auth';
 import { ChatService } from '../services/ai/chatService';
 import { WhatsAppMediaService } from '../services/whatsapp/mediaService';
 import { getWebSocketService } from '../services/websocket.service';
+import { WorkflowService } from '../services/workflow.service';
 import { MediaPart } from '../services/ai/mediaTranslationAgent';
 
 const router = Router();
+const workflowService = new WorkflowService();
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -21,10 +23,11 @@ const upload = multer({
 function buildHistory(messages: any[]): any[] {
   if (!Array.isArray(messages)) return [];
   return messages
-    .filter((m) => m.content || m.contentZh)
+    .filter((m) => m.content || m.contentZh || m.customerContent)
+    .slice(-20)
     .map((m) => ({
       role: m.from === 'customer' ? 'user' : 'assistant',
-      content: m.content || m.contentZh || '',
+      content: m.customerContent || m.content || m.contentZh || '',
     }));
 }
 
@@ -155,6 +158,10 @@ router.post(
             phoneNumber: phone,
             tags: [],
           },
+        });
+        const newCustomerId = customer.id;
+        workflowService.trigger('customer_created', { customerId: newCustomerId }).catch((error: any) => {
+          logger.error('Workflow customer_created trigger failed', { error: error.message, customerId: newCustomerId });
         });
       }
 
@@ -346,6 +353,10 @@ router.post(
           });
         }
       }
+
+      workflowService.trigger('message_received', { customerId: customer.id, conversationId: conversation.id, orderId: context.orderId, status: context.orderStatus }).catch((error: any) => {
+        logger.error('Workflow message_received trigger failed', { error: error.message, customerId: customer.id, conversationId: conversation.id });
+      });
 
       logger.info('WhatsApp simulation processed', {
         phone,

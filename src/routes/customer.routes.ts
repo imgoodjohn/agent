@@ -3,9 +3,12 @@ import { authenticate } from '../middleware/auth';
 import prisma from '../config/database';
 import { asyncHandler } from '../middleware/errorHandler';
 import { serializeDecimals } from '../utils/serialize';
+import { logger } from '../utils/logger';
 import { tagService } from '../services/tag.service';
+import { WorkflowService } from '../services/workflow.service';
 
 const router = Router();
+const workflowService = new WorkflowService();
 
 // 所有路由需要认证
 router.use(authenticate);
@@ -137,6 +140,10 @@ router.post(
         notes,
         tags: tagIds,
       },
+    });
+
+    workflowService.trigger('customer_created', { customerId: customer.id }).catch((error: any) => {
+      logger.error('Workflow trigger failed', { error: error.message, customerId: customer.id });
     });
 
     return res.status(201).json({ status: 'success', data: { customer } });

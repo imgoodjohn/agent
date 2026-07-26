@@ -219,7 +219,11 @@ class WhatsAppQueue {
           tags: tagIds,
         },
       });
-      logger.info('New customer created from WhatsApp queue', { customerId: customer.id, phone });
+      const newCustomerId = customer.id;
+      logger.info('New customer created from WhatsApp queue', { customerId: newCustomerId, phone });
+      this.workflow.trigger('customer_created', { customerId: newCustomerId }).catch((error: any) => {
+        logger.error('Workflow customer_created trigger failed', { error: error.message, customerId: newCustomerId });
+      });
     }
 
     // 2. 查找或创建会话（同一客户长期保留一个会话，不再按 24h 切分）
@@ -333,6 +337,12 @@ class WhatsAppQueue {
           });
         }
       }
+      this.workflow.trigger('message_received', {
+        customerId: customer.id,
+        conversationId: updatedConversation2.id,
+        orderId: context2.orderId,
+        status: context2.orderStatus,
+      }).catch((error: any) => logger.error('Workflow message_received trigger failed', { error: error.message, customerId: customer.id, conversationId: updatedConversation2.id }));
       return;
     }
 
@@ -466,6 +476,8 @@ class WhatsAppQueue {
     this.workflow.trigger('message_received', {
       customerId: customer.id,
       conversationId: updatedConversationId,
+      orderId: context.orderId,
+      status: context.orderStatus,
     }).catch((error: any) => logger.error('Workflow trigger failed', { error: error.message }));
 
     // 5. 实时广播给所有客服
@@ -744,6 +756,7 @@ class WhatsAppQueue {
     if (!Array.isArray(messages)) return [];
     return messages
       .filter((m) => (m.from === 'customer' || m.from === 'ai' || m.from === 'agent') && (m.content || m.contentZh || m.parts?.length))
+      .slice(-20)
       .map((m) => {
         let content = m.customerContent || m.content || m.contentZh || '';
         if (m.parts && m.parts.length > 0) {

@@ -2,7 +2,7 @@ import axios from 'axios';
 import { logger } from '../../utils/logger';
 import prisma from '../../config/database';
 import { writeFile, mkdir } from 'fs/promises';
-import { join } from 'path';
+import { join, basename } from 'path';
 
 interface WhatsAppMediaResponse {
   url: string;
@@ -80,14 +80,15 @@ export class WhatsAppMediaService {
   // 保存音频文件到本地（供客服播放）
   async saveAudioFile(buffer: Buffer, fileName: string): Promise<string> {
     const audioDir = join(process.cwd(), 'uploads', 'audio');
+    const safeFileName = basename(fileName).replace(/[^\w.\-]+/g, '_') || 'audio';
 
     try {
       await mkdir(audioDir, { recursive: true });
-      const filePath = join(audioDir, fileName);
+      const filePath = join(audioDir, safeFileName);
       await writeFile(filePath, buffer);
 
       // 返回可访问的URL
-      const audioUrl = `/uploads/audio/${fileName}`;
+      const audioUrl = `/uploads/audio/${safeFileName}`;
       logger.info('Audio file saved', { filePath, audioUrl });
 
       return audioUrl;
@@ -100,13 +101,14 @@ export class WhatsAppMediaService {
   // 保存图片文件到本地
   async saveImageFile(buffer: Buffer, fileName: string): Promise<string> {
     const imageDir = join(process.cwd(), 'uploads', 'images');
+    const safeFileName = basename(fileName).replace(/[^\w.\-]+/g, '_') || 'image';
 
     try {
       await mkdir(imageDir, { recursive: true });
-      const filePath = join(imageDir, fileName);
+      const filePath = join(imageDir, safeFileName);
       await writeFile(filePath, buffer);
 
-      const imageUrl = `/uploads/images/${fileName}`;
+      const imageUrl = `/uploads/images/${safeFileName}`;
       logger.info('Image file saved', { filePath, imageUrl });
 
       return imageUrl;

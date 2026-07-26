@@ -344,12 +344,13 @@ export const assignConversation = async (
     const { id } = req.params;
     const { assignedTo } = assignConversationSchema.parse(req.body);
 
-    // 验证用户存在
+    // 验证用户存在且有效
     if (assignedTo) {
       const user = await prisma.user.findUnique({
         where: { id: assignedTo },
+        select: { isActive: true },
       });
-      if (!user) {
+      if (!user || !user.isActive) {
         throw new AppError(404, t('errors.user_not_found'));
       }
     }
@@ -368,9 +369,7 @@ export const assignConversation = async (
       data: {
         assignedTo,
         status: assignedTo ? 'unread' : prevContext.status || 'unread',
-        context: assignedTo
-          ? { ...prevContext, aiHandling: false, requiresHuman: false, assignedBy: 'manual' }
-          : prevContext,
+        context: { ...prevContext, aiHandling: assignedTo ? false : true, requiresHuman: false, assignedBy: 'manual' },
       },
       include: {
         customer: {
@@ -406,7 +405,7 @@ export const assignConversation = async (
       ws.broadcastConversationUpdate(id, {
         assignedTo,
         status: conversation.status,
-        aiHandling: false,
+        aiHandling: assignedTo ? false : true,
         requiresHuman: false,
       });
     }
@@ -531,8 +530,8 @@ export const batchUpdateConversations = async (
     if (action === 'assignedTo') {
       const assignedTo = value === null ? null : z.string().uuid().parse(value);
       if (assignedTo) {
-        const user = await prisma.user.findUnique({ where: { id: assignedTo } });
-        if (!user) {
+        const user = await prisma.user.findUnique({ where: { id: assignedTo }, select: { isActive: true } });
+        if (!user || !user.isActive) {
           throw new AppError(404, t('errors.user_not_found'));
         }
       }
@@ -548,7 +547,7 @@ export const batchUpdateConversations = async (
             data: {
               assignedTo,
               status: 'unread',
-              context: { ...prevContext, aiHandling: false, requiresHuman: false, assignedBy: 'batch' },
+              context: { ...prevContext, aiHandling: assignedTo ? false : true, requiresHuman: false, assignedBy: 'batch' },
             },
           });
         })

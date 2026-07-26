@@ -187,17 +187,12 @@ router.put(
       testMode,
     } = req.body;
 
-    if (!whatsappAccessToken || !whatsappPhoneNumberId || !whatsappVerifyToken) {
-      return res.status(400).json({ message: t('errors.missing_whatsapp_fields') });
-    }
-
     let config = await prisma.integrationConfig.findFirst();
 
-    const updateData: any = {
-      whatsappPhoneNumberId,
-      metaAppId: metaAppId || null,
-      testMode: testMode ?? false,
-    };
+    const updateData: any = {};
+    if (whatsappPhoneNumberId !== undefined) updateData.whatsappPhoneNumberId = whatsappPhoneNumberId || null;
+    if (metaAppId !== undefined) updateData.metaAppId = metaAppId || null;
+    if (testMode !== undefined) updateData.testMode = !!testMode;
     // 只有真正提供新 token 时才覆盖，避免前端把脱敏值存进去
     if (whatsappAccessToken && !isMaskedKey(whatsappAccessToken)) {
       updateData.whatsappAccessToken = whatsappAccessToken;
@@ -210,21 +205,20 @@ router.put(
     }
 
     if (config) {
+      if (Object.keys(updateData).length === 0) {
+        return res.status(400).json({ message: t('errors.missing_whatsapp_fields') });
+      }
       config = await prisma.integrationConfig.update({
         where: { id: config.id },
         data: updateData,
       });
     } else {
-      if (!updateData.whatsappAccessToken || !updateData.whatsappVerifyToken) {
+      const hasAnyValue = Object.keys(updateData).some((k) => updateData[k] !== undefined && updateData[k] !== null && updateData[k] !== false);
+      if (!hasAnyValue) {
         return res.status(400).json({ message: t('errors.missing_whatsapp_fields') });
       }
       config = await prisma.integrationConfig.create({
-        data: {
-          ...updateData,
-          whatsappPhoneNumberId,
-          metaAppId: metaAppId || null,
-          testMode: testMode ?? false,
-        },
+        data: { ...updateData, testMode: updateData.testMode ?? false },
       });
     }
 
