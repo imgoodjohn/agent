@@ -337,3 +337,9 @@
 - **现象**: `messageQueue` 构建对话历史时只保留了 `customer` 和 `ai` 的消息，把 `agent` 消息过滤掉了，导致 AI 接管后不知道客服之前说过什么；`ai.controller` 三个入口直接把数据库消息数组传给 `processMessage`，但 `chatService` 按 `role` 字段过滤，结果 API 入口的历史消息全部被丢弃。
 - **修复**: `buildHistory` 增加 `agent` 作为 `assistant`；`ai.controller` 新增 `buildChatHistory` 把数据库 `from` 字段映射成 `role` 后再传入。
 - **状态**: 已修复
+
+### 56. 人工客服消息的翻译版本没有进入 AI 历史，可能误导语言识别
+- **位置**: `src/services/queue/messageQueue.ts` `buildHistory` / `src/controllers/ai.controller.ts` `buildChatHistory`
+- **现象**: 构建历史时直接用 `content`（客服输入的源语言），如果客服用中文回复英文客户，AI 看到的历史是中文，可能把后续回复也生成中文。
+- **修复**: 取 `customerContent || content || contentZh`，优先使用实际发给客户的翻译文本作为 AI 看到的 assistant 内容。
+- **状态**: 已修复
