@@ -262,10 +262,25 @@ class WhatsAppQueue {
 
     // 如果 AI 判断客户还没说完，只保存客户消息，不回复，等超时后自动生成最终回复
     let aiMessages: any[] = [];
+    let context: any = null;
+    let waitSeconds = 10;
     if (result.waitForCustomer) {
       logger.info('AI waiting for more customer input', { customerId: customer.id, phone });
       messages = [...messages, ...customerMessages];
-      this.scheduleWaitTimeout(phone, customer.id, conversation.id);
+
+      const cfg = await prisma.aiConfig.findFirst({
+        where: { purpose: 'chat', isActive: true },
+        select: { waitForCustomerMaxSeconds: true },
+      });
+      waitSeconds = cfg?.waitForCustomerMaxSeconds ?? 10;
+      const waitUntil = Date.now() + waitSeconds * 1000;
+      context = {
+        aiHandling: false,
+        requiresHuman: false,
+        waitForCustomerUntil: waitUntil,
+        language: result.language,
+      };
+      this.scheduleWaitTimeout(phone, customer.id, conversation.id, waitSeconds);
     } else {
       aiMessages = this.buildAiMessages(result);
       messages = [...messages, ...customerMessages, ...aiMessages];
@@ -281,14 +296,14 @@ class WhatsAppQueue {
 
     // 4. 保存会话（只保存转录/描述文本，不保留原始媒体 token）
     let updatedConversationId = conversation?.id;
-    const context = result.waitForCustomer
-      ? undefined
-      : {
-          aiHandling: !requiresHuman,
-          requiresHuman: !!requiresHuman,
-          reason: result.requiresHumanReason || '',
-          language: result.language,
-        };
+    if (!context) {
+      context = {
+        aiHandling: !requiresHuman,
+        requiresHuman: !!requiresHuman,
+        reason: result.requiresHumanReason || '',
+        language: result.language,
+      };
+    }
     if (conversation) {
       await prisma.conversation.update({
         where: { id: conversation.id },
@@ -343,12 +358,14 @@ class WhatsAppQueue {
     }
   }
 
-  private async scheduleWaitTimeout(phone: string, customerId: string, conversationId: string): Promise<void> {
-    const cfg = await prisma.aiConfig.findFirst({
-      where: { purpose: 'chat', isActive: true },
-      select: { waitForCustomerMaxSeconds: true },
-    });
-    const waitSeconds = cfg?.waitForCustomerMaxSeconds ?? 10;
+  private async scheduleWaitTimeout(phone: string, customerId: string, conversationId: string, waitSeconds?: number): Promise<void> {
+    if (waitSeconds === undefined) {
+      const cfg = await prisma.aiConfig.findFirst({
+        where: { purpose: 'chat', isActive: true },
+        select: { waitForCustomerMaxSeconds: true },
+      });
+      waitSeconds = cfg?.waitForCustomerMaxSeconds ?? 10;
+    }
 
     const timeout = setTimeout(() => {
       this.pendingWaits.delete(customerId);
