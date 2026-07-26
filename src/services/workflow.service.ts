@@ -80,7 +80,7 @@ export class WorkflowService {
 
     try {
       // Top-level delay is only applied at the start of the rule
-      if (startIndex === 0 && rule.delayMinutes > 0) {
+      if (startIndex === 0 && rule.delayMinutes > 0 && !existingExecutionId) {
         await prisma.scheduledMessage.create({
           data: {
             customerId: context.customerId,
@@ -246,7 +246,7 @@ export class WorkflowService {
           if (!tag) return { success: false, error: 'Missing tag' };
           const resolvedTag = await messageVariableService.resolveVariables(tag, context);
           const customer = await prisma.customer.findUnique({ where: { id: context.customerId } });
-          if (customer && !customer.tags.includes(resolvedTag)) {
+          if (customer && Array.isArray(customer.tags) && !customer.tags.includes(resolvedTag)) {
             await prisma.customer.update({
               where: { id: context.customerId },
               data: { tags: { push: resolvedTag } },
@@ -260,7 +260,7 @@ export class WorkflowService {
           if (!tag) return { success: false, error: 'Missing tag' };
           const resolvedTag = await messageVariableService.resolveVariables(tag, context);
           const customer = await prisma.customer.findUnique({ where: { id: context.customerId } });
-          if (customer && customer.tags.includes(resolvedTag)) {
+          if (customer && Array.isArray(customer.tags) && customer.tags.includes(resolvedTag)) {
             await prisma.customer.update({
               where: { id: context.customerId },
               data: { tags: customer.tags.filter((t) => t !== resolvedTag) },
@@ -285,18 +285,33 @@ export class WorkflowService {
 
         case 'request_takeover': {
           const conversation = await this.findOrCreateConversation(context.customerId, context.conversationId);
-          const customer = await prisma.customer.findUnique({ where: { id: context.customerId } });
+          const updated = await prisma.conversation.update({
+            where: { id: conversation.id },
+            data: {
+              assignedTo: null,
+              context: { aiHandling: false, requiresHuman: true, reason: payload.reason || 'workflow_request', language: '' },
+            },
+            include: { customer: { select: { phoneNumber: true, name: true } } },
+          });
           const wsService = getWebSocketService();
           if (wsService) {
             wsService.broadcastToAllAgents('conversation:needsHuman', {
-              conversationId: conversation.id,
+              conversation: updated,
+              conversationId: updated.id,
               customerId: context.customerId,
-              customerPhone: customer?.phoneNumber,
-              customerName: customer?.name,
+              customerPhone: updated.customer?.phoneNumber,
+              customerName: updated.customer?.name,
+              reason: payload.reason || 'workflow_request',
+            });
+            wsService.broadcastConversationUpdate(updated.id, {
+              status: 'unread',
+              assignedTo: null,
+              aiHandling: false,
+              requiresHuman: true,
               reason: payload.reason || 'workflow_request',
             });
           }
-          return { success: true, data: { broadcast: true, conversationId: conversation.id } };
+          return { success: true, data: { broadcast: true, conversationId: updated.id } };
         }
 
         case 'assign_to_user': {
@@ -307,17 +322,28 @@ export class WorkflowService {
             if (!user) return { success: false, error: 'User not found' };
             const updated = await prisma.conversation.updateMany({
               where: { id: conversation.id, OR: [{ assignedTo: null }, { assignedTo: userId }] },
-              data: { assignedTo: userId },
+              data: { assignedTo: userId, context: { aiHandling: false, requiresHuman: false, reason: payload.reason || 'workflow_assign', language: '' } },
             });
             if (updated.count === 0) {
               return { success: false, error: 'Conversation already assigned to another agent' };
             }
+            const updatedConversation = await prisma.conversation.findUnique({
+              where: { id: conversation.id },
+              include: { customer: { select: { phoneNumber: true, name: true } } },
+            });
             const wsService = getWebSocketService();
             if (wsService) {
               wsService.sendToUser(userId, 'conversation:assigned', {
                 conversationId: conversation.id,
                 customerId: context.customerId,
                 assignedBy: 'workflow',
+              });
+              wsService.broadcastConversationUpdate(conversation.id, {
+                status: updatedConversation?.status || 'unread',
+                assignedTo: userId,
+                aiHandling: false,
+                requiresHuman: false,
+                reason: payload.reason || 'workflow_assign',
               });
             }
             await prisma.takeoverLog.create({
@@ -514,7 +540,7 @@ export class WorkflowService {
     }
     const existing = await prisma.conversation.findFirst({
       where: { customerId },
-      orderBy: { createdAt: 'desc' },
+      orderBy: { lastMessageAt: 'desc' },
     });
     if (existing) return existing;
     return prisma.conversation.create({
