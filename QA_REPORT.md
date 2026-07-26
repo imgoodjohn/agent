@@ -283,3 +283,9 @@
 - **现象**: 多处 CRUD 在更新/删除不存在的记录时会抛出 Prisma `P2025` 错误，当前全局 error handler 统一返回 500，没有给出正确的 404。
 - **修复**: 在全局错误处理中识别 `PrismaClientKnownRequestError` 且 `code === 'P2025'`，统一返回 404 `Resource not found`。
 - **状态**: 已修复
+
+### 47. `conversation.messages` 被 Prisma JSON `{push}/{set}` 运算符污染
+- **位置**: `src/controllers/ai.controller.ts`、`src/services/queue/messageQueue.ts`
+- **现象**: `messages` 是 `Json` 标量字段，不是 scalar list，但代码用了 `messages: { push: [...] }` 和 `messages: { set: [...] }`，结果数据库里存的实际 JSON 是 `{"push": [...]}` / `{"set": [...]}`，聊天历史会被破坏成对象而不是数组。
+- **修复**: 将现有消息数组取出、追加新消息后，直接把普通数组赋给 `messages`；移除 `{push}`/`{set}` 包装。
+- **状态**: 已修复
