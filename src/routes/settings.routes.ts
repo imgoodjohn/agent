@@ -77,11 +77,11 @@ router.get(
       aiConfig: aiConfigMap.chat || null,
       integrationConfig: integrationConfig
         ? {
-            whatsappAccessToken: integrationConfig.whatsappAccessToken,
+            whatsappAccessToken: maskApiKey(integrationConfig.whatsappAccessToken),
             whatsappPhoneNumberId: integrationConfig.whatsappPhoneNumberId,
             whatsappVerifyToken: integrationConfig.whatsappVerifyToken,
             metaAppId: integrationConfig.metaAppId,
-            metaAppSecret: integrationConfig.metaAppSecret,
+            metaAppSecret: maskApiKey(integrationConfig.metaAppSecret),
             testMode: integrationConfig.testMode,
             webhookUrl: getWebhookUrl(req),
           }
@@ -191,26 +191,35 @@ router.put(
 
     let config = await prisma.integrationConfig.findFirst();
 
+    const updateData: any = {
+      whatsappPhoneNumberId,
+      whatsappVerifyToken,
+      metaAppId: metaAppId || null,
+      testMode: testMode ?? false,
+    };
+    // 只有真正提供新 token 时才覆盖，避免前端把脱敏值存进去
+    if (whatsappAccessToken && !isMaskedKey(whatsappAccessToken)) {
+      updateData.whatsappAccessToken = whatsappAccessToken;
+    }
+    if (metaAppSecret && !isMaskedKey(metaAppSecret)) {
+      updateData.metaAppSecret = metaAppSecret;
+    }
+
     if (config) {
       config = await prisma.integrationConfig.update({
         where: { id: config.id },
-        data: {
-          whatsappAccessToken,
-          whatsappPhoneNumberId,
-          whatsappVerifyToken,
-          metaAppId: metaAppId || null,
-          metaAppSecret: metaAppSecret || null,
-          testMode: testMode ?? false,
-        },
+        data: updateData,
       });
     } else {
+      if (!updateData.whatsappAccessToken) {
+        return res.status(400).json({ message: t('errors.missing_whatsapp_fields') });
+      }
       config = await prisma.integrationConfig.create({
         data: {
-          whatsappAccessToken,
+          ...updateData,
           whatsappPhoneNumberId,
           whatsappVerifyToken,
           metaAppId: metaAppId || null,
-          metaAppSecret: metaAppSecret || null,
           testMode: testMode ?? false,
         },
       });
