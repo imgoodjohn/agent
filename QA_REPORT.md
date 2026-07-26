@@ -87,3 +87,9 @@
 - **现象**: `action=status` 时 `value` 是 `z.any()`，可能写入任意非法状态；`assignedTo` / `priority` 也未做类型校验。
 - **修复**: 根据 action 对 `value` 分别校验状态枚举、UUID / null、0-5 整数。
 - **状态**: 已修复
+
+### 15. 商品 SKU 唯一性未做前置校验
+- **位置**: `src/controllers/product.controller.ts` `createProduct` / `updateProduct`
+- **现象**: `sku` 字段在 Prisma 中加了 `@unique`，但创建/更新时没有先查重，直接写入会因唯一约束抛 500。
+- **修复**: 创建/更新前分别按 `sku` / `sku + id ≠ 当前` 查询，重复时返回 409 并复用已有的 `product_sku_exists` 文案。
+- **状态**: 已修复

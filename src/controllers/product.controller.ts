@@ -136,6 +136,13 @@ export const createProduct = async (
     const stock = data.stock ?? details.stock ?? 100;
     const category = data.category ?? details.category;
 
+    if (data.sku) {
+      const existingSku = await prisma.product.findUnique({ where: { sku: data.sku } });
+      if (existingSku) {
+        throw new AppError(409, t('errors.product_sku_exists'));
+      }
+    }
+
     const product = await prisma.product.create({
       data: {
         sku: data.sku,
@@ -202,6 +209,15 @@ export const updateProduct = async (
   try {
     const { id } = req.params;
     const data = updateProductSchema.parse(req.body);
+
+    if (data.sku) {
+      const existingSku = await prisma.product.findFirst({
+        where: { sku: data.sku, id: { not: id } },
+      });
+      if (existingSku) {
+        throw new AppError(409, t('errors.product_sku_exists'));
+      }
+    }
 
     const product = await prisma.product.update({
       where: { id },
