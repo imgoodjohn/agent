@@ -451,18 +451,6 @@
 - **修复**: 改为调用新的 `/settings/workflow-enabled` 读取和更新开关。
 - **状态**: 已修复
 
-### 74. `chat` 路径 `buildContextMessage` 会触发系统层 LLM 语言预检测
-- **位置**: `src/services/ai/chatService.ts` `buildContextMessage`
-- **现象**: 当 `language === 'auto'` 时，`KnowledgeBaseService.searchContext` 会调用 `aiService.detectLanguage`（系统层 LLM 调用），与「语言由业务 agent 自己识别」的意图冲突。
-- **修复**: 导出 `detectTextLanguage` 并在 `buildContextMessage` 里本地检测 `ragQuery` 语言，仅作为 RAG 检索 hint，不再触发系统 LLM 检测；业务 chat 模型仍自行在 JSON 中输出 `language`。
-- **状态**: 已修复
-
-### 75. WhatsApp 队列未把已检测语言传给 `processMessage`
-- **位置**: `src/services/queue/messageQueue.ts`
-- **现象**: 处理入站消息时未传入 `prevContext.language`，导致每次 `processMessage` 都使用 `'auto'`，上下文里语言字段无法复用上一轮的模型输出。
-- **修复**: `processIncomingBatch` 调用 `processMessage` 时把 `prevContext.language || 'auto'` 作为 `manualLanguage` 传入。
-- **状态**: 已修复
-
 ## 验证记录
 
 - 2026-07-26: `npx tsc --noEmit` 通过；`npm test` 89/89 通过；`frontend npm run build` 通过；后端 `npm run build` + 重启 + `/health` OK；`node scripts/api-crud-qa.js` 19/19 通过；`ui-smoke/inbox/orders/settings` 9/9 通过。

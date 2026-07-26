@@ -4,7 +4,7 @@ import type { MediaPart } from './mediaTranslationAgent';
 import { logger } from '../../utils/logger';
 import prisma from '../../config/database';
 import { tagService } from '../tag.service';
-import { KnowledgeBaseService, detectTextLanguage } from '../knowledgeBase.service';
+import { KnowledgeBaseService } from '../knowledgeBase.service';
 import { WhatsAppMediaService } from '../whatsapp/mediaService';
 
 interface ChatMessage {
@@ -1193,8 +1193,7 @@ The next assistant message contains internal request context (active order, lang
     if (ragQuery.trim()) {
       try {
         const knowledgeService = new KnowledgeBaseService();
-        const ragLanguage = language === 'auto' ? detectTextLanguage(ragQuery) : language;
-        const context = await knowledgeService.searchContext(ragQuery, 5, ragLanguage);
+        const context = await knowledgeService.searchContext(ragQuery, 5, language === 'auto' ? undefined : language);
         if (context) {
           knowledgeContext = `\n\nRelevant knowledge base context:\n${context}`;
         }

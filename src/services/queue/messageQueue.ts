@@ -337,7 +337,7 @@ class WhatsAppQueue {
     }
 
     const history = this.buildHistory(messages);
-    const result = await this.chat.processMessage(customer.id, parts, history, prevContext.language || 'auto');
+    const result = await this.chat.processMessage(customer.id, parts, history);
     requiresHuman = result.requiresHuman;
 
     // Each input part becomes its own customer message in the conversation history
