@@ -9,6 +9,34 @@ import { KnowledgeBaseService } from '../knowledgeBase.service';
 
 const workflowService = new WorkflowService();
 
+// ── 外部订单系统集成 ──────────────────────────────────────────────
+interface ExternalOrderConfig {
+  baseUrl: string;
+  authType: string;
+  authValue: string;
+}
+
+async function getExternalOrderConfig(): Promise<ExternalOrderConfig | null> {
+  const cfg = await prisma.integrationConfig.findFirst({
+    select: { externalOrderBaseUrl: true, externalOrderAuthType: true, externalOrderAuthValue: true },
+  });
+  if (!cfg?.externalOrderBaseUrl || !cfg?.externalOrderAuthValue) return null;
+  return {
+    baseUrl: cfg.externalOrderBaseUrl.replace(/\/$/, ''),
+    authType: cfg.externalOrderAuthType || 'bearer',
+    authValue: cfg.externalOrderAuthValue,
+  };
+}
+
+function buildExtAuthHeaders(cfg: ExternalOrderConfig): Record<string, string> {
+  const base: Record<string, string> = { 'Content-Type': 'application/json' };
+  switch (cfg.authType) {
+    case 'api_key':  return { ...base, 'X-Api-Key': cfg.authValue };
+    case 'basic':    return { ...base, Authorization: `Basic ${cfg.authValue}` };
+    default:         return { ...base, Authorization: `Bearer ${cfg.authValue}` };
+  }
+}
+
 interface ToolResult {
   success: boolean;
   data?: any;
@@ -345,8 +373,8 @@ export class ToolExecutor {
     }
   }
 
-  // 建单前防重复检查：同一客户 + 同一商品 + 未完结状态 → 不新建，仅追加摘要
-  private async checkAndHandleDuplicateOrder(
+  // 建单前防重复检查（本地 DB 路径，外部路径见 createOrderExternal）
+  private async checkAndHandleDuplicateOrderLocal(
     customerId: string,
     productId: string,
     summary?: string
@@ -373,7 +401,23 @@ export class ToolExecutor {
     return existing || null;
   }
 
-  // 创建订单（支持销售单、预约单、派送单）
+  // 清空会话临时 SKU（建单成功后调用）
+  private async clearSessionSkus(customerId: string): Promise<void> {
+    const conv = await prisma.conversation.findFirst({
+      where: { customerId },
+      orderBy: { lastMessageAt: 'desc' },
+      select: { id: true, context: true },
+    });
+    if (conv) {
+      const ctx = (conv.context as any) || {};
+      await prisma.conversation.update({
+        where: { id: conv.id },
+        data: { context: { ...ctx, sessionSkus: [] } },
+      });
+    }
+  }
+
+  // 创建订单 —— 优先调用外部订单系统，未配置则写本地 DB
   async createOrder(params: {
     customerId: string;
     items?: Array<{ productId?: string; sku?: string; quantity: number }>;
@@ -385,179 +429,253 @@ export class ToolExecutor {
     notes?: string;
   }): Promise<ToolResult> {
     try {
-      const {
-        customerId,
-        items = [],
-        orderType = 'sale',
-        shippingAddress,
-        consultedSku,
-        summary,
-        phoneNumber,
-        notes,
-      } = params;
-
-      logger.debug('Creating order', { customerId, itemCount: items.length, orderType });
-
-      // 验证客户存在
-      const customer = await prisma.customer.findUnique({
-        where: { id: customerId },
-        select: { phoneNumber: true },
-      });
-      if (!customer) {
-        return {
-          success: false,
-          error: `Customer ${customerId} not found`,
-        };
+      const extCfg = await getExternalOrderConfig();
+      if (extCfg) {
+        return await this.createOrderExternal(params, extCfg);
       }
-
-      // 验证商品库存和计算总价
-      let totalAmount = 0;
-      const orderItems: Array<{ productId: string; quantity: number; price: any; subtotal: number }> = [];
-      const stockDecrements: Array<{ productId: string; quantity: number }> = [];
-
-      for (const item of items) {
-        let product = null;
-        if (item.productId) {
-          product = await prisma.product.findUnique({ where: { id: item.productId } });
-        } else if (item.sku) {
-          product = await prisma.product.findUnique({ where: { sku: item.sku } });
-        }
-
-        if (!product && item.sku) {
-          product = await prisma.product.findFirst({
-            where: { sku: { contains: item.sku, mode: Prisma.QueryMode.insensitive } },
-          });
-        }
-
-        if (!product) {
-          return {
-            success: false,
-            error: `Product ${item.productId || item.sku} not found`,
-          };
-        }
-
-        const itemTotal = product.price.toNumber() * item.quantity;
-        totalAmount += itemTotal;
-
-        orderItems.push({
-          productId: product.id,
-          quantity: item.quantity,
-          price: product.price,
-          subtotal: itemTotal,
-        });
-
-        if (orderType !== 'appointment') {
-          if (product.stock < item.quantity) {
-            return {
-              success: false,
-              error: `Insufficient stock for ${product.name}`,
-            };
-          }
-          stockDecrements.push({ productId: product.id, quantity: item.quantity });
-        }
-      }
-
-      // 防重复校验：对每个商品检查是否已有未完结订单
-      // 建单依据：使用调用时传入的 items（来自会话临时 SKU），非客户历史永久 SKU 标签
-      for (const orderItem of orderItems) {
-        const duplicate = await this.checkAndHandleDuplicateOrder(customerId, orderItem.productId, summary);
-        if (duplicate) {
-          logger.info('Duplicate order detected, appended summary instead', {
-            customerId,
-            existingOrderId: duplicate.id,
-            productId: orderItem.productId,
-          });
-          return {
-            success: true,
-            data: {
-              ...this.sanitizeOrder(duplicate),
-              duplicateDetected: true,
-              message: `已存在未完结订单 ${duplicate.orderNumber}，已追加本次对话摘要，无需新建。`,
-            },
-          };
-        }
-      }
-
-      // 创建订单并扣减库存放在同一个事务里
-      const orderNumber = `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-
-      // 建单成功后清空会话临时 SKU，防止下次对话重复触发
-      const clearSessionSkus = async () => {
-        const conv = await prisma.conversation.findFirst({
-          where: { customerId },
-          orderBy: { lastMessageAt: 'desc' },
-          select: { id: true, context: true },
-        });
-        if (conv) {
-          const ctx = (conv.context as any) || {};
-          await prisma.conversation.update({
-            where: { id: conv.id },
-            data: { context: { ...ctx, sessionSkus: [] } },
-          });
-        }
-      };
-
-      const order = await prisma.$transaction(async (tx) => {
-        const created = await tx.order.create({
-          data: {
-            orderNumber,
-            customerId,
-            orderType,
-            totalAmount,
-            status: 'pending',
-            shippingAddress,
-            consultedSku,
-            summary,
-            phoneNumber: phoneNumber || customer?.phoneNumber,
-            notes,
-            items: orderItems.length > 0 ? { create: orderItems } : undefined,
-          },
-          include: {
-            items: {
-              include: {
-                product: {
-                  select: {
-                    name: true,
-                    sku: true,
-                    price: true,
-                    imageUrl: true,
-                  },
-                },
-              },
-            },
-          },
-        });
-
-        for (const { productId, quantity } of stockDecrements) {
-          await tx.product.update({
-            where: { id: productId },
-            data: { stock: { decrement: quantity } },
-          });
-        }
-
-        return created;
-      });
-
-      workflowService.trigger('order_created', { customerId, orderId: order.id, status: order.status }).catch((error: any) => {
-        logger.error('Workflow trigger failed', { error: error.message });
-      });
-
-      // 建单成功，清空本次会话临时 SKU
-      clearSessionSkus().catch((error: any) => {
-        logger.error('Failed to clear session SKUs after order creation', { error: error.message });
-      });
-
-      return {
-        success: true,
-        data: this.sanitizeOrder(order),
-      };
+      return await this.createOrderLocal(params);
     } catch (error: any) {
       logger.error('Order creation failed', { error: error.message, params });
-      return {
-        success: false,
-        error: error.message,
-      };
+      return { success: false, error: error.message };
     }
+  }
+
+  // ── 外部订单系统路径 ─────────────────────────────────────────────
+  private async createOrderExternal(
+    params: Parameters<ToolExecutor['createOrder']>[0],
+    cfg: ExternalOrderConfig
+  ): Promise<ToolResult> {
+    const {
+      customerId,
+      items = [],
+      orderType = 'sale',
+      shippingAddress,
+      consultedSku,
+      summary,
+      phoneNumber,
+      notes,
+    } = params;
+
+    const headers = buildExtAuthHeaders(cfg);
+
+    // 获取客户信息
+    const customer = await prisma.customer.findUnique({
+      where: { id: customerId },
+      select: { phoneNumber: true, name: true },
+    });
+    if (!customer) return { success: false, error: `Customer ${customerId} not found` };
+
+    const phone = phoneNumber || customer.phoneNumber;
+
+    // 解析 SKU → 商品信息（只用于获取 sku 字段传给外部系统）
+    const resolvedItems: Array<{ sku: string; quantity: number; productName: string }> = [];
+    for (const item of items) {
+      let product: any = null;
+      if (item.productId) {
+        product = await prisma.product.findUnique({ where: { id: item.productId }, select: { sku: true, name: true } });
+      } else if (item.sku) {
+        product = await prisma.product.findFirst({
+          where: { sku: { contains: item.sku, mode: Prisma.QueryMode.insensitive } },
+          select: { sku: true, name: true },
+        });
+      }
+      if (!product) return { success: false, error: `Product ${item.productId || item.sku} not found` };
+      resolvedItems.push({ sku: product.sku || item.sku || '', quantity: item.quantity, productName: product.name });
+    }
+
+    const results: any[] = [];
+
+    for (const resolved of resolvedItems) {
+      // 1. 建单前查重
+      let dupOrderId: string | null = null;
+      try {
+        const dupRes = await axios.get(`${cfg.baseUrl}/orders`, {
+          headers,
+          params: { phone, sku: resolved.sku, status: 'active' },
+          timeout: 10000,
+        });
+        const dupData = dupRes.data;
+        const orders: any[] = dupData?.orders || dupData?.data || [];
+        if (orders.length > 0) {
+          dupOrderId = orders[0].id;
+        }
+      } catch (err: any) {
+        logger.warn('External order dedup check failed, proceeding with create', { error: err.message, sku: resolved.sku });
+      }
+
+      if (dupOrderId) {
+        // 2a. 存在未完结订单 → 追加备注
+        logger.info('External duplicate order detected, appending note', { customerId, extOrderId: dupOrderId, sku: resolved.sku });
+        try {
+          await axios.patch(
+            `${cfg.baseUrl}/orders/${dupOrderId}/notes`,
+            {
+              note: `[${new Date().toISOString().slice(0, 10)}] ${summary || '客户再次联系'}`,
+              cs_customer_id: customerId,
+            },
+            { headers, timeout: 10000 }
+          );
+        } catch (err: any) {
+          logger.warn('Failed to append note to external order', { error: err.message, extOrderId: dupOrderId });
+        }
+        results.push({
+          sku: resolved.sku,
+          extOrderId: dupOrderId,
+          duplicateDetected: true,
+          message: `已存在未完结订单（外部系统 ID: ${dupOrderId}），已追加本次对话摘要，无需新建。`,
+        });
+        continue;
+      }
+
+      // 2b. 无未完结订单 → 新建
+      const payload: Record<string, any> = {
+        cs_customer_id: customerId,
+        phone_number: phone,
+        sku: resolved.sku,
+        order_type: orderType,
+        quantity: resolved.quantity,
+        customer_name: customer.name || undefined,
+      };
+      if (shippingAddress) payload.shipping_address = typeof shippingAddress === 'string' ? shippingAddress : JSON.stringify(shippingAddress);
+      if (summary)  payload.summary = summary;
+      if (notes)    payload.notes = notes;
+      if (consultedSku) payload.consulted_sku = consultedSku;
+
+      const createRes = await axios.post(`${cfg.baseUrl}/orders`, payload, { headers, timeout: 15000 });
+      const created = createRes.data;
+      logger.info('External order created', { customerId, sku: resolved.sku, extOrderId: created?.id });
+
+      workflowService.trigger('order_created', { customerId, orderId: created?.id, status: 'pending' }).catch((e: any) => {
+        logger.error('Workflow trigger failed', { error: e.message });
+      });
+
+      results.push({
+        sku: resolved.sku,
+        extOrderId: created?.id,
+        extOrderNumber: created?.order_number,
+        status: created?.status || 'pending',
+        duplicateDetected: false,
+      });
+    }
+
+    // 全部处理完毕，清空临时 SKU
+    this.clearSessionSkus(customerId).catch((e: any) => {
+      logger.error('Failed to clear session SKUs', { error: e.message });
+    });
+
+    const anyNew = results.some((r) => !r.duplicateDetected);
+    return {
+      success: true,
+      data: {
+        orders: results,
+        message: anyNew
+          ? `已成功创建 ${results.filter((r) => !r.duplicateDetected).length} 条订单。`
+          : '所有商品均已有未完结订单，已追加备注，无需新建。',
+      },
+    };
+  }
+
+  // ── 本地 DB 路径（兜底，未配置外部系统时使用）───────────────────
+  private async createOrderLocal(params: Parameters<ToolExecutor['createOrder']>[0]): Promise<ToolResult> {
+    const {
+      customerId,
+      items = [],
+      orderType = 'sale',
+      shippingAddress,
+      consultedSku,
+      summary,
+      phoneNumber,
+      notes,
+    } = params;
+
+    logger.debug('Creating order (local DB)', { customerId, itemCount: items.length, orderType });
+
+    const customer = await prisma.customer.findUnique({
+      where: { id: customerId },
+      select: { phoneNumber: true },
+    });
+    if (!customer) return { success: false, error: `Customer ${customerId} not found` };
+
+    let totalAmount = 0;
+    const orderItems: Array<{ productId: string; quantity: number; price: any; subtotal: number }> = [];
+    const stockDecrements: Array<{ productId: string; quantity: number }> = [];
+
+    for (const item of items) {
+      let product: any = null;
+      if (item.productId) {
+        product = await prisma.product.findUnique({ where: { id: item.productId } });
+      } else if (item.sku) {
+        product = await prisma.product.findUnique({ where: { sku: item.sku } });
+      }
+      if (!product && item.sku) {
+        product = await prisma.product.findFirst({
+          where: { sku: { contains: item.sku, mode: Prisma.QueryMode.insensitive } },
+        });
+      }
+      if (!product) return { success: false, error: `Product ${item.productId || item.sku} not found` };
+
+      const itemTotal = product.price.toNumber() * item.quantity;
+      totalAmount += itemTotal;
+      orderItems.push({ productId: product.id, quantity: item.quantity, price: product.price, subtotal: itemTotal });
+
+      if (orderType !== 'appointment') {
+        if (product.stock < item.quantity) return { success: false, error: `Insufficient stock for ${product.name}` };
+        stockDecrements.push({ productId: product.id, quantity: item.quantity });
+      }
+    }
+
+    // 建单前查重
+    for (const orderItem of orderItems) {
+      const duplicate = await this.checkAndHandleDuplicateOrderLocal(customerId, orderItem.productId, summary);
+      if (duplicate) {
+        logger.info('Duplicate order detected (local), appended summary', { customerId, existingOrderId: duplicate.id });
+        return {
+          success: true,
+          data: {
+            ...this.sanitizeOrder(duplicate),
+            duplicateDetected: true,
+            message: `已存在未完结订单 ${duplicate.orderNumber}，已追加本次对话摘要，无需新建。`,
+          },
+        };
+      }
+    }
+
+    const orderNumber = `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+
+    const order = await prisma.$transaction(async (tx) => {
+      const created = await tx.order.create({
+        data: {
+          orderNumber,
+          customerId,
+          orderType,
+          totalAmount,
+          status: 'pending',
+          shippingAddress,
+          consultedSku,
+          summary,
+          phoneNumber: phoneNumber || customer.phoneNumber,
+          notes,
+          items: orderItems.length > 0 ? { create: orderItems } : undefined,
+        },
+        include: {
+          items: { include: { product: { select: { name: true, sku: true, price: true, imageUrl: true } } } },
+        },
+      });
+      for (const { productId, quantity } of stockDecrements) {
+        await tx.product.update({ where: { id: productId }, data: { stock: { decrement: quantity } } });
+      }
+      return created;
+    });
+
+    workflowService.trigger('order_created', { customerId, orderId: order.id, status: order.status }).catch((e: any) => {
+      logger.error('Workflow trigger failed', { error: e.message });
+    });
+
+    this.clearSessionSkus(customerId).catch((e: any) => {
+      logger.error('Failed to clear session SKUs', { error: e.message });
+    });
+
+    return { success: true, data: this.sanitizeOrder(order) };
   }
 
   // 列出客户标签（返回 id 数组，便于工具识别）

@@ -1,4 +1,4 @@
-import { Response, NextFunction } from 'express';
+import { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import prisma from '../config/database';
 import { AppError } from '../middleware/errorHandler';
@@ -398,6 +398,54 @@ export const updateOrderStatus = async (
       status: 'success',
       data: { order: serializeDecimals(responseOrder) },
     });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+// 外部订单系统状态变更回调（无需 JWT，用 secret 鉴权）
+export const handleExternalCallback = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { ext_order_id, cs_customer_id, phone_number, status, secret } = req.body;
+
+    if (!ext_order_id || !status) {
+      return res.status(400).json({ status: 'error', message: 'ext_order_id and status are required' });
+    }
+
+    // 验证回调密钥
+    const cfg = await prisma.integrationConfig.findFirst({
+      select: { externalOrderCallbackSecret: true },
+    });
+    if (!cfg?.externalOrderCallbackSecret || cfg.externalOrderCallbackSecret !== secret) {
+      return res.status(400).json({ status: 'error', message: 'Invalid or missing secret' });
+    }
+
+    // 查找客户
+    let customer: any = null;
+    if (cs_customer_id) {
+      customer = await prisma.customer.findUnique({ where: { id: cs_customer_id }, select: { id: true } });
+    }
+    if (!customer && phone_number) {
+      customer = await prisma.customer.findFirst({ where: { phoneNumber: phone_number }, select: { id: true } });
+    }
+    if (!customer) {
+      return res.status(404).json({ status: 'error', message: 'Customer not found' });
+    }
+
+    logger.info('External order callback received', { extOrderId: ext_order_id, status, customerId: customer.id });
+
+    // 触发工作流（跟单发送、标签更新等由工作流引擎处理）
+    await workflowService.trigger('order_status_changed', {
+      customerId: customer.id,
+      orderId: ext_order_id,
+      status,
+    });
+
+    return res.json({ status: 'success' });
   } catch (error) {
     return next(error);
   }

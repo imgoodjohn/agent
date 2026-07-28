@@ -644,18 +644,23 @@ model SmtpConfig {
   @@map("smtp_configs")
 }
 
-// Integration Configuration table (WhatsApp, Meta, etc.)
+// Integration Configuration table (WhatsApp, Meta, external order system, etc.)
 model IntegrationConfig {
-  id                    String   @id @default(uuid())
-  whatsappAccessToken   String?  @map("whatsapp_access_token") @db.Text
-  whatsappPhoneNumberId String?  @map("whatsapp_phone_number_id") @db.VarChar(100)
-  whatsappVerifyToken   String?  @map("whatsapp_verify_token") @db.VarChar(255)
-  metaAppId             String?  @map("meta_app_id") @db.VarChar(100)
-  metaAppSecret         String?  @map("meta_app_secret") @db.VarChar(255)
-  testMode              Boolean  @default(false) @map("test_mode")
-  isActive              Boolean  @default(true) @map("is_active")
-  createdAt             DateTime @default(now()) @map("created_at")
-  updatedAt             DateTime @updatedAt @map("updated_at")
+  id                          String   @id @default(uuid())
+  whatsappAccessToken         String?  @map("whatsapp_access_token") @db.Text
+  whatsappPhoneNumberId       String?  @map("whatsapp_phone_number_id") @db.VarChar(100)
+  whatsappVerifyToken         String?  @map("whatsapp_verify_token") @db.VarChar(255)
+  metaAppId                   String?  @map("meta_app_id") @db.VarChar(100)
+  metaAppSecret               String?  @map("meta_app_secret") @db.VarChar(255)
+  testMode                    Boolean  @default(false) @map("test_mode")
+  // External order system integration
+  externalOrderBaseUrl        String?  @map("external_order_base_url") @db.VarChar(500)
+  externalOrderAuthType       String?  @map("external_order_auth_type") @db.VarChar(20)  // bearer | api_key | basic
+  externalOrderAuthValue      String?  @map("external_order_auth_value") @db.Text
+  externalOrderCallbackSecret String?  @map("external_order_callback_secret") @db.VarChar(255)
+  isActive                    Boolean  @default(true) @map("is_active")
+  createdAt                   DateTime @default(now()) @map("created_at")
+  updatedAt                   DateTime @updatedAt @map("updated_at")
 
   @@index([isActive])
   @@map("integration_configs")
