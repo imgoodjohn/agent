@@ -481,6 +481,22 @@ export class ToolExecutor {
       // 创建订单并扣减库存放在同一个事务里
       const orderNumber = `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
+      // 建单成功后清空会话临时 SKU，防止下次对话重复触发
+      const clearSessionSkus = async () => {
+        const conv = await prisma.conversation.findFirst({
+          where: { customerId },
+          orderBy: { lastMessageAt: 'desc' },
+          select: { id: true, context: true },
+        });
+        if (conv) {
+          const ctx = (conv.context as any) || {};
+          await prisma.conversation.update({
+            where: { id: conv.id },
+            data: { context: { ...ctx, sessionSkus: [] } },
+          });
+        }
+      };
+
       const order = await prisma.$transaction(async (tx) => {
         const created = await tx.order.create({
           data: {
@@ -524,6 +540,11 @@ export class ToolExecutor {
 
       workflowService.trigger('order_created', { customerId, orderId: order.id, status: order.status }).catch((error: any) => {
         logger.error('Workflow trigger failed', { error: error.message });
+      });
+
+      // 建单成功，清空本次会话临时 SKU
+      clearSessionSkus().catch((error: any) => {
+        logger.error('Failed to clear session SKUs after order creation', { error: error.message });
       });
 
       return {

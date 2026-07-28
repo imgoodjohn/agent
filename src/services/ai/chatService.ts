@@ -3,6 +3,21 @@ import { ToolExecutor } from './toolExecutor';
 import type { MediaPart } from './mediaTranslationAgent';
 import { logger } from '../../utils/logger';
 import prisma from '../../config/database';
+
+// SKU 列表内存缓存（1 分钟 TTL），避免每条消息全表扫描
+let skuCache: { skus: string[]; expiresAt: number } | null = null;
+async function getCachedSkus(): Promise<string[]> {
+  if (skuCache && Date.now() < skuCache.expiresAt) return skuCache.skus;
+  const rows = await prisma.product.findMany({
+    where: { sku: { not: null } },
+    select: { sku: true },
+    take: 200,
+    orderBy: { updatedAt: 'desc' },
+  });
+  const skus = rows.map((r) => r.sku!).filter((s) => s.length >= 2);
+  skuCache = { skus, expiresAt: Date.now() + 60_000 };
+  return skus;
+}
 import { tagService } from '../tag.service';
 import { KnowledgeBaseService } from '../knowledgeBase.service';
 import { WhatsAppMediaService } from '../whatsapp/mediaService';
@@ -1048,18 +1063,11 @@ ${contextBlock}`;
       }
     }
 
-    // 2. SKU：匹配商品库中的 SKU
-    const products = await prisma.product.findMany({
-      where: { sku: { not: '' } },
-      select: { sku: true },
-      take: 500,
-    });
+    // 2. SKU：从缓存中匹配商品库 SKU（1分钟缓存，避免每条消息全表扫描）
+    const skuList = await getCachedSkus();
     const lowerText = text.toLowerCase();
     const newlyMatchedSkus: string[] = [];
-    for (const product of products) {
-      if (!product.sku) continue;
-      const sku = product.sku.trim();
-      if (sku.length < 2) continue;
+    for (const sku of skuList) {
       if (lowerText.includes(sku.toLowerCase())) {
         tagsToAdd.push(`sku:${sku}`);
         newlyMatchedSkus.push(sku);
