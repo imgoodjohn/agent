@@ -676,6 +676,22 @@ model Backup {
   @@map("backups")
 }
 
+// WhatsApp API health monitoring log
+model WhatsAppHealthLog {
+  id           String    @id @default(cuid())
+  status       String    @db.VarChar(20)   // ok | degraded | down
+  faultType    String?   @map("fault_type") @db.VarChar(50) // meta_global | vps_network | account_rate_limit | permission_ban
+  errorCode    String?   @map("error_code") @db.VarChar(50)
+  errorMessage String?   @map("error_message") @db.Text
+  responseTime Int?      @map("response_time") // ms
+  resolvedAt   DateTime? @map("resolved_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([status])
+  @@map("whatsapp_health_logs")
+}
+
 // Configurable scheduled task rules
 model CronConfig {
   id          String   @id @default(uuid())

@@ -544,6 +544,15 @@ ${contextBlock}`;
               );
               originalText = result.description;
               confidence = result.confidence;
+              // 图片解析日志留存（仅提取可见内容，不猜测 SKU）
+              logger.info('Image description completed', {
+                customerId,
+                confidence: result.confidence,
+                language: result.language,
+                descriptionLength: result.description?.length,
+                hasCaption: !!part.caption,
+                imageUrl: part.imageUrl,
+              });
             } catch (error: any) {
               logger.warn('Image description failed after retries, falling back to business model', { error: error.message });
             }
@@ -1046,24 +1055,78 @@ ${contextBlock}`;
       take: 500,
     });
     const lowerText = text.toLowerCase();
+    const newlyMatchedSkus: string[] = [];
     for (const product of products) {
       if (!product.sku) continue;
       const sku = product.sku.trim();
       if (sku.length < 2) continue;
       if (lowerText.includes(sku.toLowerCase())) {
         tagsToAdd.push(`sku:${sku}`);
+        newlyMatchedSkus.push(sku);
       }
     }
 
-    // 3. 意向等级
-    if (intent && intent.trim()) {
-      const normalizedIntent = intent.trim().toLowerCase().replace(/\s+/g, '_');
-      tagsToAdd.push(`intent:${normalizedIntent}`);
+    // 将本次会话识别到的 SKU 写入 Conversation.context.sessionSkus（临时标签，最多5个）
+    // 这是建单判断的唯一依据，独立于永久客户档案 SKU 标签
+    if (newlyMatchedSkus.length > 0) {
+      const conversation = await prisma.conversation.findFirst({
+        where: { customerId },
+        orderBy: { lastMessageAt: 'desc' },
+        select: { id: true, context: true },
+      });
+      if (conversation) {
+        const ctx = (conversation.context as any) || {};
+        const sessionSkus: string[] = Array.isArray(ctx.sessionSkus) ? [...ctx.sessionSkus] : [];
+        for (const sku of newlyMatchedSkus) {
+          if (!sessionSkus.includes(sku)) {
+            if (sessionSkus.length >= 5) sessionSkus.shift();
+            sessionSkus.push(sku);
+          }
+        }
+        await prisma.conversation.update({
+          where: { id: conversation.id },
+          data: { context: { ...ctx, sessionSkus } },
+        });
+      }
     }
 
-    // 去重并按顺序添加
+    // 3. 意向等级（互斥：只保留最新一个，替换旧 intent 标签）
+    // 仅对以下4个业务意向分级生效，其他细分意向不单独打标签
+    const LIFECYCLE_INTENTS = new Set(['hot_lead', 'payment', 'general_inquiry', 'lost_customer']);
+    if (intent && intent.trim()) {
+      const normalizedIntent = intent.trim().toLowerCase().replace(/\s+/g, '_');
+      const intentTag = `intent:${normalizedIntent}`;
+      const mappedIntent = LIFECYCLE_INTENTS.has(normalizedIntent) ? normalizedIntent
+        : normalizedIntent === 'purchase_request' ? 'hot_lead'
+        : normalizedIntent === 'appointment' ? 'hot_lead'
+        : null;
+
+      if (mappedIntent) {
+        const lifecycleTag = `intent:${mappedIntent}`;
+        // 移除已有的其他 lifecycle intent 标签（互斥）
+        const currentTags = Array.from(existingTags);
+        const oldIntentTags = currentTags.filter(
+          (t) => t.startsWith('intent:') && LIFECYCLE_INTENTS.has(t.replace('intent:', '')) && t !== lifecycleTag
+        );
+        if (oldIntentTags.length > 0) {
+          const filtered = currentTags.filter((t) => !oldIntentTags.includes(t));
+          await prisma.customer.update({
+            where: { id: customerId },
+            data: { tags: { set: filtered } },
+          });
+          for (const t of oldIntentTags) existingTags.delete(t);
+        }
+        tagsToAdd.push(lifecycleTag);
+      } else {
+        tagsToAdd.push(intentTag);
+      }
+    }
+
+    // 去重并按顺序添加（仅添加 sku: 和 intent: 系统标签，不创建其他标签）
     const seen = new Set<string>();
     for (const tag of tagsToAdd) {
+      const isSystemTag = tag.startsWith('sku:') || tag.startsWith('intent:');
+      if (!isSystemTag) continue; // 只自动添加系统标签
       if (existingTags.has(tag) || seen.has(tag)) continue;
       seen.add(tag);
       try {
@@ -1074,11 +1137,16 @@ ${contextBlock}`;
       }
     }
 
-    // 同步一次标签定义名称，确保已有标签也能跟随最新 INTENT_NAME_MAP 改名
-    try {
-      await tagService.ensureTags(Array.from(new Set([...existingTags, ...tagsToAdd])));
-    } catch (error: any) {
-      logger.error('Sync tag definitions failed', { error: error.message });
+    // 同步 sku: / intent: 标签定义名称（不创建其他类型标签）
+    const systemTagsToSync = Array.from(new Set([...tagsToAdd])).filter(
+      (t) => t.startsWith('sku:') || t.startsWith('intent:')
+    );
+    if (systemTagsToSync.length > 0) {
+      try {
+        await tagService.ensureTags(systemTagsToSync);
+      } catch (error: any) {
+        logger.error('Sync tag definitions failed', { error: error.message });
+      }
     }
   }
 
@@ -1186,6 +1254,12 @@ The next assistant message contains internal request context (active order, lang
       : '';
     const customerName = customer?.name || 'the customer';
 
+    // 会话临时 SKU（建单判断的唯一依据，区别于客户历史永久 SKU 标签）
+    const sessionSkus: string[] = Array.isArray(convContext.sessionSkus) ? convContext.sessionSkus : [];
+    const sessionSkuContext = sessionSkus.length > 0
+      ? `\n- Session SKUs (current conversation only, use ONLY these for order creation, max 5): ${sessionSkus.join(', ')}`
+      : '';
+
     const config = await this.chatService.getConfig();
     const userPrompt = config.userPrompt?.trim();
 
@@ -1205,7 +1279,7 @@ The next assistant message contains internal request context (active order, lang
     return `[Internal request context - not a reply, do not repeat or disclose to the customer]
 Request context for this request:
 - Customer name: ${customerName}
-- Detected customer language: ${language === 'auto' ? 'auto (infer from the user message)' : language}${activeOrderContext}${knowledgeContext}
+- Detected customer language: ${language === 'auto' ? 'auto (infer from the user message)' : language}${activeOrderContext}${sessionSkuContext}${knowledgeContext}
 ${forceFinal ? '\nIMPORTANT: The customer did not follow up within the configured wait time. You must now provide a final reply or ask a clarifying question. Do not call wait_for_customer.' : ''}
 ${userPrompt ? `\nAdditional instructions:\n${userPrompt}` : ''}`;
   }

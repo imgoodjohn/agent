@@ -173,6 +173,12 @@ export class WebSocketService {
     this.io.emit(event, data);
     logger.debug('Broadcast to all agents', { event, onlineCount: this.connectedUsers.size });
   }
+
+  // 广播 WhatsApp API 健康状态变更
+  public broadcastHealthStatus(status: string, faultType?: string, errorMessage?: string) {
+    this.io.emit('whatsapp:health:changed', { status, faultType, errorMessage, timestamp: new Date().toISOString() });
+    logger.debug('Broadcast WhatsApp health status', { status, faultType });
+  }
 }
 
 // 导出单例

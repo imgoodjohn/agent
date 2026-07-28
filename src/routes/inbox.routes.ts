@@ -38,6 +38,9 @@ router.post('/conversations/:id/switch-to-ai', inboxController.switchToAI);
 // GET /api/inbox/customers/:customerId/orders - Get customer orders
 router.get('/customers/:customerId/orders', inboxController.getCustomerOrders);
 
+// GET /api/inbox/customers/:customerId/external-url - 生成一键跳转原平台链接
+router.get('/customers/:customerId/external-url', inboxController.getExternalOrderUrl);
+
 // POST /api/inbox/conversations/batch - Batch update conversations
 router.post('/conversations/batch', inboxController.batchUpdateConversations);
 

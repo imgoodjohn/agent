@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, Order } from '@prisma/client';
 import axios from 'axios';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
@@ -345,6 +345,34 @@ export class ToolExecutor {
     }
   }
 
+  // 建单前防重复检查：同一客户 + 同一商品 + 未完结状态 → 不新建，仅追加摘要
+  private async checkAndHandleDuplicateOrder(
+    customerId: string,
+    productId: string,
+    summary?: string
+  ): Promise<Order | null> {
+    const existing = await prisma.order.findFirst({
+      where: {
+        customerId,
+        status: { in: ['pending', 'appointment_pending'] },
+        items: { some: { productId } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (existing && summary) {
+      const appendedNote = [existing.notes, `[追加摘要 ${new Date().toISOString().slice(0, 10)}] ${summary}`]
+        .filter(Boolean)
+        .join('\n');
+      await prisma.order.update({
+        where: { id: existing.id },
+        data: { notes: appendedNote },
+      });
+    }
+
+    return existing || null;
+  }
+
   // 创建订单（支持销售单、预约单、派送单）
   async createOrder(params: {
     customerId: string;
@@ -426,6 +454,27 @@ export class ToolExecutor {
             };
           }
           stockDecrements.push({ productId: product.id, quantity: item.quantity });
+        }
+      }
+
+      // 防重复校验：对每个商品检查是否已有未完结订单
+      // 建单依据：使用调用时传入的 items（来自会话临时 SKU），非客户历史永久 SKU 标签
+      for (const orderItem of orderItems) {
+        const duplicate = await this.checkAndHandleDuplicateOrder(customerId, orderItem.productId, summary);
+        if (duplicate) {
+          logger.info('Duplicate order detected, appended summary instead', {
+            customerId,
+            existingOrderId: duplicate.id,
+            productId: orderItem.productId,
+          });
+          return {
+            success: true,
+            data: {
+              ...this.sanitizeOrder(duplicate),
+              duplicateDetected: true,
+              message: `已存在未完结订单 ${duplicate.orderNumber}，已追加本次对话摘要，无需新建。`,
+            },
+          };
         }
       }
 

@@ -7,6 +7,7 @@ const DEFAULT_CONFIGS = [
   { name: 'lead-export', schedule: '0 2 * * *', enabled: true, threshold: {}, description: '线索日报生成与邮件' },
   { name: 'backup', schedule: '0 3 * * *', enabled: true, threshold: {}, description: '数据库自动备份' },
   { name: 'follow-up', schedule: '*/5 * * * *', enabled: true, threshold: {}, description: '跟进消息/工作流延时任务' },
+  { name: 'whatsapp-health', schedule: '* * * * *', enabled: true, threshold: {}, description: 'WhatsApp API 健康检测（每分钟）' },
 ];
 
 export class CronConfigService {
