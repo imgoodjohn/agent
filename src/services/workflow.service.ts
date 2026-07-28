@@ -752,11 +752,12 @@ export async function seedDefaultWorkflows(): Promise<void> {
       await prisma.workflowRule.create({ data: rule as any });
       logger.info('Seeded default workflow rule', { name: rule.name, trigger: rule.trigger });
     } else if (!existing.isActive) {
+      // 已存在但未激活的默认规则，重新激活（允许管理员手动关闭后不再强制开启）
       await prisma.workflowRule.update({
         where: { id: existing.id },
-        data: { isActive: true, payload: rule.payload as any },
+        data: { isActive: true },
       });
-      logger.info('Activated existing default workflow rule', { name: rule.name, id: existing.id });
+      logger.info('Re-activated default workflow rule', { name: rule.name, id: existing.id });
     }
   }
 }
