@@ -706,3 +706,50 @@ export class WorkflowService {
     return total;
   }
 }
+
+/**
+ * 系统启动时种入默认工作流规则（幂等，已存在则跳过）。
+ * 这些规则默认 isActive=false，管理员在工作流页面激活后生效。
+ */
+export async function seedDefaultWorkflows(): Promise<void> {
+  const DEFAULT_RULES = [
+    {
+      name: '新客户欢迎消息',
+      trigger: 'customer_created',
+      action: 'send_message',
+      payload: {
+        message: '您好！感谢您联系我们 👋 有什么可以帮到您的吗？',
+      },
+      delayMinutes: 0,
+      isActive: false,
+    },
+    {
+      name: '新客户 24 小时跟进',
+      trigger: 'customer_created',
+      action: 'send_message',
+      payload: {
+        message: '您好 {{customer.name}}，请问有什么需要帮助的吗？我们随时为您服务 😊',
+      },
+      delayMinutes: 1440,
+      isActive: false,
+    },
+    {
+      name: '新客户打标签',
+      trigger: 'customer_created',
+      action: 'add_tag',
+      payload: { tag: 'new_customer' },
+      delayMinutes: 0,
+      isActive: false,
+    },
+  ];
+
+  for (const rule of DEFAULT_RULES) {
+    const existing = await prisma.workflowRule.findFirst({
+      where: { trigger: rule.trigger, name: rule.name },
+    });
+    if (!existing) {
+      await prisma.workflowRule.create({ data: rule as any });
+      logger.info('Seeded default workflow rule', { name: rule.name, trigger: rule.trigger });
+    }
+  }
+}

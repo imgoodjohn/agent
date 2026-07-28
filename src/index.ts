@@ -13,6 +13,7 @@ import { initializeWebSocket } from './services/websocket.service';
 import { getCronService } from './services/cron.service';
 import { loadSystemConfig } from './config/system';
 import { ensureKnowledgeBaseIndexes } from './services/knowledgeBase.service';
+import { seedDefaultWorkflows } from './services/workflow.service';
 import cluster from 'cluster';
 
 // Import routes
@@ -159,6 +160,7 @@ if (process.env.NODE_ENV !== 'test') {
       });
     } else {
       await ensureKnowledgeBaseIndexes();
+      await seedDefaultWorkflows();
       await cronService.start();
       logger.info('Cron jobs started');
       server.listen(PORT, () => {
