@@ -82,6 +82,17 @@ export class TagService {
     });
   }
 
+  async updateTag(id: string, input: { name?: string; color?: string }): Promise<{ id: string; name: string; color?: string | null }> {
+    const data: any = {};
+    if (input.name !== undefined) data.name = input.name.trim() || id;
+    if (input.color !== undefined) data.color = input.color?.trim() || null;
+    return prisma.tag.update({ where: { id }, data });
+  }
+
+  async deleteTag(id: string): Promise<void> {
+    await prisma.tag.delete({ where: { id } });
+  }
+
   /**
    * 把输入（id 或 name）解析为 tag id。优先精确匹配 id，再按 name 查找。
    */

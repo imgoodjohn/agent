@@ -17,6 +17,7 @@ import { useAuthStore } from '../store/authStore'
 import { useWebSocketStore } from '../store/websocketStore'
 import { useEffect, useState } from 'react'
 import dayjs from 'dayjs'
+import HealthAlertBanner from '../components/HealthAlertBanner'
 
 const { Header, Sider, Content } = Layout
 
@@ -156,6 +157,7 @@ export default function DashboardLayout() {
       </Sider>
 
       <Layout>
+        <HealthAlertBanner />
         <Header
           style={{
             background: '#fff',

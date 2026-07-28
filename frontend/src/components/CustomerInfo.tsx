@@ -43,9 +43,12 @@ interface Customer {
   notes?: string
   tags?: string[]
   createdAt?: string
+  totalSpent?: number
+  lastContactAt?: string | null
+  intentTag?: string | null
 }
 
-export default function CustomerInfo({ customerId }: { customerId: string }) {
+export default function CustomerInfo({ customerId, sessionSkus }: { customerId: string; sessionSkus?: string[] }) {
   const [customer, setCustomer] = useState<Customer | null>(null)
   const [memories, setMemories] = useState<Memory[]>([])
   const [loading, setLoading] = useState(false)
@@ -112,6 +115,21 @@ export default function CustomerInfo({ customerId }: { customerId: string }) {
               {formatLocalTime(customer.createdAt, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZoneName: undefined })}
             </Descriptions.Item>
           )}
+          {customer.lastContactAt && (
+            <Descriptions.Item label={<Space size={4}><ClockCircleOutlined />最近联系</Space>}>
+              {formatLocalTime(customer.lastContactAt, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZoneName: undefined })}
+            </Descriptions.Item>
+          )}
+          {customer.totalSpent !== undefined && (
+            <Descriptions.Item label="累计消费">
+              ¥{Number(customer.totalSpent).toFixed(2)}
+            </Descriptions.Item>
+          )}
+          {customer.intentTag && (
+            <Descriptions.Item label="意向等级">
+              <Tag color="blue">{customer.intentTag}</Tag>
+            </Descriptions.Item>
+          )}
         </Descriptions>
 
         {customer.tags && customer.tags.length > 0 && (
@@ -119,6 +137,20 @@ export default function CustomerInfo({ customerId }: { customerId: string }) {
             <Divider style={{ margin: '12px 0' }} />
             <Space size={4}>客户标签</Space>
             <div style={{ marginTop: 8 }}><CustomerTags tags={customer.tags} /></div>
+          </>
+        )}
+
+        {sessionSkus && sessionSkus.length > 0 && (
+          <>
+            <Divider style={{ margin: '12px 0' }} />
+            <Space size={4} style={{ marginBottom: 8 }}>
+              <Tag color="blue">本次会话 SKU</Tag>
+            </Space>
+            <Space wrap>
+              {sessionSkus.map((sku) => (
+                <Tag key={sku} color="cyan">{sku}</Tag>
+              ))}
+            </Space>
           </>
         )}
       </Card>

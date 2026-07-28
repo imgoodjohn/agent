@@ -7,6 +7,7 @@ import { t } from '../utils/i18n';
 import { logger } from '../utils/logger';
 import { serializeDecimals } from '../utils/serialize';
 import { WorkflowService } from '../services/workflow.service';
+import { FollowUpService } from '../services/followUp.service';
 
 // Validation schemas
 const allowedOrderStatuses = [
@@ -34,6 +35,7 @@ const createOrderSchema = z.object({
 });
 
 const workflowService = new WorkflowService();
+const followUpService = new FollowUpService();
 
 const listOrdersSchema = z.object({
   page: z.string().optional().default('1'),
@@ -389,6 +391,8 @@ export const updateOrderStatus = async (
       status,
     });
 
+    followUpService.handleOrderStatusChanged(order.customerId, order.id, status).catch(() => {});
+
     const responseOrder = {
       ...order,
       product: order.items[0]?.product || null,
@@ -444,6 +448,8 @@ export const handleExternalCallback = async (
       orderId: ext_order_id,
       status,
     });
+
+    followUpService.handleOrderStatusChanged(customer.id, ext_order_id, status).catch(() => {});
 
     return res.json({ status: 'success' });
   } catch (error) {

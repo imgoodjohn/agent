@@ -20,3 +20,7 @@ export function cached<T>(key: string, ttl: number, factory: () => Promise<T>): 
 export function cacheKey(prefix: string, params: Record<string, any>): string {
   return `${prefix}:${JSON.stringify(params)}`;
 }
+
+export function invalidate(key: string): void {
+  appCache.del(key);
+}

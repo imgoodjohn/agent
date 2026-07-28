@@ -421,7 +421,10 @@ export default function InboxPage() {
       {/* 右侧：客户信息 */}
       {selectedConversation && (
         <Sider width={340} theme="light" style={{ borderLeft: '1px solid #f0f0f0' }}>
-          <CustomerInfo customerId={selectedConversation.customer.id} />
+          <CustomerInfo
+            customerId={selectedConversation.customer.id}
+            sessionSkus={selectedConversation.context?.sessionSkus}
+          />
         </Sider>
       )}
     </Layout>

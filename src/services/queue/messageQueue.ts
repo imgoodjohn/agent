@@ -200,6 +200,23 @@ class WhatsAppQueue {
         }, delay);
       } else {
         this.stats.failed++;
+        if (job.type === 'outgoing' && job.content) {
+          // Persist failed outgoing messages so they can be retried later
+          const customer = await prisma.customer.findFirst({
+            where: { phoneNumber: job.phone },
+            select: { id: true },
+          });
+          if (customer) {
+            prisma.scheduledMessage.create({
+              data: {
+                customerId: customer.id,
+                content: job.content,
+                scheduledAt: new Date(Date.now() + 5 * 60 * 1000),
+                context: { source: 'queue_max_retry', phone: job.phone },
+              },
+            }).catch((e: any) => logger.error('Failed to persist dead-letter message', { error: e.message }));
+          }
+        }
       }
     }
   }
