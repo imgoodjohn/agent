@@ -9,7 +9,16 @@ import { serializeDecimals } from '../utils/serialize';
 import { WorkflowService } from '../services/workflow.service';
 
 // Validation schemas
-const allowedOrderStatuses = ['pending', 'paid', 'shipped', 'delivered', 'cancelled'] as const;
+const allowedOrderStatuses = [
+  'pending',
+  'appointment_pending',
+  'paid',
+  'shipped',
+  'delivered',
+  'cancelled',
+  'no_answer',
+  'abandoned',
+] as const;
 
 const createOrderSchema = z.object({
   customerId: z.string().uuid(),
