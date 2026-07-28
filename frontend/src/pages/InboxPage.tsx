@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   Layout,
@@ -15,7 +15,6 @@ import {
   DatePicker,
   Tooltip,
   Segmented,
-  Badge,
   Popover,
 } from 'antd'
 import { SearchOutlined, UserOutlined, CalendarOutlined, CloseCircleFilled } from '@ant-design/icons'
@@ -55,20 +54,6 @@ interface Conversation {
   is24HourWindowOpen?: boolean
   canSendFreeMessage?: boolean
 }
-
-const STATUS_OPTIONS = [
-  { label: '全部', value: 'all' },
-  { label: <Badge dot color="red">未读</Badge>, value: 'unread' },
-  { label: '处理中', value: 'processing' },
-]
-
-const INTENT_OPTIONS = [
-  { label: '全部意向', value: '' },
-  { label: '高意向', value: 'hot_lead' },
-  { label: '待付款', value: 'payment' },
-  { label: '咨询中', value: 'general_inquiry' },
-  { label: '已流失', value: 'lost_customer' },
-]
 
 export default function InboxPage() {
   const [conversations, setConversations] = useState<Conversation[]>([])

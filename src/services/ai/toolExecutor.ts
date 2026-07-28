@@ -411,11 +411,14 @@ export class ToolExecutor {
     productId: string,
     summary?: string
   ): Promise<Order | null> {
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
     const existing = await prisma.order.findFirst({
       where: {
         customerId,
         status: { in: ['pending', 'appointment_pending'] },
         items: { some: { productId } },
+        createdAt: { gte: todayStart },
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -455,12 +458,21 @@ export class ToolExecutor {
     items?: Array<{ productId?: string; sku?: string; quantity: number }>;
     orderType?: 'sale' | 'appointment' | 'delivery';
     shippingAddress?: any;
+    appointmentTime?: string;
     consultedSku?: string;
     summary?: string;
     phoneNumber?: string;
     notes?: string;
   }): Promise<ToolResult> {
     try {
+      const { orderType = 'sale', shippingAddress, appointmentTime } = params;
+      if (orderType === 'delivery' && (!shippingAddress || (typeof shippingAddress === 'string' && shippingAddress.trim().length === 0))) {
+        return { success: false, error: 'Delivery orders require a complete shipping address.' };
+      }
+      if (orderType === 'appointment' && (!appointmentTime || appointmentTime.trim().length === 0)) {
+        return { success: false, error: 'Appointment orders require a confirmed appointment time.' };
+      }
+
       const extCfg = await getExternalOrderConfig();
       if (extCfg) {
         return await this.createOrderExternal(params, extCfg);
@@ -482,6 +494,7 @@ export class ToolExecutor {
       items = [],
       orderType = 'sale',
       shippingAddress,
+      appointmentTime,
       consultedSku,
       summary,
       phoneNumber,
@@ -569,7 +582,11 @@ export class ToolExecutor {
         customer_name: customer.name || undefined,
       };
       if (shippingAddress) payload.shipping_address = typeof shippingAddress === 'string' ? shippingAddress : JSON.stringify(shippingAddress);
-      if (summary)  payload.summary = summary;
+      if (appointmentTime) payload.appointment_time = appointmentTime;
+      if (summary || appointmentTime) {
+        const summaryParts = [summary, appointmentTime ? `预约时间: ${appointmentTime}` : undefined].filter(Boolean);
+        payload.summary = summaryParts.join(' | ');
+      }
       if (notes)    payload.notes = notes;
       if (consultedSku) payload.consulted_sku = consultedSku;
 
@@ -614,6 +631,7 @@ export class ToolExecutor {
       items = [],
       orderType = 'sale',
       shippingAddress,
+      appointmentTime,
       consultedSku,
       summary,
       phoneNumber,
@@ -681,10 +699,10 @@ export class ToolExecutor {
           customerId,
           orderType,
           totalAmount,
-          status: 'pending',
+          status: orderType === 'appointment' ? 'appointment_pending' : 'pending',
           shippingAddress,
           consultedSku,
-          summary,
+          summary: [summary, appointmentTime ? `预约时间: ${appointmentTime}` : undefined].filter(Boolean).join(' | ') || undefined,
           phoneNumber: phoneNumber || customer.phoneNumber,
           notes,
           items: orderItems.length > 0 ? { create: orderItems } : undefined,
