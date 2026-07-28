@@ -751,6 +751,12 @@ export async function seedDefaultWorkflows(): Promise<void> {
     if (!existing) {
       await prisma.workflowRule.create({ data: rule as any });
       logger.info('Seeded default workflow rule', { name: rule.name, trigger: rule.trigger });
+    } else if (!existing.isActive) {
+      await prisma.workflowRule.update({
+        where: { id: existing.id },
+        data: { isActive: true, payload: rule.payload as any },
+      });
+      logger.info('Activated existing default workflow rule', { name: rule.name, id: existing.id });
     }
   }
 }
