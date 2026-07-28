@@ -157,13 +157,14 @@ export const listConversations = async (
 
     const topAnd: any[] = [baseWhere];
 
-    // 客户手机号 / 客户信息 / 消息内容搜索
+    // 客户手机号 / 客户信息 / 备注 / 消息内容搜索
     const customerOr: any[] = [];
     if (search) {
       customerOr.push(
         { phoneNumber: { contains: search, mode: 'insensitive' } },
         { name: { contains: search, mode: 'insensitive' } },
-        { email: { contains: search, mode: 'insensitive' } }
+        { email: { contains: search, mode: 'insensitive' } },
+        { notes: { contains: search, mode: 'insensitive' } } // 备注全文检索
       );
     }
     if (phone) {
@@ -686,7 +687,8 @@ export const searchConversations = async (
       customerOr.push(
         { phoneNumber: { contains: q, mode: 'insensitive' } },
         { name: { contains: q, mode: 'insensitive' } },
-        { email: { contains: q, mode: 'insensitive' } }
+        { email: { contains: q, mode: 'insensitive' } },
+        { notes: { contains: q, mode: 'insensitive' } } // 备注全文检索
       );
     }
     if (phone) {
@@ -822,6 +824,43 @@ export const markConversationRead = async (
       status: 'success',
       data: { conversation },
     });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+// Generate external order system jump URL for a customer
+// The URL pattern is configured in SystemConfig key "external_order_url_pattern"
+// e.g. "https://orders.example.com/customers?phone={{phone}}&id={{customerId}}"
+export const getExternalOrderUrl = async (
+  req: AuthRequest,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { customerId } = req.params;
+    const customer = await prisma.customer.findUnique({
+      where: { id: customerId },
+      select: { id: true, phoneNumber: true, name: true },
+    });
+    if (!customer) {
+      return res.status(404).json({ success: false, error: 'Customer not found' });
+    }
+
+    const config = await prisma.systemConfig.findUnique({
+      where: { key: 'external_order_url_pattern' },
+    });
+    const pattern = (config?.value as any)?.url as string | undefined;
+    if (!pattern) {
+      return res.json({ success: true, data: { url: null, message: 'external_order_url_pattern not configured' } });
+    }
+
+    const url = pattern
+      .replace(/\{\{phone\}\}/g, encodeURIComponent(customer.phoneNumber))
+      .replace(/\{\{customerId\}\}/g, customer.id)
+      .replace(/\{\{name\}\}/g, encodeURIComponent(customer.name || ''));
+
+    res.json({ success: true, data: { url, customer } });
   } catch (error) {
     return next(error);
   }

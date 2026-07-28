@@ -31,6 +31,7 @@ export default function CustomersPage() {
   const [searchText, setSearchText] = useState('')
   const [tagFilter, setTagFilter] = useState<string[]>([])
   const [tagDefs, setTagDefs] = useState<TagDef[]>([])
+  const [intentFilter, setIntentFilter] = useState<string | undefined>(undefined)
   const [modalVisible, setModalVisible] = useState(false)
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null)
   const [detailCustomerId, setDetailCustomerId] = useState<string | null>(null)
@@ -58,6 +59,7 @@ export default function CustomersPage() {
         params: {
           search: searchText || undefined,
           tags: tagFilter.length ? tagFilter.join(',') : undefined,
+          intent: intentFilter || undefined,
         },
       })
       setCustomers(response.data.customers)
@@ -228,6 +230,19 @@ export default function CustomersPage() {
           allowClear
           showSearch
           optionFilterProp="label"
+        />
+        <Select
+          placeholder="按意向筛选"
+          value={intentFilter}
+          onChange={setIntentFilter}
+          style={{ width: 140 }}
+          allowClear
+          options={[
+            { label: '高意向', value: 'hot_lead' },
+            { label: '待付款', value: 'payment' },
+            { label: '咨询中', value: 'general_inquiry' },
+            { label: '已流失', value: 'lost_customer' },
+          ]}
         />
         <Button type="primary" onClick={loadCustomers}>
           搜索

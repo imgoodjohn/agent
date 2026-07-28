@@ -10,14 +10,15 @@ import { WorkflowService } from '../services/workflow.service';
 const router = Router();
 const workflowService = new WorkflowService();
 
+
 // 所有路由需要认证
 router.use(authenticate);
 
-// 获取客户列表（支持按标签筛选）
+// 获取客户列表（支持按标签、意向筛选）
 router.get(
   '/',
   asyncHandler(async (req, res) => {
-    const { search, tags } = req.query;
+    const { search, tags, intent } = req.query;
 
     const where: any = {};
     if (search) {
@@ -31,6 +32,11 @@ router.get(
     if (tags && typeof tags === 'string') {
       const tagList = tags.split(',').map((t) => t.trim());
       where.tags = { hasEvery: tagList };
+    }
+
+    if (intent && typeof intent === 'string') {
+      const intentTag = intent.startsWith('intent:') ? intent : `intent:${intent}`;
+      where.tags = { has: intentTag };
     }
 
     const customers = await prisma.customer.findMany({
@@ -78,41 +84,56 @@ router.post(
   })
 );
 
-// 获取单个客户
+// 获取单个客户（含聚合统计）
 router.get(
   '/:id',
   asyncHandler(async (req, res) => {
     const { id } = req.params;
 
-    const customer = await prisma.customer.findUnique({
-      where: { id },
-      include: {
-        conversations: {
-          take: 10,
-        },
-        orders: {
-          orderBy: { createdAt: 'desc' },
-          take: 10,
-          include: {
-            items: {
-              include: {
-                product: { select: { name: true } },
-              },
+    const [customer, totalSpentAgg, lastConv] = await Promise.all([
+      prisma.customer.findUnique({
+        where: { id },
+        include: {
+          conversations: { take: 10 },
+          orders: {
+            orderBy: { createdAt: 'desc' },
+            take: 10,
+            include: {
+              items: { include: { product: { select: { name: true } } } },
             },
           },
+          memories: { orderBy: { createdAt: 'desc' }, take: 20 },
         },
-        memories: {
-          orderBy: { createdAt: 'desc' },
-          take: 20,
-        },
-      },
-    });
+      }),
+      prisma.order.aggregate({
+        where: { customerId: id, status: { notIn: ['cancelled'] } },
+        _sum: { totalAmount: true },
+      }),
+      prisma.conversation.findFirst({
+        where: { customerId: id },
+        orderBy: { lastMessageAt: 'desc' },
+        select: { lastMessageAt: true },
+      }),
+    ]);
 
     if (!customer) {
       return res.status(404).json({ status: 'error', message: 'Customer not found' });
     }
 
-    return res.json({ status: 'success', data: { customer } });
+    const INTENT_TAGS = ['hot_lead', 'payment', 'general_inquiry', 'lost_customer'];
+    const intentTag = customer.tags.find((t) => INTENT_TAGS.some((it) => t === it || t === `intent:${it}`)) || null;
+
+    return res.json({
+      status: 'success',
+      data: {
+        customer: serializeDecimals({
+          ...customer,
+          totalSpent: totalSpentAgg._sum.totalAmount || 0,
+          lastContactAt: lastConv?.lastMessageAt || null,
+          intentTag,
+        }),
+      },
+    });
   })
 );
 

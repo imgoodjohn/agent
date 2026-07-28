@@ -84,6 +84,10 @@ router.get(
             metaAppSecret: maskApiKey(integrationConfig.metaAppSecret),
             testMode: integrationConfig.testMode,
             webhookUrl: getWebhookUrl(req),
+            externalOrderBaseUrl: integrationConfig.externalOrderBaseUrl || '',
+            externalOrderAuthType: integrationConfig.externalOrderAuthType || 'bearer',
+            externalOrderAuthValue: maskApiKey(integrationConfig.externalOrderAuthValue),
+            externalOrderCallbackSecret: maskApiKey(integrationConfig.externalOrderCallbackSecret),
           }
         : {
             webhookUrl: getWebhookUrl(req),
@@ -185,6 +189,10 @@ router.put(
       metaAppId,
       metaAppSecret,
       testMode,
+      externalOrderBaseUrl,
+      externalOrderAuthType,
+      externalOrderAuthValue,
+      externalOrderCallbackSecret,
     } = req.body;
 
     let config = await prisma.integrationConfig.findFirst();
@@ -202,6 +210,15 @@ router.put(
     }
     if (metaAppSecret && !isMaskedKey(metaAppSecret)) {
       updateData.metaAppSecret = metaAppSecret;
+    }
+    // 外部订单系统配置
+    if (externalOrderBaseUrl !== undefined) updateData.externalOrderBaseUrl = externalOrderBaseUrl || null;
+    if (externalOrderAuthType !== undefined) updateData.externalOrderAuthType = externalOrderAuthType || 'bearer';
+    if (externalOrderAuthValue && !isMaskedKey(externalOrderAuthValue)) {
+      updateData.externalOrderAuthValue = externalOrderAuthValue;
+    }
+    if (externalOrderCallbackSecret && !isMaskedKey(externalOrderCallbackSecret)) {
+      updateData.externalOrderCallbackSecret = externalOrderCallbackSecret;
     }
 
     if (config) {

@@ -6,6 +6,7 @@ import { ExportService, DateRange } from './export.service';
 import { ReportService } from './report.service';
 import { BackupService } from './backup.service';
 import { CronConfigService } from './cronConfig.service';
+import { getWhatsAppHealthService } from './whatsappHealth.service';
 import { logger } from '../utils/logger';
 
 function adminEmail(): string {
@@ -109,6 +110,14 @@ export class CronService {
             logger.info('Scheduled follow-up and workflow messages processed');
           } catch (error: any) {
             logger.error('Scheduled follow-up failed', { error: error.message });
+          }
+        });
+      case 'whatsapp-health':
+        return schedule(cron, async () => {
+          try {
+            await getWhatsAppHealthService().runHealthCheck();
+          } catch (error: any) {
+            logger.error('WhatsApp health check failed', { error: error.message });
           }
         });
       default:

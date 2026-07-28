@@ -12,8 +12,9 @@ export default function CustomerDetailModal({ customerId, onClose }: Props) {
       open={!!customerId}
       onCancel={onClose}
       footer={null}
-      width={720}
+      width={800}
       title="客户详情"
+      styles={{ body: { maxHeight: '75vh', overflowY: 'auto', padding: '8px 0' } }}
     >
       {customerId && <CustomerInfo customerId={customerId} />}
     </Modal>

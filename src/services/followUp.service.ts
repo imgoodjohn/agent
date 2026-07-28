@@ -80,6 +80,67 @@ export class FollowUpService {
     return { sent, skipped };
   }
 
+  async handleOrderStatusChanged(customerId: string, orderId: string, status: string): Promise<void> {
+    if (status !== 'no_answer' && status !== 'abandoned') return;
+
+    try {
+      const customer = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { id: true, phoneNumber: true, tags: true },
+      });
+      if (!customer) return;
+
+      const conv = await prisma.conversation.findFirst({
+        where: { customerId },
+        orderBy: { lastMessageAt: 'desc' },
+        select: { lastCustomerMessageAt: true },
+      });
+
+      const windowMs = 24 * 60 * 60 * 1000;
+      const withinWindow = conv?.lastCustomerMessageAt
+        ? Date.now() - conv.lastCustomerMessageAt.getTime() < windowMs
+        : false;
+
+      const trigger = status === 'no_answer' ? 'order_no_answer' : 'order_abandoned';
+
+      const rule = await prisma.workflowRule.findFirst({
+        where: { isActive: true, trigger },
+      });
+
+      const defaultMessages: Record<string, string> = {
+        order_no_answer: '您好，我们尝试联系您但未能接通。如有需要请随时回复此消息，我们将第一时间为您服务。',
+        order_abandoned: '您好，您之前的订单还未完成。如需继续，请回复此消息，我们将为您保留专属优惠。',
+      };
+
+      const delayMs = ((rule as any)?.delayMinutes || 0) * 60 * 1000;
+      const content = (rule?.payload as any)?.message || defaultMessages[trigger];
+
+      if (withinWindow) {
+        await prisma.scheduledMessage.create({
+          data: {
+            customerId: customer.id,
+            content,
+            scheduledAt: new Date(Date.now() + delayMs),
+            context: { trigger, orderId },
+          },
+        });
+      } else {
+        await prisma.scheduledMessage.create({
+          data: {
+            customerId: customer.id,
+            content,
+            scheduledAt: new Date(Date.now() + delayMs),
+            context: { trigger, orderId, deferred: true },
+          },
+        });
+      }
+
+      logger.info('Order status follow-up scheduled', { customerId, orderId, status, trigger });
+    } catch (error: any) {
+      logger.error('handleOrderStatusChanged failed', { customerId, orderId, status, error: error.message });
+    }
+  }
+
   private async processTrigger(
     customer: { id: string; phoneNumber: string; tags: string[] },
     trigger: string,

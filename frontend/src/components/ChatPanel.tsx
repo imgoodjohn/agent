@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from 'react'
 import { Card, Input, Button, Space, Tag, Avatar, message, Modal, Popover, Image, Slider, Collapse } from 'antd'
-import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined, GlobalOutlined, SearchOutlined, PlayCircleOutlined, PauseCircleOutlined, BugOutlined, LockOutlined, UnlockOutlined, VerticalAlignBottomOutlined } from '@ant-design/icons'
+import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined, GlobalOutlined, SearchOutlined, PlayCircleOutlined, PauseCircleOutlined, BugOutlined, LockOutlined, UnlockOutlined, VerticalAlignBottomOutlined, LinkOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import dayjs from 'dayjs'
 import { formatLocalTime, formatLocalDate } from '../utils/time'
@@ -78,6 +78,7 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null)
   const [audioCurrentTime, setAudioCurrentTime] = useState(0)
   const [audioDuration, setAudioDuration] = useState(0)
+  const [externalOrderBaseUrl, setExternalOrderBaseUrl] = useState<string | null>(null)
 
   const getCookie = (name: string): string | null => {
     const match = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/([$?*|{}()[\]\\/+^])/g, '\\$1') + '=([^;]*)'))
@@ -160,6 +161,13 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
   }, [conversation.messages, scrollLocked])
 
   useEffect(() => () => stopAudio(), [])
+
+  useEffect(() => {
+    api.get('/settings/config').then((res) => {
+      const url = res?.integrationConfig?.externalOrderBaseUrl
+      if (url) setExternalOrderBaseUrl(url)
+    }).catch(() => {})
+  }, [])
 
   const canSendFreeMessage = useMemo(() => {
     const windowMs = 24 * 60 * 60 * 1000
@@ -371,6 +379,11 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
                           >
                             {isPlaying ? '播放中...' : '播放语音'}
                           </Button>
+                          {part.confidence !== undefined && part.confidence < 0.7 && (
+                            <Tag color="orange" style={{ fontSize: 11 }}>
+                              识别置信度低: {(part.confidence * 100).toFixed(0)}%
+                            </Tag>
+                          )}
                           {isPlaying && (
                             <>
                               <div style={{ width: 120, display: 'flex', alignItems: 'center' }}>
@@ -538,6 +551,18 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
           >
             查看订单
           </Button>
+          {externalOrderBaseUrl && (
+            <Button
+              icon={<LinkOutlined />}
+              onClick={() => {
+                const phone = conversation.customer.phoneNumber
+                const url = `${externalOrderBaseUrl.replace(/\/$/, '')}/orders?phone=${encodeURIComponent(phone)}`
+                window.open(url, '_blank', 'noopener,noreferrer')
+              }}
+            >
+              外部订单系统
+            </Button>
+          )}
           <Button
             icon={scrollLocked ? <LockOutlined /> : <UnlockOutlined />}
             type={scrollLocked ? 'primary' : 'default'}

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
-import { Card, Form, Input, InputNumber, Button, message, Tabs, Divider, Switch, Typography, Select } from 'antd'
-import { SaveOutlined } from '@ant-design/icons'
+import { Card, Form, Input, InputNumber, Button, message, Tabs, Divider, Switch, Typography, Select, Table, Modal, Space, Tag, Alert } from 'antd'
+import { SaveOutlined, PlusOutlined, EditOutlined, DeleteOutlined, CopyOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import MetaAdsSettings from '../components/MetaAdsSettings'
 import CronLogs from '../components/CronLogs'
@@ -23,6 +23,144 @@ const purposeModelTips: Record<AiPurpose, string> = {
   voice: '例如：whisper-1（仅用于语音识别）',
   image: '例如：gpt-4o（多模态视觉模型）',
   embedding: '例如：text-embedding-3-small（用于知识库 RAG 向量化）',
+}
+
+interface TagDef {
+  id: string
+  name: string
+  color?: string | null
+  createdAt?: string
+}
+
+function TagManagement() {
+  const [tags, setTags] = useState<TagDef[]>([])
+  const [tagLoading, setTagLoading] = useState(false)
+  const [modalVisible, setModalVisible] = useState(false)
+  const [editingTag, setEditingTag] = useState<TagDef | null>(null)
+  const [tagForm] = Form.useForm()
+
+  const loadTags = async () => {
+    setTagLoading(true)
+    try {
+      const res = await api.get('/tags')
+      setTags(res.data.tags || [])
+    } catch {
+      message.error('加载标签失败')
+    } finally {
+      setTagLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadTags()
+  }, [])
+
+  const openCreate = () => {
+    setEditingTag(null)
+    tagForm.resetFields()
+    setModalVisible(true)
+  }
+
+  const openEdit = (tag: TagDef) => {
+    setEditingTag(tag)
+    tagForm.setFieldsValue({ name: tag.name, color: tag.color || '' })
+    setModalVisible(true)
+  }
+
+  const handleSubmit = async () => {
+    try {
+      const values = await tagForm.validateFields()
+      const color = typeof values.color === 'object' ? values.color?.toHexString?.() : values.color
+      if (editingTag) {
+        await api.put(`/tags/${editingTag.id}`, { name: values.name, color })
+        message.success('标签已更新')
+      } else {
+        await api.post('/tags', { id: values.id, name: values.name, color })
+        message.success('标签已创建')
+      }
+      setModalVisible(false)
+      loadTags()
+    } catch {
+      message.error('操作失败')
+    }
+  }
+
+  const handleDelete = (id: string) => {
+    Modal.confirm({
+      title: '确认删除标签',
+      content: '删除后无法恢复，且不会自动从客户档案中移除该标签，确定继续？',
+      onOk: async () => {
+        try {
+          await api.delete(`/tags/${id}`)
+          message.success('标签已删除')
+          loadTags()
+        } catch {
+          message.error('删除失败')
+        }
+      },
+    })
+  }
+
+  const columns = [
+    { title: '标签 ID', dataIndex: 'id', key: 'id', width: 200 },
+    {
+      title: '显示名称',
+      dataIndex: 'name',
+      key: 'name',
+      render: (name: string, record: TagDef) => (
+        <Tag color={record.color || undefined}>{name}</Tag>
+      ),
+    },
+    { title: '颜色', dataIndex: 'color', key: 'color', width: 100, render: (c: string) => c || '—' },
+    {
+      title: '操作',
+      key: 'action',
+      width: 120,
+      render: (_: any, record: TagDef) => (
+        <Space>
+          <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(record)}>编辑</Button>
+          <Button type="link" size="small" danger icon={<DeleteOutlined />} onClick={() => handleDelete(record.id)}>删除</Button>
+        </Space>
+      ),
+    },
+  ]
+
+  return (
+    <div>
+      <div style={{ marginBottom: 16 }}>
+        <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>新增标签</Button>
+      </div>
+      <Table
+        dataSource={tags}
+        columns={columns}
+        rowKey="id"
+        loading={tagLoading}
+        pagination={{ pageSize: 20 }}
+        size="small"
+      />
+      <Modal
+        title={editingTag ? '编辑标签' : '新增标签'}
+        open={modalVisible}
+        onOk={handleSubmit}
+        onCancel={() => setModalVisible(false)}
+        destroyOnClose
+      >
+        <Form form={tagForm} layout="vertical">
+          {!editingTag && (
+            <Form.Item name="id" label="标签 ID（ASCII，不可修改）" rules={[{ required: true }]}>
+              <Input placeholder="如：hot_lead, sku:abc" />
+            </Form.Item>
+          )}
+          <Form.Item name="name" label="显示名称" rules={[{ required: true }]}>
+            <Input placeholder="如：高意向客户" />
+          </Form.Item>
+          <Form.Item name="color" label="颜色（Ant Design 色值，如 red / #f00）">
+            <Input placeholder="blue / gold / red / #1677ff" />
+          </Form.Item>
+        </Form>
+      </Modal>
+    </div>
+  )
 }
 
 export default function SettingsPage() {
@@ -87,6 +225,10 @@ export default function SettingsPage() {
           metaAppId: response.integrationConfig.metaAppId,
           metaAppSecret: response.integrationConfig.metaAppSecret,
           testMode: response.integrationConfig.testMode,
+          externalOrderBaseUrl: response.integrationConfig.externalOrderBaseUrl || '',
+          externalOrderAuthType: response.integrationConfig.externalOrderAuthType || 'bearer',
+          externalOrderAuthValue: '',
+          externalOrderCallbackSecret: '',
         })
       }
       setWebhookUrl(response.integrationConfig?.webhookUrl || '')
@@ -340,6 +482,11 @@ export default function SettingsPage() {
             children: <BackupSettings />,
           },
           {
+            key: 'tags',
+            label: '标签管理',
+            children: <TagManagement />,
+          },
+          {
             key: 'integration',
             label: '集成配置',
             children: (
@@ -400,6 +547,56 @@ export default function SettingsPage() {
                   tooltip="开启后 AI 只生成回复，不会真正发送 WhatsApp 消息，用于测试回复质量"
                 >
                   <Switch checkedChildren="开" unCheckedChildren="关" />
+                </Form.Item>
+
+                <Divider orientation="left">外部订单系统（可选）</Divider>
+
+                <Alert
+                  type="info"
+                  showIcon
+                  message="配置后，AI 建单将调用外部 HTTP 接口而非本地数据库；留空则继续使用本地订单系统。"
+                  style={{ marginBottom: 16 }}
+                />
+
+                <Form.Item
+                  name="externalOrderBaseUrl"
+                  label="外部订单系统 Base URL"
+                  tooltip="例如：https://erp.example.com/api"
+                >
+                  <Input placeholder="https://erp.example.com/api" />
+                </Form.Item>
+
+                <Form.Item
+                  name="externalOrderAuthType"
+                  label="鉴权方式"
+                >
+                  <Select
+                    options={[
+                      { value: 'bearer', label: 'Bearer Token' },
+                      { value: 'api_key', label: 'API Key (Header)' },
+                      { value: 'basic', label: 'Basic Auth' },
+                    ]}
+                  />
+                </Form.Item>
+
+                <Form.Item
+                  name="externalOrderAuthValue"
+                  label="鉴权凭证"
+                  tooltip="Bearer Token、API Key 或 Base64(user:pass)；留空保持现有值不变"
+                >
+                  <Input.Password placeholder="留空保持不变" />
+                </Form.Item>
+
+                <Form.Item
+                  name="externalOrderCallbackSecret"
+                  label="回调签名密钥"
+                  tooltip="外部系统推送订单状态变更回调时用于验签的密钥；留空保持不变"
+                >
+                  <Input.Password placeholder="留空保持不变" />
+                </Form.Item>
+
+                <Form.Item label="回调接收 URL">
+                  <Typography.Text copyable>{webhookUrl.replace('/whatsapp', '/orders/callback')}</Typography.Text>
                 </Form.Item>
 
                 <Form.Item>

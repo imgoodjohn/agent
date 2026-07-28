@@ -1,4 +1,4 @@
-import { Button, Card, Form, Input, InputNumber, Popover, Select, Space } from 'antd'
+import { Button, Card, Form, Input, InputNumber, Popover, Select, Space, Tag, message } from 'antd'
 import { InfoCircleOutlined } from '@ant-design/icons'
 
 export interface WorkflowAction {
@@ -53,22 +53,46 @@ export function defaultPayload(type: string): Record<string, any> {
   }
 }
 
+const VARIABLES = [
+  { label: '客户姓名', value: '{{customer.name}}' },
+  { label: '客户手机号', value: '{{customer.phone}}' },
+  { label: '订单号', value: '{{order.number}}' },
+  { label: '订单状态', value: '{{order.status}}' },
+  { label: '咨询 SKU', value: '{{order.consultedSku}}' },
+]
+
+function copyText(text: string) {
+  navigator.clipboard.writeText(text).then(() => {
+    message.success({ content: `已复制 ${text}`, duration: 1.5 })
+  }).catch(() => {
+    message.error('复制失败，请手动复制')
+  })
+}
+
 const variableHint = (
-  <div style={{ maxWidth: 300 }}>
-    <div style={{ marginBottom: 4, fontWeight: 500 }}>可用变量</div>
-    <div style={{ fontSize: 12 }}>
-      <div>{'{{customerName}} / {{customer.name}} — 客户姓名'}</div>
-      <div>{'{{customerPhone}} / {{customer.phone}} — 客户手机号'}</div>
-      <div>{'{{orderNumber}} / {{order.number}} — 订单号'}</div>
-      <div>{'{{orderStatus}} / {{order.status}} — 订单状态'}</div>
-      <div>{'{{consultedSku}} / {{order.consultedSku}} — 咨询 SKU'}</div>
-      <div>{'{{context.<key>}} — 上下文任意字段'}</div>
+  <div style={{ maxWidth: 320 }}>
+    <div style={{ marginBottom: 8, fontWeight: 500, fontSize: 13 }}>点击变量名即可复制</div>
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+      {VARIABLES.map((v) => (
+        <Tag
+          key={v.value}
+          color="blue"
+          style={{ cursor: 'pointer', userSelect: 'none', marginBottom: 0 }}
+          onClick={() => copyText(v.value)}
+          title={v.label}
+        >
+          {v.value}
+        </Tag>
+      ))}
+    </div>
+    <div style={{ marginTop: 8, fontSize: 11, color: '#8c8c8c' }}>
+      {'{{context.<key>}} — 上下文任意字段'}
     </div>
   </div>
 )
 
 export const VariableHint = () => (
-  <Popover content={variableHint} title="变量说明">
+  <Popover content={variableHint} title="可用变量" trigger="click">
     <InfoCircleOutlined style={{ marginLeft: 6, color: '#1890ff', cursor: 'pointer' }} />
   </Popover>
 )

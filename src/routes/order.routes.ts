@@ -4,7 +4,10 @@ import * as orderController from '../controllers/order.controller';
 
 const router = Router();
 
-// All routes require authentication
+// POST /api/orders/callback - 外部订单系统状态回调（secret 鉴权，无需 JWT）
+router.post('/callback', orderController.handleExternalCallback);
+
+// All other routes require authentication
 router.use(authenticate);
 
 // GET /api/orders - List orders with pagination
