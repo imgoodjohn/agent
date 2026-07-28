@@ -709,8 +709,7 @@ export class WorkflowService {
 
 /**
  * 系统启动时种入默认工作流规则（幂等，已存在则跳过）。
- * 规则默认 isActive=true，立即生效。
- * welcomeTemplateName 可在工作流编辑器中改为实际审核通过的模板名称。
+ * 规则默认 isActive=false，由管理员在工作流页面手动激活后生效。
  */
 export async function seedDefaultWorkflows(): Promise<void> {
   const DEFAULT_RULES = [
@@ -718,21 +717,17 @@ export async function seedDefaultWorkflows(): Promise<void> {
       name: '新客户欢迎模板消息',
       trigger: 'customer_created',
       action: 'send_message',
-      payload: {
-        templateName: 'hello_world',
-      },
+      payload: { templateName: 'hello_world' },
       delayMinutes: 0,
-      isActive: true,
+      isActive: false,
     },
     {
       name: '新客户 24 小时跟进',
       trigger: 'customer_created',
       action: 'send_message',
-      payload: {
-        templateName: 'hello_world',
-      },
+      payload: { templateName: 'hello_world' },
       delayMinutes: 1440,
-      isActive: true,
+      isActive: false,
     },
     {
       name: '新客户打标签',
@@ -740,7 +735,7 @@ export async function seedDefaultWorkflows(): Promise<void> {
       action: 'add_tag',
       payload: { tag: 'new_customer' },
       delayMinutes: 0,
-      isActive: true,
+      isActive: false,
     },
   ];
 
@@ -751,13 +746,6 @@ export async function seedDefaultWorkflows(): Promise<void> {
     if (!existing) {
       await prisma.workflowRule.create({ data: rule as any });
       logger.info('Seeded default workflow rule', { name: rule.name, trigger: rule.trigger });
-    } else if (!existing.isActive) {
-      // 已存在但未激活的默认规则，重新激活（允许管理员手动关闭后不再强制开启）
-      await prisma.workflowRule.update({
-        where: { id: existing.id },
-        data: { isActive: true },
-      });
-      logger.info('Re-activated default workflow rule', { name: rule.name, id: existing.id });
     }
   }
 }
