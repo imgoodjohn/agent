@@ -20,6 +20,7 @@ const ALERT_THRESHOLD_MS = 5 * 60 * 1000;
 
 export class WhatsAppHealthService {
   private emailService = new EmailService();
+  private lastAlertFaultAt: Date | null = null;
 
   async runHealthCheck(): Promise<HealthCheckResult> {
     const config = await prisma.integrationConfig.findFirst({ where: { isActive: true } });
@@ -109,7 +110,7 @@ export class WhatsAppHealthService {
 
   private async persistResult(result: HealthCheckResult): Promise<void> {
     try {
-      // If status recovered, mark the latest open fault as resolved
+      // If status recovered, mark the latest open fault as resolved and reset alert tracking
       if (result.status === 'ok') {
         const lastFault = await prisma.whatsAppHealthLog.findFirst({
           where: { status: { not: 'ok' }, resolvedAt: null },
@@ -121,6 +122,7 @@ export class WhatsAppHealthService {
             data: { resolvedAt: new Date() },
           });
         }
+        this.lastAlertFaultAt = null;
       }
 
       await prisma.whatsAppHealthLog.create({
@@ -142,11 +144,24 @@ export class WhatsAppHealthService {
 
     try {
       const since = new Date(Date.now() - ALERT_THRESHOLD_MS);
-      const ongoingFaults = await prisma.whatsAppHealthLog.count({
+      // Find the earliest still-unresolved fault in the last 5 minutes
+      const ongoingFaults = await prisma.whatsAppHealthLog.findMany({
         where: { status: { not: 'ok' }, createdAt: { gte: since }, resolvedAt: null },
+        orderBy: { createdAt: 'asc' },
+        take: 1,
       });
 
-      if (ongoingFaults < 2) return; // not enough consecutive failures yet
+      if (ongoingFaults.length === 0) return;
+      const firstFault = ongoingFaults[0];
+
+      // Only alert once the earliest fault is at least 5 minutes old
+      const faultDuration = Date.now() - firstFault.createdAt.getTime();
+      if (faultDuration < ALERT_THRESHOLD_MS) return;
+
+      // Avoid repeated emails for the same fault period
+      if (this.lastAlertFaultAt && this.lastAlertFaultAt.getTime() >= firstFault.createdAt.getTime()) {
+        return;
+      }
 
       const adminEmail = process.env.ADMIN_EMAIL || 'admin@example.com';
       const faultLabel = this.faultLabel(result.faultType);
@@ -156,10 +171,11 @@ export class WhatsAppHealthService {
         `错误码：${result.errorCode || '-'}`,
         `错误信息：${result.errorMessage || '-'}`,
         `检测时间：${new Date().toISOString()}`,
-        '故障持续超过 5 分钟，请尽快排查。',
+        `故障已持续 ${Math.round(faultDuration / 60000)} 分钟，请尽快排查。`,
       ].join('\n');
       await this.emailService.sendMail(adminEmail, `[WhatsApp API 告警] ${faultLabel}`, body);
-      logger.warn('WhatsApp health alert email sent', { faultType: result.faultType, adminEmail });
+      this.lastAlertFaultAt = firstFault.createdAt;
+      logger.warn('WhatsApp health alert email sent', { faultType: result.faultType, adminEmail, faultDurationMs: faultDuration });
     } catch (error: any) {
       logger.error('Failed to send health alert email', { error: error.message });
     }

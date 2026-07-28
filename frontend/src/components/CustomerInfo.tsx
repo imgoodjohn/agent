@@ -15,7 +15,6 @@ import {
 import {
   PhoneOutlined,
   MailOutlined,
-  EditOutlined,
   SaveOutlined,
   UserOutlined,
   ClockCircleOutlined,

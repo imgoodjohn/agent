@@ -183,7 +183,7 @@ const TOOLS = [
     type: 'function',
     function: {
       name: 'create_order',
-      description: 'Create a new order for the customer. Use orderType appointment for booking a product viewing, delivery when customer confirms purchase and provides address, sale for direct purchase.',
+      description: 'Create a new order for the customer. Only create after confirming the required information: sale needs the product/quantity; delivery needs a complete shipping address; appointment needs a confirmed appointment time. Use orderType appointment for booking a product viewing, delivery when customer confirms purchase and provides address, sale for direct purchase.',
       parameters: {
         type: 'object',
         properties: {
@@ -201,7 +201,8 @@ const TOOLS = [
               },
             },
           },
-          shippingAddress: { type: 'object', description: 'Shipping address (required for delivery)' },
+          shippingAddress: { type: 'object', description: 'Complete shipping address (required for delivery)' },
+          appointmentTime: { type: 'string', description: 'Confirmed appointment time in ISO 8601 or human-readable format (required for appointment)' },
           consultedSku: { type: 'string', description: 'SKU the customer asked about' },
           summary: { type: 'string', description: 'Conversation summary to attach to the order' },
           phoneNumber: { type: 'string', description: 'Customer phone number to attach' },
@@ -1265,9 +1266,7 @@ The next assistant message contains internal request context (active order, lang
   }
 
   private async buildContextMessage(customerId: string, language: string, forceFinal = false, ragQuery = ''): Promise<string> {
-    const INTENT_TAG_PREFIXES = ['hot_lead', 'payment', 'general_inquiry', 'lost_customer'];
-
-    const [conversation, customer, recentMemories] = await Promise.all([
+    const [conversation, customer] = await Promise.all([
       prisma.conversation.findFirst({
         where: { customerId },
         orderBy: { lastMessageAt: 'desc' },
@@ -1275,41 +1274,15 @@ The next assistant message contains internal request context (active order, lang
       }),
       prisma.customer.findUnique({
         where: { id: customerId },
-        select: { name: true, phoneNumber: true, email: true, tags: true },
-      }),
-      prisma.customerMemory.findMany({
-        where: { customerId },
-        orderBy: { createdAt: 'desc' },
-        take: 5,
-        select: { content: true, tags: true },
+        select: { name: true },
       }),
     ]);
 
     const convContext = (conversation?.context as any) || {};
     const customerName = customer?.name || 'the customer';
 
-    // ── 客户档案（稳定部分，有助于 prefix cache 命中）──
-    const allTags: string[] = (customer?.tags || []) as string[];
-    const intentTag = allTags.find((t) =>
-      INTENT_TAG_PREFIXES.some((p) => t === p || t === `intent:${p}`)
-    );
-    const permanentSkus = allTags
-      .filter((t) => t.startsWith('sku:'))
-      .map((t) => t.replace('sku:', ''));
-    const otherTags = allTags.filter(
-      (t) => !t.startsWith('sku:') && !t.startsWith('intent:') && !INTENT_TAG_PREFIXES.includes(t)
-    );
-
     const profileLines: string[] = [];
-    profileLines.push(`- Customer: ${customerName}${customer?.phoneNumber ? ` (${customer.phoneNumber})` : ''}`);
-    if (customer?.email) profileLines.push(`- Email: ${customer.email}`);
-    if (intentTag) profileLines.push(`- Intent stage: ${intentTag}`);
-    if (permanentSkus.length > 0) profileLines.push(`- Historical SKUs (permanent, for context only, NOT for order creation): ${permanentSkus.join(', ')}`);
-    if (otherTags.length > 0) profileLines.push(`- Customer tags: ${otherTags.join(', ')}`);
-    if (recentMemories.length > 0) {
-      const memLines = recentMemories.map((m) => `  • [${(m.tags || []).join(',')}] ${m.content}`).join('\n');
-      profileLines.push(`- Agent memory (recent):\n${memLines}`);
-    }
+    profileLines.push(`- Customer name: ${customerName}`);
 
     // ── 会话临时 SKU（建单唯一依据）──
     const sessionSkus: string[] = Array.isArray(convContext.sessionSkus) ? convContext.sessionSkus : [];

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Card, Form, Input, InputNumber, Button, message, Tabs, Divider, Switch, Typography, Select, Table, Modal, Space, Tag, Alert } from 'antd'
-import { SaveOutlined, PlusOutlined, EditOutlined, DeleteOutlined, CopyOutlined } from '@ant-design/icons'
+import { SaveOutlined, PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import MetaAdsSettings from '../components/MetaAdsSettings'
 import CronLogs from '../components/CronLogs'
