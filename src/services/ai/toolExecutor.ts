@@ -124,7 +124,7 @@ export class ToolExecutor {
             tags: true,
             details: true,
           },
-          orderBy: { createdAt: 'desc' },
+          orderBy: { updatedAt: 'desc' },
         });
 
         for (const product of products) {
@@ -151,10 +151,37 @@ export class ToolExecutor {
         }
       }
 
+      // 如果所有 query 都没有匹配结果，用单关键词降级搜索（拆分后逐词）
+      if (productMap.size === 0 && allQueries.length > 0) {
+        const fallbackKeywords = allQueries
+          .flatMap((q) => q.split(/[\s,，]+/).filter((k) => k.length >= 2))
+          .slice(0, 5);
+        for (const kw of fallbackKeywords) {
+          const fallbackProducts = await prisma.product.findMany({
+            where: {
+              OR: [
+                { name: { contains: kw, mode: Prisma.QueryMode.insensitive } },
+                { sku: { contains: kw, mode: Prisma.QueryMode.insensitive } },
+                { description: { contains: kw, mode: Prisma.QueryMode.insensitive } },
+              ],
+            },
+            take: limit,
+            select: { id: true, sku: true, name: true, description: true, price: true, stock: true, category: true, imageUrl: true, tags: true, details: true },
+            orderBy: { updatedAt: 'desc' },
+          });
+          for (const product of fallbackProducts) {
+            if (!productMap.has(product.id)) {
+              const score = this.scoreProduct(product, [kw.toLowerCase()], category, contextTags, tags);
+              if (score > 0) productMap.set(product.id, { ...product, relevanceScore: score * 0.6 }); // 降级权重打折
+            }
+          }
+        }
+      }
+
       const scoredProducts = Array.from(productMap.values());
       scoredProducts.sort((a, b) => b.relevanceScore - a.relevanceScore);
 
-      // 只向 LLM 返回公开商品字段，避免泄露内部 tags/details/相关度分数
+      // 只向 LLM 返回公开商品字段，内部 tags/details/relevanceScore 不暴露
       const cleanProduct = (p: any) => {
         const { tags, details, relevanceScore, rank, ...rest } = p;
         return rest;
@@ -242,12 +269,17 @@ export class ToolExecutor {
     const tags: string[] = (product.tags || []).map((t: string) => t.toLowerCase());
 
     keywords.forEach(keyword => {
-      if (sku === keyword) score += 100;
+      if (sku === keyword) score += 150;
+      else if (sku.startsWith(keyword) || sku.endsWith(keyword)) score += 80;
       else if (sku.includes(keyword)) score += 40;
 
-      if (name.includes(keyword)) score += 25;
+      // 名称精确词边界匹配（整词）奖励
+      const wordBoundary = new RegExp(`(^|[\\s\\-_/])${keyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[\\s\\-_/])`, 'i');
+      if (wordBoundary.test(name)) score += 50;
+      else if (name.includes(keyword)) score += 25;
 
-      if (tags.some(t => t.includes(keyword) || keyword.includes(t))) score += 20;
+      if (tags.some(t => t === keyword)) score += 35;
+      else if (tags.some(t => t.includes(keyword) || keyword.includes(t))) score += 20;
 
       if (desc.includes(keyword)) score += 10;
       if (details.includes(keyword)) score += 5;

@@ -10,6 +10,42 @@ import { WorkflowService } from '../services/workflow.service';
 const router = Router();
 const workflowService = new WorkflowService();
 
+/**
+ * customer_created 硬编码触发器
+ * 新客户创建后立即执行：
+ *  1. 查询是否配置了欢迎消息模板（IntegrationConfig.welcomeTemplate）
+ *  2. 若配置了则立即通过 WhatsApp 发送欢迎模板消息
+ *  3. 同时在 ScheduledMessage 中写入 1 分钟后的跟进提醒（给客服用）
+ */
+async function onCustomerCreated(customerId: string, phoneNumber: string): Promise<void> {
+  try {
+    // 查看是否有欢迎模板配置
+    const integrationConfig = await prisma.integrationConfig.findFirst();
+    const welcomeTemplate = (integrationConfig as any)?.welcomeTemplate as string | undefined;
+
+    if (welcomeTemplate) {
+      const { WhatsAppSenderService } = await import('../services/whatsappSender.service');
+      const sender = new WhatsAppSenderService();
+      await sender.sendTemplate(phoneNumber, welcomeTemplate);
+      logger.info('customer_created: sent welcome template', { customerId, phoneNumber, template: welcomeTemplate });
+    }
+
+    // 写入 24 小时后的内部跟进提醒（仅内部调度，不发送给客户）
+    await prisma.scheduledMessage.create({
+      data: {
+        customerId,
+        content: '新客户 24 小时跟进提醒',
+        type: 'follow_up',
+        scheduledAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        context: { source: 'customer_created', phone: phoneNumber } as any,
+      },
+    });
+    logger.info('customer_created: scheduled 24h follow-up reminder', { customerId });
+  } catch (error: any) {
+    logger.error('customer_created handler failed', { error: error.message, customerId });
+  }
+}
+
 // 所有路由需要认证
 router.use(authenticate);
 
@@ -162,6 +198,8 @@ router.post(
       },
     });
 
+    // 硬编码 customer_created 生命周期（欢迎消息 + 24h 跟进），同时触发可选工作流规则
+    onCustomerCreated(customer.id, customer.phoneNumber).catch(() => {});
     workflowService.trigger('customer_created', { customerId: customer.id }).catch((error: any) => {
       logger.error('Workflow trigger failed', { error: error.message, customerId: customer.id });
     });
