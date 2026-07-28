@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
-import { Card, Form, Input, InputNumber, Button, message, Tabs, Divider, Switch, Typography, Select, Table, Modal, Space, Tag } from 'antd'
-import { SaveOutlined, PlusOutlined, EditOutlined, DeleteOutlined } from '@ant-design/icons'
+import { Card, Form, Input, InputNumber, Button, message, Tabs, Divider, Switch, Typography, Select, Table, Modal, Space, Tag, Alert } from 'antd'
+import { SaveOutlined, PlusOutlined, EditOutlined, DeleteOutlined, CopyOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import MetaAdsSettings from '../components/MetaAdsSettings'
 import CronLogs from '../components/CronLogs'
@@ -225,6 +225,10 @@ export default function SettingsPage() {
           metaAppId: response.integrationConfig.metaAppId,
           metaAppSecret: response.integrationConfig.metaAppSecret,
           testMode: response.integrationConfig.testMode,
+          externalOrderBaseUrl: response.integrationConfig.externalOrderBaseUrl || '',
+          externalOrderAuthType: response.integrationConfig.externalOrderAuthType || 'bearer',
+          externalOrderAuthValue: '',
+          externalOrderCallbackSecret: '',
         })
       }
       setWebhookUrl(response.integrationConfig?.webhookUrl || '')
@@ -543,6 +547,56 @@ export default function SettingsPage() {
                   tooltip="开启后 AI 只生成回复，不会真正发送 WhatsApp 消息，用于测试回复质量"
                 >
                   <Switch checkedChildren="开" unCheckedChildren="关" />
+                </Form.Item>
+
+                <Divider orientation="left">外部订单系统（可选）</Divider>
+
+                <Alert
+                  type="info"
+                  showIcon
+                  message="配置后，AI 建单将调用外部 HTTP 接口而非本地数据库；留空则继续使用本地订单系统。"
+                  style={{ marginBottom: 16 }}
+                />
+
+                <Form.Item
+                  name="externalOrderBaseUrl"
+                  label="外部订单系统 Base URL"
+                  tooltip="例如：https://erp.example.com/api"
+                >
+                  <Input placeholder="https://erp.example.com/api" />
+                </Form.Item>
+
+                <Form.Item
+                  name="externalOrderAuthType"
+                  label="鉴权方式"
+                >
+                  <Select
+                    options={[
+                      { value: 'bearer', label: 'Bearer Token' },
+                      { value: 'api_key', label: 'API Key (Header)' },
+                      { value: 'basic', label: 'Basic Auth' },
+                    ]}
+                  />
+                </Form.Item>
+
+                <Form.Item
+                  name="externalOrderAuthValue"
+                  label="鉴权凭证"
+                  tooltip="Bearer Token、API Key 或 Base64(user:pass)；留空保持现有值不变"
+                >
+                  <Input.Password placeholder="留空保持不变" />
+                </Form.Item>
+
+                <Form.Item
+                  name="externalOrderCallbackSecret"
+                  label="回调签名密钥"
+                  tooltip="外部系统推送订单状态变更回调时用于验签的密钥；留空保持不变"
+                >
+                  <Input.Password placeholder="留空保持不变" />
+                </Form.Item>
+
+                <Form.Item label="回调接收 URL">
+                  <Typography.Text copyable>{webhookUrl.replace('/whatsapp', '/orders/callback')}</Typography.Text>
                 </Form.Item>
 
                 <Form.Item>
