@@ -3,6 +3,7 @@ import { join } from 'path';
 import prisma from '../config/database';
 import { logger } from '../utils/logger';
 import { EmailService } from './email.service';
+import { metaReportEmail } from '../utils/emailTemplates';
 
 function escapeCsv(value: any): string {
   const str = String(value ?? '').replace(/"/g, '""');
@@ -80,11 +81,13 @@ export class ReportService {
     let emailed = false;
     if (adminEmail && rows.length > 0) {
       const startStr = startDate.toISOString().split('T')[0];
+      const html = metaReportEmail({ startDate: startStr, endDate: fileDate, recordCount: rows.length });
       const result = await this.emailService.sendMail(
         adminEmail,
         `Meta 广告日报 ${startStr} ~ ${fileDate}`,
         `附件为 ${startStr} 至 ${fileDate} 的 Meta 广告日报，共 ${rows.length} 条记录（含可能更新的历史数据）。`,
-        [{ filename: fileName, path: filePath }]
+        [{ filename: fileName, path: filePath }],
+        html
       );
       emailed = result.sent;
     }

@@ -2,6 +2,7 @@ import axios, { AxiosError } from 'axios';
 import prisma from '../config/database';
 import { logger } from '../utils/logger';
 import { EmailService } from './email.service';
+import { alertEmail } from '../utils/emailTemplates';
 import { getWebSocketService } from './websocket.service';
 
 export type HealthStatus = 'ok' | 'degraded' | 'down';
@@ -165,15 +166,11 @@ export class WhatsAppHealthService {
 
       const adminEmail = process.env.ADMIN_EMAIL || 'admin@example.com';
       const faultLabel = this.faultLabel(result.faultType);
-      const body = [
-        'WhatsApp API 故障告警',
-        `故障类型：${faultLabel}`,
-        `错误码：${result.errorCode || '-'}`,
-        `错误信息：${result.errorMessage || '-'}`,
-        `检测时间：${new Date().toISOString()}`,
-        `故障已持续 ${Math.round(faultDuration / 60000)} 分钟，请尽快排查。`,
-      ].join('\n');
-      await this.emailService.sendMail(adminEmail, `[WhatsApp API 告警] ${faultLabel}`, body);
+      const durationMinutes = Math.round(faultDuration / 60000);
+      const detectedAt = new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' });
+      const text = `WhatsApp API 故障告警\n故障类型：${faultLabel}\n错误码：${result.errorCode || '-'}\n错误信息：${result.errorMessage || '-'}\n检测时间：${detectedAt}\n故障已持续 ${durationMinutes} 分钟，请尽快排查。`;
+      const html = alertEmail({ faultLabel, faultType: result.faultType, errorCode: result.errorCode, errorMessage: result.errorMessage, durationMinutes, detectedAt });
+      await this.emailService.sendMail(adminEmail, `[WhatsApp API 告警] ${faultLabel}`, text, undefined, html);
       this.lastAlertFaultAt = firstFault.createdAt;
       logger.warn('WhatsApp health alert email sent', { faultType: result.faultType, adminEmail, faultDurationMs: faultDuration });
     } catch (error: any) {
