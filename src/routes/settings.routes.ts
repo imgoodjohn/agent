@@ -243,6 +243,60 @@ router.put(
   })
 );
 
+// SMTP 配置管理
+router.get(
+  '/smtp-config',
+  authorize('admin'),
+  asyncHandler(async (_req, res) => {
+    const config = await prisma.smtpConfig.findFirst({ where: { isActive: true } });
+    if (!config) return res.json({ status: 'success', data: { config: null } });
+    return res.json({
+      status: 'success',
+      data: {
+        config: {
+          id: config.id,
+          host: config.host,
+          port: config.port,
+          secure: config.secure,
+          user: config.user,
+          password: maskApiKey(config.password),
+          from: config.from,
+          isActive: config.isActive,
+        },
+      },
+    });
+  })
+);
+
+router.put(
+  '/smtp-config',
+  authorize('admin'),
+  asyncHandler(async (req, res) => {
+    const { host, port, secure, user, password, from } = req.body;
+    if (!host || !port || !from) {
+      return res.status(400).json({ status: 'error', message: 'host, port and from are required' });
+    }
+    const existing = await prisma.smtpConfig.findFirst({ where: { isActive: true } });
+    const data: any = {
+      host,
+      port: Number(port),
+      secure: !!secure,
+      user: user || '',
+      from,
+      isActive: true,
+    };
+    if (password && !isMaskedKey(password)) {
+      data.password = password;
+    } else if (!existing) {
+      return res.status(400).json({ status: 'error', message: 'password is required for new config' });
+    }
+    const config = existing
+      ? await prisma.smtpConfig.update({ where: { id: existing.id }, data })
+      : await prisma.smtpConfig.create({ data: { ...data, password: data.password || '' } });
+    return res.json({ status: 'success', data: { config: { id: config.id, host: config.host, port: config.port, secure: config.secure, user: config.user, from: config.from } } });
+  })
+);
+
 // 获取工作流全局开关（给工作流页面用，不涉及敏感 token）
 router.get(
   '/workflow-enabled',
