@@ -41,7 +41,9 @@ interface ChatResponse {
 export class AIService {
   private static cache = new Map<string, AIConfig>();
   private static cacheTimestamp = new Map<string, number>();
-  private static readonly CACHE_TTL_MS = 5000;
+  private static readonly CACHE_TTL_MS = 300000; // 5 minutes; call invalidateAll() after config updates
+  // Inflight deduplication: concurrent callers wait for the same in-progress DB fetch
+  private static inflight = new Map<string, Promise<AIConfig>>();
 
   constructor(private purpose: 'chat' | 'translation' | 'voice' | 'image' | 'embedding' = 'chat') {}
 
@@ -67,15 +69,29 @@ export class AIService {
       return cached;
     }
 
+    // Deduplicate concurrent DB fetches for the same purpose
+    const existing = AIService.inflight.get(this.purpose);
+    if (existing) return existing;
+
+    const fetch = this._loadConfig(this.purpose);
+    AIService.inflight.set(this.purpose, fetch);
+    try {
+      return await fetch;
+    } finally {
+      AIService.inflight.delete(this.purpose);
+    }
+  }
+
+  private async _loadConfig(purpose: string): Promise<AIConfig> {
     let dbConfig = await prisma.aiConfig.findFirst({
       where: {
         isActive: true,
-        purpose: this.purpose,
+        purpose,
       },
     });
 
     // 语音/图像/翻译等未单独配置时，回退到业务回复（chat）配置
-    if (!dbConfig && this.purpose !== 'chat') {
+    if (!dbConfig && purpose !== 'chat') {
       dbConfig = await prisma.aiConfig.findFirst({
         where: {
           isActive: true,
@@ -107,8 +123,8 @@ export class AIService {
       userPrompt: dbConfig?.userPrompt || undefined,
     };
 
-    AIService.cache.set(this.purpose, config);
-    AIService.cacheTimestamp.set(this.purpose, now);
+    AIService.cache.set(purpose, config);
+    AIService.cacheTimestamp.set(purpose, Date.now());
     return config;
   }
 
@@ -120,36 +136,15 @@ export class AIService {
     if (cached && cachedAt && now - cachedAt < AIService.CACHE_TTL_MS) {
       return cached;
     }
-
-    const dbConfig = await prisma.aiConfig.findFirst({
-      where: { isActive: true, purpose: 'chat' },
-    });
-
-    const isCustom = (dbConfig?.provider || 'openai') === 'custom' || !!dbConfig?.customEndpoint;
-    const apiKey = dbConfig?.apiKey || dbConfig?.openaiApiKey || process.env.OPENAI_API_KEY || undefined;
-    const apiUrl = dbConfig?.apiUrl || dbConfig?.customEndpoint || process.env.OPENAI_BASE_URL || undefined;
-    const modelName = dbConfig?.modelName || dbConfig?.openaiModel || process.env.OPENAI_MODEL || 'gpt-4';
-    const audioModel = dbConfig?.audioModel || process.env.OPENAI_AUDIO_MODEL || 'whisper-1';
-    const imageModel = dbConfig?.imageModel || process.env.OPENAI_IMAGE_MODEL || modelName;
-
-    const config: AIConfig = {
-      provider: isCustom ? 'custom' : 'openai',
-      apiUrl,
-      apiKey,
-      modelName,
-      audioModel,
-      imageModel,
-      temperature: dbConfig?.temperature?.toNumber() ?? 0.7,
-      maxTokens: dbConfig?.maxTokens ?? 1000,
-      confidenceThreshold: dbConfig?.confidenceThreshold?.toNumber() ?? 0.7,
-      waitForCustomerMaxSeconds: dbConfig?.waitForCustomerMaxSeconds ?? 10,
-      agentMode: (dbConfig?.agentMode as 'unified' | 'separate') || 'unified',
-      userPrompt: dbConfig?.userPrompt || undefined,
-    };
-
-    AIService.cache.set('chat', config);
-    AIService.cacheTimestamp.set('chat', now);
-    return config;
+    const existing = AIService.inflight.get('chat');
+    if (existing) return existing;
+    const fetch = this._loadConfig('chat');
+    AIService.inflight.set('chat', fetch);
+    try {
+      return await fetch;
+    } finally {
+      AIService.inflight.delete('chat');
+    }
   }
 
   private async getChatClient(): Promise<OpenAI> {

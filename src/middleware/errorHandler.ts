@@ -52,11 +52,21 @@ export const errorHandler = (
     });
   }
 
-  if (err instanceof PrismaClientKnownRequestError && err.code === 'P2025') {
-    return res.status(404).json({
-      status: 'error',
-      message: 'Resource not found',
-    });
+  if (err instanceof PrismaClientKnownRequestError) {
+    switch (err.code) {
+      case 'P2025':
+        return res.status(404).json({ status: 'error', message: 'Resource not found' });
+      case 'P2002':
+        return res.status(409).json({ status: 'error', message: 'Duplicate entry' });
+      case 'P2003':
+        return res.status(400).json({ status: 'error', message: 'Invalid reference to related data' });
+      case 'P2006':
+      case 'P2007':
+        return res.status(400).json({ status: 'error', message: 'Invalid data format' });
+      default:
+        logger.error('Database error', { code: err.code, message: err.message });
+        return res.status(500).json({ status: 'error', message: t('errors.internal_server_error') });
+    }
   }
 
   return res.status(500).json({

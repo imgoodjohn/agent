@@ -351,7 +351,7 @@ export class ChatService {
   private imageService: AIService;
   private toolExecutor: ToolExecutor;
   private mediaService: WhatsAppMediaService;
-  private maxIterations = 5;
+  private maxIterations: number;
 
   constructor() {
     this.chatService = new AIService('chat');
@@ -359,6 +359,7 @@ export class ChatService {
     this.imageService = new AIService('image');
     this.toolExecutor = new ToolExecutor();
     this.mediaService = new WhatsAppMediaService();
+    this.maxIterations = parseInt(process.env.CHAT_MAX_ITERATIONS || '5', 10);
   }
 
   // Text input entry point
@@ -455,7 +456,7 @@ export class ChatService {
       const userContent: any[] = [];
       const audioUrls: string[] = [];
       const imageUrls: string[] = [];
-      let minConfidence: number | undefined;
+      let minConfidence = 1.0;
       let hasMedia = false;
 
       for (let i = 0; i < parts.length; i++) {
@@ -523,7 +524,7 @@ export class ChatService {
             });
           }
           if (confidence !== undefined) {
-            minConfidence = minConfidence === undefined ? confidence : Math.min(minConfidence, confidence);
+            minConfidence = Math.min(minConfidence, confidence);
           }
         } else if (part.type === 'image') {
           hasMedia = true;
@@ -615,7 +616,7 @@ Rules:
             });
           }
           if (confidence !== undefined) {
-            minConfidence = minConfidence === undefined ? confidence : Math.min(minConfidence, confidence);
+            minConfidence = Math.min(minConfidence, confidence);
           }
         } else if (part.type === 'document') {
           const text = part.content || '[document]';
@@ -672,7 +673,7 @@ Rules:
           messageParts[i].contentZh = inputPart.text_zh || messageParts[i].content;
           if (inputPart.confidence !== undefined && messageParts[i].type !== 'text') {
             messageParts[i].confidence = inputPart.confidence;
-            minConfidence = minConfidence === undefined ? inputPart.confidence : Math.min(minConfidence, inputPart.confidence);
+            minConfidence = Math.min(minConfidence, inputPart.confidence);
           }
         }
       } else {
@@ -691,7 +692,7 @@ Rules:
 
       const config = await this.chatService.getConfig();
       const confidenceThreshold = config.confidenceThreshold || 0.7;
-      if (hasMedia && minConfidence !== undefined && minConfidence < confidenceThreshold) {
+      if (hasMedia && minConfidence < confidenceThreshold) {
         result.requiresHuman = true;
         result.requiresHumanReason = result.requiresHumanReason || 'low_media_confidence';
       }

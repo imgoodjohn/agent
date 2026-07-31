@@ -103,6 +103,7 @@ class WhatsAppQueue {
   private extractOrderContext(toolCalls: any[] = []): { orderId?: string; orderStatus?: string } {
     const orderContext: { orderId?: string; orderStatus?: string } = {};
     for (const call of toolCalls) {
+      // create_order and update_order_status always take precedence and overwrite
       if (call?.name === 'create_order' && call?.result?.success && call?.result?.data?.id) {
         orderContext.orderId = call.result.data.id;
         orderContext.orderStatus = call.result.data.status || orderContext.orderStatus;
@@ -111,7 +112,8 @@ class WhatsAppQueue {
         orderContext.orderId = call.result.data.id;
         orderContext.orderStatus = call.result.data.status || orderContext.orderStatus;
       }
-      if (call?.name === 'check_order_status' && call?.result?.success && call?.result?.data?.[0]?.id) {
+      // check_order_status only fills in if create_order/update_order_status haven't set it yet
+      if (call?.name === 'check_order_status' && call?.result?.success && call?.result?.data?.[0]?.id && !orderContext.orderId) {
         const order = call.result.data[0];
         orderContext.orderId = order.id;
         orderContext.orderStatus = order.status || orderContext.orderStatus;
@@ -164,6 +166,8 @@ class WhatsAppQueue {
       }
     }
 
+    // Ensure messages are processed in arrival order regardless of queue position
+    batch.sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
     return batch;
   }
 
@@ -407,6 +411,7 @@ class WhatsAppQueue {
         aiHandling: true,
         requiresHuman: false,
         waitForCustomerUntil: waitUntil,
+        waitSetAt: Date.now(),
         language: result.language || prevContext.language || 'auto',
       };
       this.scheduleWaitTimeout(phone, customer.id, conversation.id, waitSeconds);
@@ -554,11 +559,20 @@ class WhatsAppQueue {
     const conversation = await prisma.conversation.findUnique({ where: { id: conversationId } });
     if (!conversation) return;
 
-    // 如果这段时间里客户已经发了新消息，就不再发兜底回复
+    // Skip if a new wait window was scheduled (another wait_for_customer call replaced this one)
     const context = (conversation.context as any) || {};
     if (context.waitForCustomerUntil && Date.now() < context.waitForCustomerUntil) {
       logger.info('Customer followed up before wait timeout, skipping final reply', { customerId, phone });
       return;
+    }
+
+    // Skip if the customer sent a new message after this timer was set
+    if (conversation.lastCustomerMessageAt) {
+      const waitSetAt = context.waitSetAt ? new Date(context.waitSetAt).getTime() : 0;
+      if (conversation.lastCustomerMessageAt.getTime() > waitSetAt) {
+        logger.info('Customer sent a new message after wait was set, skipping final reply', { customerId, phone });
+        return;
+      }
     }
 
     const messages = (conversation.messages as any[]) || [];

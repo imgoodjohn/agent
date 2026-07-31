@@ -423,7 +423,7 @@ export class WorkflowService {
           const url = payload.url;
           if (!url) return { success: false, error: 'Missing webhook url' };
           const body = JSON.stringify({ ...context, rule: payload.body, previousResults });
-          const response = await fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'application/json' } });
+          const response = await fetch(url, { method: 'POST', body, headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(10000) });
           return { success: response.ok, data: { status: response.status } };
         }
 
