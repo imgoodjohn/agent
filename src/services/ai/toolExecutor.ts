@@ -678,16 +678,12 @@ export class ToolExecutor {
 
     // Duplicate check and order creation are in the same transaction to prevent TOCTOU race conditions
     const { order, duplicate } = await prisma.$transaction(async (tx) => {
-      const todayStart = new Date();
-      todayStart.setHours(0, 0, 0, 0);
-
       for (const orderItem of orderItems) {
         const existing = await tx.order.findFirst({
           where: {
             customerId,
             status: { in: ['pending', 'appointment_pending'] },
             items: { some: { productId: orderItem.productId } },
-            createdAt: { gte: todayStart },
           },
           orderBy: { createdAt: 'desc' },
         });
