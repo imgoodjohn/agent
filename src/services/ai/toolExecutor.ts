@@ -674,25 +674,38 @@ export class ToolExecutor {
       }
     }
 
-    // 建单前查重
-    for (const orderItem of orderItems) {
-      const duplicate = await this.checkAndHandleDuplicateOrderLocal(customerId, orderItem.productId, summary);
-      if (duplicate) {
-        logger.info('Duplicate order detected (local), appended summary', { customerId, existingOrderId: duplicate.id });
-        return {
-          success: true,
-          data: {
-            ...this.sanitizeOrder(duplicate),
-            duplicateDetected: true,
-            message: `已存在未完结订单 ${duplicate.orderNumber}，已追加本次对话摘要，无需新建。`,
-          },
-        };
-      }
-    }
-
     const orderNumber = `ORD-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 
-    const order = await prisma.$transaction(async (tx) => {
+    // Duplicate check and order creation are in the same transaction to prevent TOCTOU race conditions
+    const { order, duplicate } = await prisma.$transaction(async (tx) => {
+      for (const orderItem of orderItems) {
+        const existing = await tx.order.findFirst({
+          where: {
+            customerId,
+            status: { in: ['pending', 'appointment_pending'] },
+            items: { some: { productId: orderItem.productId } },
+          },
+          orderBy: { createdAt: 'desc' },
+        });
+        if (existing) {
+          if (summary) {
+            const appendedNote = [existing.notes, `[追加摘要 ${new Date().toISOString().slice(0, 10)}] ${summary}`]
+              .filter(Boolean)
+              .join('\n');
+            await tx.order.update({ where: { id: existing.id }, data: { notes: appendedNote } });
+          }
+          return { order: null, duplicate: existing };
+        }
+      }
+
+      // Re-validate stock inside the transaction before decrementing
+      for (const { productId, quantity } of stockDecrements) {
+        const product = await tx.product.findUnique({ where: { id: productId }, select: { stock: true, name: true } });
+        if (product && product.stock < quantity) {
+          throw new Error(`Insufficient stock for product ${productId}: ${product.stock} available, ${quantity} requested`);
+        }
+      }
+
       const created = await tx.order.create({
         data: {
           orderNumber,
@@ -714,10 +727,23 @@ export class ToolExecutor {
       for (const { productId, quantity } of stockDecrements) {
         await tx.product.update({ where: { id: productId }, data: { stock: { decrement: quantity } } });
       }
-      return created;
+      return { order: created, duplicate: null };
     });
 
-    workflowService.trigger('order_created', { customerId, orderId: order.id, status: order.status }).catch((e: any) => {
+    if (duplicate) {
+      logger.info('Duplicate order detected (local), appended summary', { customerId, existingOrderId: duplicate.id });
+      return {
+        success: true,
+        data: {
+          ...this.sanitizeOrder(duplicate),
+          duplicateDetected: true,
+          message: `已存在未完结订单 ${duplicate.orderNumber}，已追加本次对话摘要，无需新建。`,
+        },
+      };
+    }
+
+    // order is guaranteed non-null here (duplicate was null)
+    workflowService.trigger('order_created', { customerId, orderId: order!.id, status: order!.status }).catch((e: any) => {
       logger.error('Workflow trigger failed', { error: e.message });
     });
 
@@ -725,7 +751,7 @@ export class ToolExecutor {
       logger.error('Failed to clear session SKUs', { error: e.message });
     });
 
-    return { success: true, data: this.sanitizeOrder(order) };
+    return { success: true, data: this.sanitizeOrder(order!) };
   }
 
   // 列出客户标签（返回 id 数组，便于工具识别）
@@ -1014,10 +1040,14 @@ export class ToolExecutor {
 
       // 支持 resultPath 提取结果，例如 "products" 或 "data.items"
       if (config.resultPath) {
+        const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
         const keys = config.resultPath.split('.');
         for (const key of keys) {
+          if (FORBIDDEN_KEYS.has(key)) {
+            return { success: false, error: `Invalid resultPath: "${key}" is a reserved key` };
+          }
           if (data && typeof data === 'object') {
-            data = data[key];
+            data = (data as Record<string, unknown>)[key];
           }
         }
       }

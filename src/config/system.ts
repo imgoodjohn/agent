@@ -2,8 +2,10 @@ import prisma from './database';
 
 export async function loadSystemConfig(): Promise<void> {
   try {
+    const allowed = new Set(SYSTEM_CONFIG_KEYS);
     const rows = await prisma.systemConfig.findMany();
     for (const row of rows) {
+      if (!allowed.has(row.key)) continue; // ignore unrecognised keys written to the DB
       const value = typeof row.value === 'string' ? row.value : JSON.stringify(row.value);
       process.env[row.key] = value;
     }

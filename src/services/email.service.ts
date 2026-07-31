@@ -3,7 +3,7 @@ import prisma from '../config/database';
 import { logger } from '../utils/logger';
 
 export class EmailService {
-  async sendMail(to: string, subject: string, text: string, attachments?: { filename: string; path: string }[]) {
+  async sendMail(to: string, subject: string, text: string, attachments?: { filename: string; path: string }[], html?: string) {
     const config = await prisma.smtpConfig.findFirst({ where: { isActive: true } });
     if (!config) {
       logger.warn('No active SMTP config, email not sent', { to, subject });
@@ -25,6 +25,7 @@ export class EmailService {
       to,
       subject,
       text,
+      html,
       attachments,
     });
 

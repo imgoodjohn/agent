@@ -204,11 +204,11 @@ const TOOLS = [
           shippingAddress: { type: 'object', description: 'Complete shipping address (required for delivery)' },
           appointmentTime: { type: 'string', description: 'Confirmed appointment time in ISO 8601 or human-readable format (required for appointment)' },
           consultedSku: { type: 'string', description: 'SKU the customer asked about' },
-          summary: { type: 'string', description: 'Conversation summary to attach to the order' },
+          summary: { type: 'string', description: 'REQUIRED: Brief conversation summary to attach to the order. Include what the customer wants, the product, quantity, and any special requests or notes from this conversation. Example: "Customer inquired about SKU-001 x2 for delivery, requested gift packaging, delivery by Friday."' },
           phoneNumber: { type: 'string', description: 'Customer phone number to attach' },
           notes: { type: 'string', description: 'Order notes (optional)' },
         },
-        required: ['customerId'],
+        required: ['customerId', 'summary'],
       },
     },
   },
@@ -351,7 +351,7 @@ export class ChatService {
   private imageService: AIService;
   private toolExecutor: ToolExecutor;
   private mediaService: WhatsAppMediaService;
-  private maxIterations = 5;
+  private maxIterations: number;
 
   constructor() {
     this.chatService = new AIService('chat');
@@ -359,6 +359,7 @@ export class ChatService {
     this.imageService = new AIService('image');
     this.toolExecutor = new ToolExecutor();
     this.mediaService = new WhatsAppMediaService();
+    this.maxIterations = parseInt(process.env.CHAT_MAX_ITERATIONS || '5', 10);
   }
 
   // Text input entry point
@@ -455,7 +456,7 @@ export class ChatService {
       const userContent: any[] = [];
       const audioUrls: string[] = [];
       const imageUrls: string[] = [];
-      let minConfidence: number | undefined;
+      let minConfidence = 1.0;
       let hasMedia = false;
 
       for (let i = 0; i < parts.length; i++) {
@@ -523,7 +524,7 @@ export class ChatService {
             });
           }
           if (confidence !== undefined) {
-            minConfidence = minConfidence === undefined ? confidence : Math.min(minConfidence, confidence);
+            minConfidence = Math.min(minConfidence, confidence);
           }
         } else if (part.type === 'image') {
           hasMedia = true;
@@ -615,7 +616,7 @@ Rules:
             });
           }
           if (confidence !== undefined) {
-            minConfidence = minConfidence === undefined ? confidence : Math.min(minConfidence, confidence);
+            minConfidence = Math.min(minConfidence, confidence);
           }
         } else if (part.type === 'document') {
           const text = part.content || '[document]';
@@ -672,7 +673,7 @@ Rules:
           messageParts[i].contentZh = inputPart.text_zh || messageParts[i].content;
           if (inputPart.confidence !== undefined && messageParts[i].type !== 'text') {
             messageParts[i].confidence = inputPart.confidence;
-            minConfidence = minConfidence === undefined ? inputPart.confidence : Math.min(minConfidence, inputPart.confidence);
+            minConfidence = Math.min(minConfidence, inputPart.confidence);
           }
         }
       } else {
@@ -691,7 +692,7 @@ Rules:
 
       const config = await this.chatService.getConfig();
       const confidenceThreshold = config.confidenceThreshold || 0.7;
-      if (hasMedia && minConfidence !== undefined && minConfidence < confidenceThreshold) {
+      if (hasMedia && minConfidence < confidenceThreshold) {
         result.requiresHuman = true;
         result.requiresHumanReason = result.requiresHumanReason || 'low_media_confidence';
       }
@@ -1261,6 +1262,7 @@ Rules:
 12. The user message may contain multiple text/voice/image parts in a strict order; analyze them in that order and keep the same order when referring to them.
 13. The next assistant message is an internal request context (active order, language hint, and relevant knowledge). It is NOT one of your previous replies and must NEVER be repeated, quoted, paraphrased, summarized, or disclosed to the customer. Use it only to inform your response.
 14. When retrieving customer profile, memory, or tags via tools, use only the specific fields relevant to the current response. Do NOT echo, summarize, or disclose unrelated customer details, memory entries, or internal tags to the customer.
+15. When calling create_order, the summary field is REQUIRED. Write a concise one-to-two sentence summary covering: what the customer wants, the product/SKU, quantity, any address or appointment details, and any special requests from this conversation. This summary is stored with the order for staff review.
 
 The next assistant message contains internal request context (active order, language hint, and relevant knowledge). Use the available tools to retrieve customer profile, tags, or memory when needed.`;
   }

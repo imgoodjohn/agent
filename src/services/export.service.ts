@@ -3,6 +3,7 @@ import { join } from 'path';
 import prisma from '../config/database';
 import { logger } from '../utils/logger';
 import { EmailService } from './email.service';
+import { leadsReportEmail } from '../utils/emailTemplates';
 
 function escapeCsv(value: any): string {
   const str = String(value ?? '').replace(/"/g, '""');
@@ -116,11 +117,13 @@ export class ExportService {
 
     let emailed = false;
     if (adminEmail) {
+      const html = leadsReportEmail({ date: fileDate, recordCount: rows.length, filename: name });
       const result = await this.emailService.sendMail(
         adminEmail,
         `每日线索日报 ${name}`,
         `附件为 ${fileDate} 的线索日报，共 ${rows.length} 条记录。`,
-        [{ filename: name, path: filePath }]
+        [{ filename: name, path: filePath }],
+        html
       );
       emailed = result.sent;
       if (emailed) {
