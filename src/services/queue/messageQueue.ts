@@ -207,7 +207,7 @@ class WhatsAppQueue {
             select: { id: true },
           });
           if (customer) {
-            prisma.scheduledMessage.create({
+            await prisma.scheduledMessage.create({
               data: {
                 customerId: customer.id,
                 content: job.content,
