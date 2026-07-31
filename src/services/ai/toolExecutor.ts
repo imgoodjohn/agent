@@ -1,4 +1,4 @@
-import { Prisma, Order } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import axios from 'axios';
 import prisma from '../../config/database';
 import { logger } from '../../utils/logger';
@@ -403,37 +403,6 @@ export class ToolExecutor {
         error: error.message,
       };
     }
-  }
-
-  // 建单前防重复检查（本地 DB 路径，外部路径见 createOrderExternal）
-  private async checkAndHandleDuplicateOrderLocal(
-    customerId: string,
-    productId: string,
-    summary?: string
-  ): Promise<Order | null> {
-    const todayStart = new Date();
-    todayStart.setHours(0, 0, 0, 0);
-    const existing = await prisma.order.findFirst({
-      where: {
-        customerId,
-        status: { in: ['pending', 'appointment_pending'] },
-        items: { some: { productId } },
-        createdAt: { gte: todayStart },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
-
-    if (existing && summary) {
-      const appendedNote = [existing.notes, `[追加摘要 ${new Date().toISOString().slice(0, 10)}] ${summary}`]
-        .filter(Boolean)
-        .join('\n');
-      await prisma.order.update({
-        where: { id: existing.id },
-        data: { notes: appendedNote },
-      });
-    }
-
-    return existing || null;
   }
 
   // 清空会话临时 SKU（建单成功后调用）
