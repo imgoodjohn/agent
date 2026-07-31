@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { basename } from 'path';
+import { basename, resolve } from 'path';
 import { validate } from 'node-cron';
 import { authenticate, authorize } from '../middleware/auth';
 import { getCronService } from '../services/cron.service';
@@ -14,6 +14,18 @@ const cronConfigService = new CronConfigService();
 
 router.use(authenticate);
 router.use(authorize('admin'));
+
+// Ensure a DB-stored filePath hasn't been tampered to escape expected directories
+const ALLOWED_PATH_PREFIXES = [
+  resolve(process.cwd(), 'exports'),
+  resolve(process.cwd(), 'reports'),
+  resolve(process.cwd(), 'backups'),
+  '/tmp',
+];
+function isSafePath(filePath: string): boolean {
+  const abs = resolve(filePath);
+  return ALLOWED_PATH_PREFIXES.some((prefix) => abs.startsWith(prefix + '/') || abs === prefix);
+}
 
 router.post('/run-follow-ups', async (_req, res, next) => {
   try {
@@ -112,6 +124,7 @@ router.get('/export-leads/:id/download', async (req, res, next) => {
   try {
     const record = await prisma.leadExport.findUnique({ where: { id: req.params.id } });
     if (!record || !record.filePath) return res.status(404).json({ status: 'error', message: 'Not found' });
+    if (!isSafePath(record.filePath)) return res.status(400).json({ status: 'error', message: 'Invalid file path' });
     return res.download(record.filePath, basename(record.filePath));
   } catch (error) {
     return next(error);
@@ -146,6 +159,7 @@ router.get('/meta-reports/:id/download', async (req, res, next) => {
   try {
     const record = await prisma.metaAdReport.findUnique({ where: { id: req.params.id } });
     if (!record || !record.filePath) return res.status(404).json({ status: 'error', message: 'Not found' });
+    if (!isSafePath(record.filePath)) return res.status(400).json({ status: 'error', message: 'Invalid file path' });
     return res.download(record.filePath, basename(record.filePath));
   } catch (error) {
     return next(error);
@@ -175,6 +189,7 @@ router.get('/backups/:id/download', async (req, res, next) => {
   try {
     const record = await prisma.backup.findUnique({ where: { id: req.params.id } });
     if (!record || record.status !== 'success' || !record.filePath) return res.status(404).json({ status: 'error', message: 'Not found' });
+    if (!isSafePath(record.filePath)) return res.status(400).json({ status: 'error', message: 'Invalid file path' });
     return res.download(record.filePath, basename(record.filePath));
   } catch (error) {
     return next(error);
