@@ -6,6 +6,7 @@ import { WhatsAppSenderService } from '../whatsappSender.service';
 import { WhatsAppMediaService } from '../whatsapp/mediaService';
 import { WorkflowService } from '../workflow.service';
 import { getWebSocketService } from '../websocket.service';
+import { extractOrderContext as sharedExtractOrderContext } from '../../utils/orderContext';
 
 type WhatsAppJob =
   | {
@@ -99,27 +100,8 @@ class WhatsAppQueue {
     return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
   }
 
-  // 从 tool 执行结果中提取订单上下文，便于后续多轮对话继续跟踪该订单
   private extractOrderContext(toolCalls: any[] = []): { orderId?: string; orderStatus?: string } {
-    const orderContext: { orderId?: string; orderStatus?: string } = {};
-    for (const call of toolCalls) {
-      // create_order and update_order_status always take precedence and overwrite
-      if (call?.name === 'create_order' && call?.result?.success && call?.result?.data?.id) {
-        orderContext.orderId = call.result.data.id;
-        orderContext.orderStatus = call.result.data.status || orderContext.orderStatus;
-      }
-      if (call?.name === 'update_order_status' && call?.result?.success && call?.result?.data?.id) {
-        orderContext.orderId = call.result.data.id;
-        orderContext.orderStatus = call.result.data.status || orderContext.orderStatus;
-      }
-      // check_order_status only fills in if create_order/update_order_status haven't set it yet
-      if (call?.name === 'check_order_status' && call?.result?.success && call?.result?.data?.[0]?.id && !orderContext.orderId) {
-        const order = call.result.data[0];
-        orderContext.orderId = order.id;
-        orderContext.orderStatus = order.status || orderContext.orderStatus;
-      }
-    }
-    return orderContext;
+    return sharedExtractOrderContext(toolCalls);
   }
 
   private async processQueue(): Promise<void> {

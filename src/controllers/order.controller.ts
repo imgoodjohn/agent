@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
+import crypto from 'crypto';
 import prisma from '../config/database';
 import { AppError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
@@ -424,8 +425,14 @@ export const handleExternalCallback = async (
     const cfg = await prisma.integrationConfig.findFirst({
       select: { externalOrderCallbackSecret: true },
     });
-    if (!cfg?.externalOrderCallbackSecret || cfg.externalOrderCallbackSecret !== secret) {
-      return res.status(400).json({ status: 'error', message: 'Invalid or missing secret' });
+    if (!cfg?.externalOrderCallbackSecret || !secret) {
+      return res.status(403).json({ status: 'error', message: 'Invalid or missing secret' });
+    }
+    // Use constant-time comparison to prevent timing attacks
+    const expected = Buffer.from(cfg.externalOrderCallbackSecret);
+    const provided = Buffer.from(secret as string);
+    if (expected.length !== provided.length || !crypto.timingSafeEqual(expected, provided)) {
+      return res.status(403).json({ status: 'error', message: 'Invalid or missing secret' });
     }
 
     // 查找客户

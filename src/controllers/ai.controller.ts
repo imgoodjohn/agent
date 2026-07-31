@@ -5,30 +5,7 @@ import { logger } from '../utils/logger';
 import { z } from 'zod';
 import prisma from '../config/database';
 import { getWebSocketService } from '../services/websocket.service';
-
-// 从 AI 工具调用结果中提取当前订单上下文，用于后续多轮对话
-function extractOrderContext(toolCalls: any[] = []): { orderId?: string; orderStatus?: string } {
-  const orderContext: { orderId?: string; orderStatus?: string } = {};
-  for (const call of toolCalls) {
-    if (call?.name === 'create_order' && call?.result?.success && call?.result?.data?.id) {
-      orderContext.orderId = call.result.data.id;
-      orderContext.orderStatus = call.result.data.status || orderContext.orderStatus;
-    }
-    if (call?.name === 'check_order_status' && call?.result?.success) {
-      const data = call.result.data;
-      const order = Array.isArray(data) ? data[0] : data;
-      if (order?.id) {
-        orderContext.orderId = order.id;
-        orderContext.orderStatus = order.status || orderContext.orderStatus;
-      }
-    }
-    if (call?.name === 'update_order_status' && call?.result?.success && call?.result?.data?.id) {
-      orderContext.orderId = call.result.data.id;
-      orderContext.orderStatus = call.result.data.status || orderContext.orderStatus;
-    }
-  }
-  return orderContext;
-}
+import { extractOrderContext } from '../utils/orderContext';
 
 function buildChatHistory(messages: any[]): any[] {
   if (!Array.isArray(messages)) return [];

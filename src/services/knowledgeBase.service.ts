@@ -482,9 +482,11 @@ export class KnowledgeBaseService {
     if (filters.category) where.category = filters.category;
     if (status) where.status = status;
 
+    const ALLOWED_FILTER_FIELDS = new Set(['type', 'category', 'status']);
+    const safeWhere = Object.fromEntries(Object.entries(where).filter(([k]) => ALLOWED_FILTER_FIELDS.has(k)));
     const rows: any[] = await prisma.$queryRawUnsafe(
-      `SELECT DISTINCT language FROM knowledge_base_documents ${Object.keys(where).length > 0 ? 'WHERE ' + Object.keys(where).map((k, i) => `"${k}" = $${i + 1}`).join(' AND ') : ''}`,
-      ...Object.values(where)
+      `SELECT DISTINCT language FROM knowledge_base_documents ${Object.keys(safeWhere).length > 0 ? 'WHERE ' + Object.keys(safeWhere).map((k, i) => `"${k}" = $${i + 1}`).join(' AND ') : ''}`,
+      ...Object.values(safeWhere)
     );
     return rows.map((r: any) => r.language).filter(Boolean);
   }

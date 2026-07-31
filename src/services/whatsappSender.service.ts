@@ -174,7 +174,11 @@ export class WhatsAppSenderService {
       }
     );
 
-    logger.info('WhatsApp message sent', { phone, messageId: response.data.messages?.[0]?.id });
-    return { sent: true, messageId: response.data.messages?.[0]?.id };
+    if (!Array.isArray(response.data.messages) || response.data.messages.length === 0) {
+      throw new Error(`Meta API returned no messages in response (status ${response.status})`);
+    }
+    const messageId = response.data.messages[0].id;
+    logger.info('WhatsApp message sent', { phone, messageId });
+    return { sent: true, messageId };
   }
 }

@@ -11,6 +11,7 @@ import { WhatsAppMediaService } from '../services/whatsapp/mediaService';
 import { getWebSocketService } from '../services/websocket.service';
 import { WorkflowService } from '../services/workflow.service';
 import { MediaPart } from '../services/ai/mediaTranslationAgent';
+import { extractOrderContext } from '../utils/orderContext';
 
 const router = Router();
 const workflowService = new WorkflowService();
@@ -31,25 +32,6 @@ function buildHistory(messages: any[]): any[] {
     }));
 }
 
-function extractOrderContext(toolCalls: any[] = []): { orderId?: string; orderStatus?: string } {
-  const orderContext: { orderId?: string; orderStatus?: string } = {};
-  for (const call of toolCalls) {
-    if (call?.name === 'create_order' && call?.result?.success && call?.result?.data?.id) {
-      orderContext.orderId = call.result.data.id;
-      orderContext.orderStatus = call.result.data.status || orderContext.orderStatus;
-    }
-    if (call?.name === 'update_order_status' && call?.result?.success && call?.result?.data?.id) {
-      orderContext.orderId = call.result.data.id;
-      orderContext.orderStatus = call.result.data.status || orderContext.orderStatus;
-    }
-    if (call?.name === 'check_order_status' && call?.result?.success && call?.result?.data?.[0]?.id) {
-      const order = call.result.data[0];
-      orderContext.orderId = order.id;
-      orderContext.orderStatus = order.status || orderContext.orderStatus;
-    }
-  }
-  return orderContext;
-}
 
 // Webhook验证（GET请求）
 router.get('/webhook', async (req: Request, res: Response) => {
@@ -63,11 +45,15 @@ router.get('/webhook', async (req: Request, res: Response) => {
       where: { isActive: true },
     });
 
-    if (mode === 'subscribe' && token === config?.whatsappVerifyToken) {
+    if (!config?.whatsappVerifyToken) {
+      logger.warn('Webhook verification failed: no verify token configured');
+      return res.sendStatus(403);
+    }
+    if (mode === 'subscribe' && token === config.whatsappVerifyToken) {
       logger.info('Webhook verified successfully');
       return res.status(200).send(challenge);
     } else {
-      logger.warn('Webhook verification failed', { mode, token });
+      logger.warn('Webhook verification failed', { mode });
       return res.sendStatus(403);
     }
   } catch (error) {

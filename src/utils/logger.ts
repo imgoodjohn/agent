@@ -1,4 +1,10 @@
 import winston from 'winston';
+import fs from 'fs';
+
+const logsDir = 'logs';
+if (!fs.existsSync(logsDir)) {
+  fs.mkdirSync(logsDir, { recursive: true });
+}
 
 const logFormat = winston.format.combine(
   winston.format.timestamp({ format: 'YYYY-MM-DD HH:mm:ss' }),
