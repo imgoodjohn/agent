@@ -76,7 +76,7 @@ export const createOrder = async (
     }
 
     let totalAmount = 0;
-    let orderItems: any[] = [];
+    const orderItems: any[] = [];
 
     if (productId && orderType !== 'appointment') {
       const product = await prisma.product.findUnique({
@@ -415,10 +415,14 @@ export const handleExternalCallback = async (
   next: NextFunction
 ) => {
   try {
-    const { ext_order_id, cs_customer_id, phone_number, status, secret } = req.body;
+    const { ext_order_id, cs_order_id, cs_customer_id, phone_number, status, secret } = req.body;
 
     if (!ext_order_id || !status) {
       return res.status(400).json({ status: 'error', message: 'ext_order_id and status are required' });
+    }
+
+    if (!allowedOrderStatuses.includes(status as any)) {
+      return res.status(400).json({ status: 'error', message: `Invalid order status: ${status}` });
     }
 
     // 验证回调密钥
@@ -447,18 +451,33 @@ export const handleExternalCallback = async (
       return res.status(404).json({ status: 'error', message: 'Customer not found' });
     }
 
+    // 尝试同步内部订单状态（外部订单号与内部 orderNumber 一致，或提供 cs_order_id）
+    let orderId = ext_order_id;
+    const internalOrder = cs_order_id
+      ? await prisma.order.findUnique({ where: { id: cs_order_id }, select: { id: true, orderNumber: true } })
+      : await prisma.order.findUnique({ where: { orderNumber: ext_order_id }, select: { id: true, orderNumber: true } });
+
+    if (internalOrder) {
+      await prisma.order.update({
+        where: { id: internalOrder.id },
+        data: { status },
+      });
+      orderId = internalOrder.id;
+      logger.info('Internal order status synced from external callback', { orderId: internalOrder.id, status });
+    }
+
     logger.info('External order callback received', { extOrderId: ext_order_id, status, customerId: customer.id });
 
     // 触发工作流（跟单发送、标签更新等由工作流引擎处理）
     await workflowService.trigger('order_status_changed', {
       customerId: customer.id,
-      orderId: ext_order_id,
+      orderId,
       status,
     });
 
-    followUpService.handleOrderStatusChanged(customer.id, ext_order_id, status).catch(() => {});
+    followUpService.handleOrderStatusChanged(customer.id, orderId, status).catch(() => {});
 
-    return res.json({ status: 'success' });
+    return res.json({ status: 'success', orderId });
   } catch (error) {
     return next(error);
   }

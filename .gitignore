@@ -16,6 +16,9 @@ build/
 # Test coverage
 coverage/
 .nyc_output/
+test-results/
+playwright-report/
+.env.tmp
 
 # Logs
 logs/
