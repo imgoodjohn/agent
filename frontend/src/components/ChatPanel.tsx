@@ -1,8 +1,7 @@
 import { useState, useRef, useEffect, useMemo } from 'react'
 import { Card, Input, Button, Space, Tag, Avatar, message, Modal, Popover, Image, Slider, Collapse } from 'antd'
-import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, ShoppingOutlined, GlobalOutlined, SearchOutlined, PlayCircleOutlined, PauseCircleOutlined, BugOutlined, LockOutlined, UnlockOutlined, VerticalAlignBottomOutlined, LinkOutlined } from '@ant-design/icons'
+import { SendOutlined, UserOutlined, RobotOutlined, SwapOutlined, GlobalOutlined, SearchOutlined, PlayCircleOutlined, PauseCircleOutlined, BugOutlined, LockOutlined, UnlockOutlined, VerticalAlignBottomOutlined, LinkOutlined } from '@ant-design/icons'
 import api from '../utils/api'
-import dayjs from 'dayjs'
 import { formatLocalTime, formatLocalDate } from '../utils/time'
 
 interface MessagePart {
@@ -244,45 +243,6 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
         }
       },
     })
-  }
-
-  const handleViewOrders = async () => {
-    try {
-      const response = await api.get(`/inbox/customers/${conversation.customer.id}/orders`)
-      const orders = response.data.orders
-
-      if (orders.length === 0) {
-        message.info('该客户暂无订单')
-        return
-      }
-
-      Modal.info({
-        title: `${conversation.customer.name || conversation.customer.phoneNumber} 的订单`,
-        width: 800,
-        content: (
-          <div>
-            {orders.map((order: any) => (
-              <div key={order.id} style={{ marginBottom: 16, padding: 12, border: '1px solid #f0f0f0', borderRadius: 4 }}>
-                <div><strong>订单号：</strong>{order.orderNumber}</div>
-                <div><strong>金额：</strong>¥{order.totalAmount}</div>
-                <div><strong>状态：</strong>{order.status}</div>
-                <div><strong>创建时间：</strong>{dayjs(order.createdAt).format('YYYY-MM-DD HH:mm:ss')}</div>
-                <div style={{ marginTop: 8 }}>
-                  <strong>商品：</strong>
-                  {order.items.map((item: any) => (
-                    <div key={item.id} style={{ marginLeft: 16 }}>
-                      - {item.product.name} x {item.quantity} (¥{item.product.price})
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        ),
-      })
-    } catch (error) {
-      message.error('加载订单失败')
-    }
   }
 
   const renderMessage = (msg: Message) => {
@@ -545,12 +505,6 @@ export default function ChatPanel({ conversation }: { conversation: Conversation
               切回机器人
             </Button>
           )}
-          <Button
-            icon={<ShoppingOutlined />}
-            onClick={handleViewOrders}
-          >
-            查看订单
-          </Button>
           {externalOrderBaseUrl && (
             <Button
               icon={<LinkOutlined />}

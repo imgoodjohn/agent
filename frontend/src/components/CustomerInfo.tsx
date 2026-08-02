@@ -33,6 +33,21 @@ interface Memory {
   createdAt: string
 }
 
+interface OrderItem {
+  product: { name: string }
+  quantity: number
+}
+
+interface Order {
+  id: string
+  orderNumber: string
+  status: string
+  totalAmount: number
+  orderType?: string
+  createdAt: string
+  items: OrderItem[]
+}
+
 interface Customer {
   id: string
   phoneNumber: string
@@ -45,6 +60,7 @@ interface Customer {
   lastContactAt?: string | null
   intentTag?: string | null
   memories?: Memory[]
+  orders?: Order[]
 }
 
 const INTENT_LABELS: Record<string, string> = {
@@ -67,6 +83,28 @@ const INTENT_COLORS: Record<string, string> = {
   'intent:general_inquiry': 'blue',
   lost_customer: 'default',
   'intent:lost_customer': 'default',
+}
+
+const ORDER_STATUS_LABELS: Record<string, string> = {
+  pending: '待支付',
+  appointment_pending: '预约中',
+  paid: '已支付',
+  shipped: '已发货',
+  delivered: '已送达',
+  cancelled: '已取消',
+  no_answer: '未回复',
+  abandoned: '已流失',
+}
+
+const ORDER_STATUS_COLORS: Record<string, string> = {
+  pending: 'orange',
+  appointment_pending: 'blue',
+  paid: 'cyan',
+  shipped: 'geekblue',
+  delivered: 'green',
+  cancelled: 'red',
+  no_answer: 'default',
+  abandoned: 'default',
 }
 
 export default function CustomerInfo({
@@ -242,6 +280,45 @@ export default function CustomerInfo({
           >
             {notes || '点击添加备注'}
           </div>
+        )}
+
+        {/* ── 订单 ── */}
+        {customer?.orders && customer.orders.length > 0 && (
+          <>
+            <Divider style={{ margin: '10px 0' }} />
+            <div style={{ marginBottom: 6 }}>
+              <span style={{ fontSize: 11, color: '#8c8c8c', textTransform: 'uppercase', letterSpacing: 1 }}>
+                订单
+              </span>
+            </div>
+            <List
+              size="small"
+              dataSource={customer.orders.slice(0, 10)}
+              renderItem={(order) => (
+                <List.Item style={{ padding: '6px 0', borderBottom: '1px solid #f0f0f0' }}>
+                  <div style={{ width: '100%' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 2 }}>
+                      <span style={{ fontSize: 12, fontWeight: 500 }}>{order.orderNumber}</span>
+                      <Tag color={ORDER_STATUS_COLORS[order.status] || 'default'} style={{ fontSize: 11, margin: 0 }}>
+                        {ORDER_STATUS_LABELS[order.status] || order.status}
+                      </Tag>
+                    </div>
+                    <div style={{ fontSize: 11, color: '#8c8c8c', marginBottom: 2 }}>
+                      {order.items.map((item) => `${item.product.name} x${item.quantity}`).join('， ')}
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: 12, color: '#ff4d4f', fontWeight: 500 }}>
+                        ¥{Number(order.totalAmount).toFixed(2)}
+                      </span>
+                      <span style={{ fontSize: 11, color: '#bfbfbf' }}>
+                        {formatLocalTime(order.createdAt, { year: undefined, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', timeZoneName: undefined })}
+                      </span>
+                    </div>
+                  </div>
+                </List.Item>
+              )}
+            />
+          </>
         )}
 
         {/* ── Agent 记忆 ── */}
