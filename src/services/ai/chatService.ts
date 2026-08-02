@@ -426,6 +426,7 @@ export class ChatService {
     conversationHistory: ChatMessage[] = [],
     manualLanguage?: string
   ): Promise<ChatResult> {
+    let resolvedLanguage = 'en';
     try {
       const chatConfig = await this.chatService.getConfig();
       const agentMode = chatConfig.agentMode || 'unified';
@@ -629,14 +630,23 @@ Rules:
         }
       }
 
-      const language = manualLanguage || 'auto';
+      const userTextForLang = parts
+        .filter((p) => p.type === 'text' && p.content)
+        .map((p) => p.content)
+        .join(' ');
+      resolvedLanguage =
+        manualLanguage && manualLanguage !== 'auto'
+          ? manualLanguage
+          : userTextForLang
+            ? await this.chatService.detectLanguage(userTextForLang)
+            : 'en';
 
       const result = await this.withRetry(
         () => this.chat(
           customerId,
           [{ content: userContent, inputType: 'mixed' }],
           conversationHistory,
-          language
+          resolvedLanguage
         ),
         3,
         (r) => r.requiresHuman && ['parse_failed', 'content_policy'].includes(r.requiresHumanReason || ''),
@@ -707,7 +717,7 @@ Rules:
         parts: messageParts,
       };
     } catch (error: any) {
-      return this.handleAIFallback(error, '[multimodal message]');
+      return this.handleAIFallback(error, resolvedLanguage || 'en', '[multimodal message]');
     }
   }
 
@@ -730,13 +740,34 @@ Rules:
     return this.chat(customerId, [], conversationHistory, language, true);
   }
 
-  private handleAIFallback(error: any, originalInput: string): ChatResult {
+  private async getFallbackMessages(language: string): Promise<{ content: string; contentZh: string }> {
+    const baseMessage = 'Sorry, I cannot process this request. A human agent will assist you.';
+    if (language === 'en') {
+      return { content: baseMessage, contentZh: '抱歉，系统暂时无法处理您的请求，将为您转接人工客服。' };
+    }
+    try {
+      const [target, zh] = await Promise.all([
+        this.chatService.translateText(baseMessage, language),
+        this.chatService.translateText(baseMessage, 'zh'),
+      ]);
+      return {
+        content: target.translatedText,
+        contentZh: language === 'zh' ? target.translatedText : zh.translatedText,
+      };
+    } catch (error: any) {
+      logger.warn('Fallback message translation failed', { error: error.message, language });
+      return { content: baseMessage, contentZh: '抱歉，系统暂时无法处理您的请求，将为您转接人工客服。' };
+    }
+  }
+
+  private async handleAIFallback(error: any, language: string, originalInput: string): Promise<ChatResult> {
     const isContentPolicy = this.isContentPolicyError(error);
     logger.warn(isContentPolicy ? 'Content policy violation, returning safe refusal' : 'AI request failed after retries, transferring to human', { error: error.message, originalInput });
+    const { content, contentZh } = await this.getFallbackMessages(language);
     return {
-      content: 'Sorry, I cannot process this request. A human agent will assist you.',
-      contentZh: '抱歉，系统暂时无法处理您的消息，将为您转接人工客服。',
-      language: 'en',
+      content,
+      contentZh,
+      language,
       originalText: originalInput,
       originalTextZh: originalInput,
       requiresHuman: true,
@@ -774,7 +805,7 @@ Rules:
     return lastResult as T;
   }
 
-  private async safeChat(messages: ChatMessage[], tools?: any[]): Promise<{
+  private async safeChat(messages: ChatMessage[], tools?: any[], language = 'en'): Promise<{
     content: string;
     tool_calls?: any[];
   }> {
@@ -783,10 +814,11 @@ Rules:
     } catch (error: any) {
       if (this.isContentPolicyError(error)) {
         logger.warn('AI chat blocked by content policy', { error: error.message });
+        const { content, contentZh } = await this.getFallbackMessages(language);
         return {
           content: JSON.stringify({
-            message: 'Sorry, I cannot process this request. A human agent will assist you.',
-            message_zh: '抱歉，我无法处理该请求，将为您转接人工客服。',
+            message: content,
+            message_zh: contentZh,
             intent: 'other',
             confidence: 0.5,
             requires_human: true,
@@ -842,7 +874,7 @@ Rules:
     let searchCount = 0;
     let waitForCustomer = false;
     const toolCalls: Array<{ name: string; params: any; result: any }> = [];
-    let response = await this.safeChat(messages, TOOLS);
+    let response = await this.safeChat(messages, TOOLS, resolvedLanguage);
 
     while (response.tool_calls && iteration < this.maxIterations) {
       iteration++;
@@ -914,7 +946,7 @@ Rules:
 
       if (waitForCustomer) break;
 
-      response = await this.safeChat(messages, TOOLS);
+      response = await this.safeChat(messages, TOOLS, resolvedLanguage);
     }
 
     if (waitForCustomer && !forceFinal) {

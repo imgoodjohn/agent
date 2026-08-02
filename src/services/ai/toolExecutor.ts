@@ -434,7 +434,29 @@ export class ToolExecutor {
     notes?: string;
   }): Promise<ToolResult> {
     try {
-      const { orderType = 'sale', shippingAddress, appointmentTime } = params;
+      let { orderType = 'sale', shippingAddress, appointmentTime } = params;
+      if (shippingAddress && typeof shippingAddress === 'object') {
+        const parts = [
+          shippingAddress.addressLine,
+          shippingAddress.content,
+          shippingAddress.text,
+          shippingAddress.fullAddress,
+          shippingAddress.full,
+          shippingAddress.detail,
+          shippingAddress.address,
+          shippingAddress.street,
+          shippingAddress.addressLine1,
+          shippingAddress.addressLine2,
+          shippingAddress.district,
+          shippingAddress.city,
+          shippingAddress.province,
+          shippingAddress.state,
+          shippingAddress.country,
+          shippingAddress.postalCode,
+        ].filter(Boolean);
+        shippingAddress = parts.join(', ');
+        params.shippingAddress = shippingAddress;
+      }
       if (orderType === 'delivery' && (!shippingAddress || (typeof shippingAddress === 'string' && shippingAddress.trim().length === 0))) {
         return { success: false, error: 'Delivery orders require a complete shipping address.' };
       }
@@ -655,6 +677,9 @@ export class ToolExecutor {
             items: { some: { productId: orderItem.productId } },
           },
           orderBy: { createdAt: 'desc' },
+          include: {
+            items: { include: { product: { select: { name: true, sku: true, price: true, imageUrl: true } } } },
+          },
         });
         if (existing) {
           if (summary) {
@@ -1312,7 +1337,7 @@ export class ToolExecutor {
     }
   }
 
-  // 只向业务模型返回订单安全字段，避免在 tool result 中泄露 phone/notes/address 等客户隐私
+  // 只向业务模型返回订单安全字段，避免泄露 phone/notes；保留 shippingAddress 方便 LLM 确认
   private sanitizeOrder(order: any): any {
     return {
       id: order.id,
@@ -1320,6 +1345,7 @@ export class ToolExecutor {
       orderType: order.orderType,
       status: order.status,
       totalAmount: order.totalAmount?.toNumber ? order.totalAmount.toNumber() : Number(order.totalAmount),
+      shippingAddress: order.shippingAddress,
       items: (order.items || []).map((item: any) => ({
         id: item.id,
         productName: item.product?.name,
