@@ -945,12 +945,7 @@ Rules:
         data: { context: { ...ctx, createOrderRetries: 0, pendingCreateOrder: null } },
       });
     }
-    this.notifyAdmin('create_order retries exceeded, transferred to human', {
-      customerId,
-      originalInput,
-      error: failedToolCall.result?.error,
-      retries,
-    }).catch((error: any) => logger.error('Failed to notify admin about create_order retries', { error: error.message }));
+    logger.warn('create_order retries exceeded, transferred to human', { customerId, originalInput, error: failedToolCall.result?.error, retries });
     const fallback = await this.getFallbackMessages(language, originalInput);
     return {
       content: fallback.content,
@@ -971,6 +966,11 @@ Rules:
   private async handleAIFallback(error: any, language: string, originalInput: string): Promise<ChatResult> {
     const isContentPolicy = this.isContentPolicyError(error);
     logger.warn(isContentPolicy ? 'Content policy violation, returning safe refusal' : 'AI request failed after retries, transferring to human', { error: error.message, originalInput });
+    if (!isContentPolicy) {
+      this.notifyAdmin('AI endpoint error, transferred to human', { language, originalInput, error: error.message }).catch((e: any) =>
+        logger.error('Failed to notify admin about AI endpoint error', { error: e.message })
+      );
+    }
     const { content, contentZh } = await this.getFallbackMessages(language, originalInput);
     return {
       content,
