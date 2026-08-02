@@ -13,6 +13,8 @@ interface AIConfig {
   maxTokens: number;
   confidenceThreshold: number;
   waitForCustomerMaxSeconds: number;
+  maxPerToolCalls?: number;
+  maxCreateOrderRetries?: number;
   agentMode: 'unified' | 'separate';
   userPrompt?: string;
 }
@@ -119,6 +121,8 @@ export class AIService {
       maxTokens: dbConfig?.maxTokens ?? 1000,
       confidenceThreshold: dbConfig?.confidenceThreshold?.toNumber() ?? 0.7,
       waitForCustomerMaxSeconds: dbConfig?.waitForCustomerMaxSeconds ?? 10,
+      maxPerToolCalls: dbConfig?.maxPerToolCalls ?? undefined,
+      maxCreateOrderRetries: dbConfig?.maxCreateOrderRetries ?? undefined,
       agentMode: (dbConfig?.agentMode as 'unified' | 'separate') || 'unified',
       userPrompt: dbConfig?.userPrompt || undefined,
     };

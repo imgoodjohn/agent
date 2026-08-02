@@ -874,7 +874,8 @@ Rules:
     language: string,
     userMessages: Array<{ content: string | any[]; inputType: 'text' | 'voice' | 'image' | 'document' | 'mixed' }>,
     failedToolCall: { name: string; params: any; result: any },
-    allToolCalls: Array<{ name: string; params: any; result: any }>
+    allToolCalls: Array<{ name: string; params: any; result: any }>,
+    maxCreateOrderRetries: number
   ): Promise<ChatResult> {
     const conversation = await prisma.conversation.findFirst({
       where: { customerId },
@@ -901,7 +902,7 @@ Rules:
       };
     }
 
-    if (retries < this.maxCreateOrderRetries) {
+    if (retries < maxCreateOrderRetries) {
       if (conversation) {
         await prisma.conversation.update({
           where: { id: conversation.id },
@@ -1060,9 +1061,11 @@ Rules:
     // 语言识别交给业务模型；这里保留原始 language 用于 prompt 和返回兜底
     const resolvedLanguage = language;
 
-    const systemPrompt = this.buildSystemPrompt();
-    const contextMessage = await this.buildContextMessage(customerId, resolvedLanguage, forceFinal, ragQuery);
     const chatConfig = await this.chatService.getConfig();
+    const maxPerToolCalls = chatConfig.maxPerToolCalls ?? this.maxPerToolCalls;
+    const maxCreateOrderRetries = chatConfig.maxCreateOrderRetries ?? this.maxCreateOrderRetries;
+    const systemPrompt = this.buildSystemPrompt();
+    const contextMessage = await this.buildContextMessage(customerId, resolvedLanguage, forceFinal, ragQuery, maxCreateOrderRetries);
     const messages: ChatMessage[] = [
       { role: 'system', content: systemPrompt },
       { role: 'assistant', content: contextMessage },
@@ -1126,12 +1129,12 @@ Rules:
           result = { success: false, error: 'You are generating the final reply after the wait window. Do not call wait_for_customer; provide a final reply or ask a clarifying question now.' };
         } else {
           toolCallCounts[toolName] = (toolCallCounts[toolName] || 0) + 1;
-          if (toolCallCounts[toolName] > this.maxPerToolCalls) {
-            logger.warn(`Max ${toolName} calls reached`, { customerId, toolName, count: toolCallCounts[toolName], max: this.maxPerToolCalls });
+          if (toolCallCounts[toolName] > maxPerToolCalls) {
+            logger.warn(`Max ${toolName} calls reached`, { customerId, toolName, count: toolCallCounts[toolName], max: maxPerToolCalls });
             const suffix = toolName === 'search_products'
               ? ' Please answer based on existing results or tell the customer the product was not found.'
               : ' Please answer based on existing results or ask the customer for clarification.';
-            result = { success: false, error: `Maximum ${this.maxPerToolCalls} calls for ${toolName} reached.${suffix}` };
+            result = { success: false, error: `Maximum ${maxPerToolCalls} calls for ${toolName} reached.${suffix}` };
           } else {
             logger.debug('Executing tool', { toolName, params: toolParams });
             result = await this.toolExecutor.execute(toolName, toolParams);
@@ -1164,7 +1167,7 @@ Rules:
       if (createOrderFailure) {
         const missingInfo = this.detectMissingField(createOrderFailure.result?.error || '');
         if (missingInfo) {
-          return this.handleCreateOrderFailure(customerId, resolvedLanguage, userMessages, createOrderFailure, toolCalls);
+          return this.handleCreateOrderFailure(customerId, resolvedLanguage, userMessages, createOrderFailure, toolCalls, maxCreateOrderRetries);
         }
       }
 
@@ -1523,7 +1526,7 @@ Rules:
 The next assistant message contains internal request context (active order, language hint, and relevant knowledge). Use the available tools to retrieve customer profile, tags, or memory when needed.`;
   }
 
-  private async buildContextMessage(customerId: string, language: string, forceFinal = false, ragQuery = ''): Promise<string> {
+  private async buildContextMessage(customerId: string, language: string, forceFinal = false, ragQuery = '', maxCreateOrderRetries = this.maxCreateOrderRetries): Promise<string> {
     const [conversation, customer] = await Promise.all([
       prisma.conversation.findFirst({
         where: { customerId },
@@ -1556,7 +1559,7 @@ The next assistant message contains internal request context (active order, lang
     // ── 待补全的订单请求 ──
     if (convContext.pendingCreateOrder && (convContext.createOrderRetries || 0) > 0) {
       const pending = convContext.pendingCreateOrder as any;
-      profileLines.push(`- Pending order request: missing ${pending.missingField || 'info'} (retry ${convContext.createOrderRetries}/${this.maxCreateOrderRetries}). Use existing parameters ${JSON.stringify(pending.params || {})} and the customer's latest reply to complete create_order.`);
+      profileLines.push(`- Pending order request: missing ${pending.missingField || 'info'} (retry ${convContext.createOrderRetries}/${maxCreateOrderRetries}). Use existing parameters ${JSON.stringify(pending.params || {})} and the customer's latest reply to complete create_order.`);
     }
 
     // ── 当前语言 ──
