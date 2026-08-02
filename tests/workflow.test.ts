@@ -7,6 +7,7 @@ describe('Workflow Automation and Orders', () => {
   let token: string;
   let customerId: string;
   let productId: string;
+  const callbackSecret = 'test-callback-secret';
 
   beforeAll(async () => {
     await prisma.$connect();
@@ -27,6 +28,10 @@ describe('Workflow Automation and Orders', () => {
       data: { sku: 'wf-001', name: 'Workflow Product', price: 99, stock: 50 },
     });
     productId = product.id;
+
+    await prisma.integrationConfig.create({
+      data: { externalOrderCallbackSecret: callbackSecret, isActive: true },
+    });
   });
 
   afterAll(async () => {
@@ -35,6 +40,7 @@ describe('Workflow Automation and Orders', () => {
     await prisma.customer.deleteMany({ where: { id: customerId } });
     await prisma.workflowRule.deleteMany();
     await prisma.scheduledMessage.deleteMany();
+    await prisma.integrationConfig.deleteMany();
     await prisma.user.deleteMany({ where: { email: { contains: 'workflow-test-' } } });
     await prisma.$disconnect();
   });
@@ -72,7 +78,7 @@ describe('Workflow Automation and Orders', () => {
     expect(customer?.tags).toContain('purchased');
   });
 
-  it('PATCH /api/orders/:id/status should update status and trigger workflow', async () => {
+  it('POST /api/orders/callback should update status and trigger workflow', async () => {
     await prisma.workflowRule.create({
       data: {
         name: 'Order shipped message',
@@ -86,12 +92,19 @@ describe('Workflow Automation and Orders', () => {
     const order = await prisma.order.findFirst({ where: { customerId } });
 
     const res = await request(app)
-      .patch(`/api/orders/${order?.id}/status`)
-      .set('Authorization', `Bearer ${token}`)
-      .send({ status: 'shipped' });
+      .post('/api/orders/callback')
+      .send({
+        ext_order_id: order?.orderNumber,
+        cs_customer_id: customerId,
+        status: 'shipped',
+        secret: callbackSecret,
+      });
 
     expect(res.status).toBe(200);
-    expect(res.body.data.order.status).toBe('shipped');
+    expect(res.body.status).toBe('success');
+
+    const updated = await prisma.order.findUnique({ where: { id: order?.id } });
+    expect(updated?.status).toBe('shipped');
 
     const scheduled = await prisma.scheduledMessage.findMany({ where: { customerId } });
     expect(scheduled.length).toBeGreaterThan(0);
