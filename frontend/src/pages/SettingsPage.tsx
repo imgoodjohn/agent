@@ -596,7 +596,7 @@ export default function SettingsPage() {
                 </Form.Item>
 
                 <Form.Item label="回调接收 URL">
-                  <Typography.Text copyable>{webhookUrl.replace('/whatsapp', '/orders/callback')}</Typography.Text>
+                  <Typography.Text copyable>{webhookUrl.replace('/api/whatsapp/webhook', '/api/orders/callback')}</Typography.Text>
                 </Form.Item>
 
                 <Form.Item>
