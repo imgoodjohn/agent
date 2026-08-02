@@ -3,6 +3,7 @@ import { ToolExecutor } from './toolExecutor';
 import type { MediaPart } from './mediaTranslationAgent';
 import { logger } from '../../utils/logger';
 import prisma from '../../config/database';
+import { EmailService } from '../email.service';
 
 // SKU 列表内存缓存（1 分钟 TTL），避免每条消息全表扫描
 let skuCache: { skus: string[]; expiresAt: number } | null = null;
@@ -351,7 +352,10 @@ export class ChatService {
   private imageService: AIService;
   private toolExecutor: ToolExecutor;
   private mediaService: WhatsAppMediaService;
+  private emailService: EmailService;
   private maxIterations: number;
+  private maxCreateOrderRetries: number;
+  private maxPerToolCalls: number;
 
   constructor() {
     this.chatService = new AIService('chat');
@@ -359,7 +363,10 @@ export class ChatService {
     this.imageService = new AIService('image');
     this.toolExecutor = new ToolExecutor();
     this.mediaService = new WhatsAppMediaService();
+    this.emailService = new EmailService();
     this.maxIterations = parseInt(process.env.CHAT_MAX_ITERATIONS || '5', 10);
+    this.maxCreateOrderRetries = parseInt(process.env.CHAT_MAX_CREATE_ORDER_RETRIES || '2', 10);
+    this.maxPerToolCalls = parseInt(process.env.CHAT_MAX_PER_TOOL_CALLS || '3', 10);
   }
 
   // Text input entry point
@@ -717,7 +724,11 @@ Rules:
         parts: messageParts,
       };
     } catch (error: any) {
-      return this.handleAIFallback(error, resolvedLanguage || 'en', '[multimodal message]');
+      const originalInput = parts
+        .filter((p) => p.content)
+        .map((p) => p.content)
+        .join('\n') || '[multimodal message]';
+      return this.handleAIFallback(error, resolvedLanguage || 'en', originalInput);
     }
   }
 
@@ -740,7 +751,7 @@ Rules:
     return this.chat(customerId, [], conversationHistory, language, true);
   }
 
-  private async getFallbackMessages(language: string): Promise<{ content: string; contentZh: string }> {
+  private async getFallbackMessages(language: string, originalInput?: string): Promise<{ content: string; contentZh: string }> {
     const baseMessage = 'Sorry, I cannot process this request. A human agent will assist you.';
     if (language === 'en') {
       return { content: baseMessage, contentZh: '抱歉，系统暂时无法处理您的请求，将为您转接人工客服。' };
@@ -756,14 +767,210 @@ Rules:
       };
     } catch (error: any) {
       logger.warn('Fallback message translation failed', { error: error.message, language });
+      this.notifyAdmin('AI fallback translation failed, used English fallback', {
+        language,
+        originalInput,
+        error: error.message,
+      }).catch((e) => logger.error('Failed to notify admin about fallback translation failure', { error: e.message }));
       return { content: baseMessage, contentZh: '抱歉，系统暂时无法处理您的请求，将为您转接人工客服。' };
     }
+  }
+
+  private async notifyAdmin(subject: string, details: Record<string, any>): Promise<void> {
+    const adminEmail = process.env.ADMIN_EMAIL || 'admin@example.com';
+    const text = `${subject}\n\n${JSON.stringify(details, null, 2)}`;
+    await this.emailService.sendMail(adminEmail, `[AI Agent Alert] ${subject}`, text);
+  }
+
+  private extractOriginalInput(messages: ChatMessage[]): string {
+    const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+    if (!lastUser) return '';
+    if (typeof lastUser.content === 'string') return lastUser.content;
+    if (Array.isArray(lastUser.content)) {
+      return lastUser.content
+        .filter((c: any) => c && (c.text || c.content))
+        .map((c: any) => c.text || c.content || '')
+        .join('\n');
+    }
+    return String(lastUser.content || '');
+  }
+
+  private getUserTextFromMessages(userMessages: Array<{ content: string | any[]; inputType: string }>): string {
+    const first = userMessages[0];
+    if (!first) return '';
+    const content = first.content;
+    if (typeof content === 'string') return content;
+    if (Array.isArray(content)) {
+      return content
+        .filter((c: any) => c && (c.text || c.content))
+        .map((c: any) => c.text || c.content || '')
+        .join('\n');
+    }
+    return String(content || '');
+  }
+
+  private detectMissingField(error: string): { field: string; prompt: string } | null {
+    const err = (error || '').toLowerCase();
+    if (err.includes('delivery') && err.includes('shipping address')) {
+      return { field: 'shippingAddress', prompt: 'Please provide a complete shipping address (city, district, street, building) so I can create the order.' };
+    }
+    if (err.includes('appointment') && err.includes('appointment time')) {
+      return { field: 'appointmentTime', prompt: 'Please provide a confirmed appointment time so I can create the appointment.' };
+    }
+    if (err.includes('items') || err.includes('product')) {
+      return { field: 'items', prompt: 'Please tell me which product(s) you would like to order.' };
+    }
+    return null;
+  }
+
+  private async askForMissingField(field: string, language: string): Promise<{ content: string; contentZh: string }> {
+    const prompts: Record<string, { en: string; zh: string }> = {
+      shippingAddress: {
+        en: 'Please provide a complete shipping address (city, district, street, building) so I can create the order.',
+        zh: '请提供完整的收货地址（城市、区县、街道、门牌号），以便我为您创建订单。',
+      },
+      appointmentTime: {
+        en: 'Please provide a confirmed appointment time so I can create the appointment.',
+        zh: '请提供确认的预约时间，以便我为您创建预约。',
+      },
+      items: {
+        en: 'Please tell me which product(s) you would like to order.',
+        zh: '请告诉我您想订购的商品。',
+      },
+    };
+    const base = prompts[field] || prompts.items;
+    if (language === 'en') return { content: base.en, contentZh: base.zh };
+    try {
+      const translated = await this.chatService.translateText(base.en, language);
+      return { content: translated.translatedText, contentZh: base.zh };
+    } catch (error: any) {
+      logger.warn('Failed to translate missing field prompt', { error: error.message, field, language });
+      return { content: base.en, contentZh: base.zh };
+    }
+  }
+
+  private async clearCreateOrderRetryContext(customerId: string): Promise<void> {
+    try {
+      const conversation = await prisma.conversation.findFirst({
+        where: { customerId },
+        orderBy: { lastMessageAt: 'desc' },
+        select: { id: true, context: true },
+      });
+      if (!conversation) return;
+      const ctx = (conversation.context as any) || {};
+      if (ctx.createOrderRetries || ctx.pendingCreateOrder) {
+        await prisma.conversation.update({
+          where: { id: conversation.id },
+          data: { context: { ...ctx, createOrderRetries: 0, pendingCreateOrder: null } },
+        });
+      }
+    } catch (error: any) {
+      logger.warn('Failed to clear create order retry context', { error: error.message, customerId });
+    }
+  }
+
+  private async handleCreateOrderFailure(
+    customerId: string,
+    language: string,
+    userMessages: Array<{ content: string | any[]; inputType: 'text' | 'voice' | 'image' | 'document' | 'mixed' }>,
+    failedToolCall: { name: string; params: any; result: any },
+    allToolCalls: Array<{ name: string; params: any; result: any }>
+  ): Promise<ChatResult> {
+    const conversation = await prisma.conversation.findFirst({
+      where: { customerId },
+      orderBy: { lastMessageAt: 'desc' },
+      select: { id: true, context: true },
+    });
+    const ctx = (conversation?.context as any) || {};
+    const retries = ctx.createOrderRetries || 0;
+    const originalInput = this.getUserTextFromMessages(userMessages);
+    const missingInfo = this.detectMissingField(failedToolCall.result?.error || '');
+    if (!missingInfo) {
+      return {
+        content: '',
+        contentZh: '',
+        language,
+        originalText: originalInput,
+        originalTextZh: originalInput,
+        requiresHuman: false,
+        toolCallCount: allToolCalls.length,
+        toolCalls: allToolCalls,
+        messages: [],
+        replies: [],
+        repliesZh: [],
+      };
+    }
+
+    if (retries < this.maxCreateOrderRetries) {
+      if (conversation) {
+        await prisma.conversation.update({
+          where: { id: conversation.id },
+          data: {
+            context: {
+              ...ctx,
+              createOrderRetries: retries + 1,
+              pendingCreateOrder: {
+                missingField: missingInfo.field,
+                params: failedToolCall.params,
+                failedAt: new Date().toISOString(),
+              },
+            },
+          },
+        });
+      }
+      this.extractAndApplyTags(customerId, originalInput, undefined).catch((error: any) => {
+        logger.error('Auto tagging failed during create_order failure handling', { error: error.message, customerId });
+      });
+      const ask = await this.askForMissingField(missingInfo.field, language);
+      return {
+        content: ask.content,
+        contentZh: ask.contentZh,
+        language,
+        originalText: originalInput,
+        originalTextZh: originalInput,
+        requiresHuman: false,
+        requiresHumanReason: '',
+        toolCallCount: allToolCalls.length,
+        toolCalls: allToolCalls,
+        messages: [],
+        replies: [],
+        repliesZh: [],
+      };
+    }
+
+    if (conversation) {
+      await prisma.conversation.update({
+        where: { id: conversation.id },
+        data: { context: { ...ctx, createOrderRetries: 0, pendingCreateOrder: null } },
+      });
+    }
+    this.notifyAdmin('create_order retries exceeded, transferred to human', {
+      customerId,
+      originalInput,
+      error: failedToolCall.result?.error,
+      retries,
+    }).catch((error: any) => logger.error('Failed to notify admin about create_order retries', { error: error.message }));
+    const fallback = await this.getFallbackMessages(language, originalInput);
+    return {
+      content: fallback.content,
+      contentZh: fallback.contentZh,
+      language,
+      originalText: originalInput,
+      originalTextZh: originalInput,
+      requiresHuman: true,
+      requiresHumanReason: 'create_order_max_retries',
+      toolCallCount: allToolCalls.length,
+      toolCalls: allToolCalls,
+      messages: [],
+      replies: [],
+      repliesZh: [],
+    };
   }
 
   private async handleAIFallback(error: any, language: string, originalInput: string): Promise<ChatResult> {
     const isContentPolicy = this.isContentPolicyError(error);
     logger.warn(isContentPolicy ? 'Content policy violation, returning safe refusal' : 'AI request failed after retries, transferring to human', { error: error.message, originalInput });
-    const { content, contentZh } = await this.getFallbackMessages(language);
+    const { content, contentZh } = await this.getFallbackMessages(language, originalInput);
     return {
       content,
       contentZh,
@@ -814,7 +1021,8 @@ Rules:
     } catch (error: any) {
       if (this.isContentPolicyError(error)) {
         logger.warn('AI chat blocked by content policy', { error: error.message });
-        const { content, contentZh } = await this.getFallbackMessages(language);
+        const originalInput = this.extractOriginalInput(messages);
+        const { content, contentZh } = await this.getFallbackMessages(language, originalInput);
         return {
           content: JSON.stringify({
             message: content,
@@ -871,7 +1079,7 @@ Rules:
     ];
 
     let iteration = 0;
-    let searchCount = 0;
+    const toolCallCounts: Record<string, number> = {};
     let waitForCustomer = false;
     const toolCalls: Array<{ name: string; params: any; result: any }> = [];
     let response = await this.safeChat(messages, TOOLS, resolvedLanguage);
@@ -916,18 +1124,18 @@ Rules:
         let result: any;
         if (forceFinal && toolName === 'wait_for_customer') {
           result = { success: false, error: 'You are generating the final reply after the wait window. Do not call wait_for_customer; provide a final reply or ask a clarifying question now.' };
-        } else if (toolName === 'search_products') {
-          searchCount++;
-          if (searchCount > 3) {
-            logger.warn('Max search_products calls reached', { customerId, searchCount });
-            result = { success: false, error: 'Maximum 3 product searches reached. Please answer based on existing results or tell the customer the product was not found.' };
+        } else {
+          toolCallCounts[toolName] = (toolCallCounts[toolName] || 0) + 1;
+          if (toolCallCounts[toolName] > this.maxPerToolCalls) {
+            logger.warn(`Max ${toolName} calls reached`, { customerId, toolName, count: toolCallCounts[toolName], max: this.maxPerToolCalls });
+            const suffix = toolName === 'search_products'
+              ? ' Please answer based on existing results or tell the customer the product was not found.'
+              : ' Please answer based on existing results or ask the customer for clarification.';
+            result = { success: false, error: `Maximum ${this.maxPerToolCalls} calls for ${toolName} reached.${suffix}` };
           } else {
             logger.debug('Executing tool', { toolName, params: toolParams });
             result = await this.toolExecutor.execute(toolName, toolParams);
           }
-        } else {
-          logger.debug('Executing tool', { toolName, params: toolParams });
-          result = await this.toolExecutor.execute(toolName, toolParams);
         }
 
         // wait_for_customer 成功时直接停止本轮回复，等客户下一条消息
@@ -942,6 +1150,22 @@ Rules:
           content: JSON.stringify(result),
           tool_call_id: toolCall.id,
         });
+
+        // 下单成功后清除重试标记
+        if (toolName === 'create_order' && result?.success) {
+          this.clearCreateOrderRetryContext(customerId).catch((error: any) => {
+            logger.warn('Failed to clear create order retry context after success', { error: error.message, customerId });
+          });
+        }
+      }
+
+      // 如果 create_order 因缺少必填信息失败，按配置重试并反问客户
+      const createOrderFailure = [...toolCalls].reverse().find((t) => t.name === 'create_order' && t.result?.success === false);
+      if (createOrderFailure) {
+        const missingInfo = this.detectMissingField(createOrderFailure.result?.error || '');
+        if (missingInfo) {
+          return this.handleCreateOrderFailure(customerId, resolvedLanguage, userMessages, createOrderFailure, toolCalls);
+        }
       }
 
       if (waitForCustomer) break;
@@ -1327,6 +1551,12 @@ The next assistant message contains internal request context (active order, lang
     // ── 活跃订单 ──
     if (convContext.orderId) {
       profileLines.push(`- Active order: ${convContext.orderId} (status: ${convContext.orderStatus || 'unknown'})`);
+    }
+
+    // ── 待补全的订单请求 ──
+    if (convContext.pendingCreateOrder && (convContext.createOrderRetries || 0) > 0) {
+      const pending = convContext.pendingCreateOrder as any;
+      profileLines.push(`- Pending order request: missing ${pending.missingField || 'info'} (retry ${convContext.createOrderRetries}/${this.maxCreateOrderRetries}). Use existing parameters ${JSON.stringify(pending.params || {})} and the customer's latest reply to complete create_order.`);
     }
 
     // ── 当前语言 ──

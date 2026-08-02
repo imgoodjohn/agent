@@ -61,7 +61,7 @@ export class ToolExecutor {
     customerId?: string;
   }): Promise<ToolResult> {
     try {
-      const {
+      let {
         query,
         queries = [],
         tags = [],
@@ -109,6 +109,9 @@ export class ToolExecutor {
         const where: Prisma.ProductWhereInput =
           andConditions.length > 0 ? { AND: andConditions } : {};
 
+        // 没有关键词的纯分类列表按名称稳定排序，有关键词时优先按更新时间召回再配合相关性排序
+        const orderBy = keywordConditions.length > 0 ? { updatedAt: 'desc' as const } : { name: 'asc' as const };
+
         const products = await prisma.product.findMany({
           where,
           take: limit,
@@ -124,7 +127,7 @@ export class ToolExecutor {
             tags: true,
             details: true,
           },
-          orderBy: { updatedAt: 'desc' },
+          orderBy,
         });
 
         for (const product of products) {
@@ -179,7 +182,12 @@ export class ToolExecutor {
       }
 
       const scoredProducts = Array.from(productMap.values());
-      scoredProducts.sort((a, b) => b.relevanceScore - a.relevanceScore);
+      scoredProducts.sort((a, b) => {
+        if (b.relevanceScore !== a.relevanceScore) {
+          return b.relevanceScore - a.relevanceScore;
+        }
+        return String(a.name || '').localeCompare(String(b.name || ''));
+      });
 
       // 只向 LLM 返回公开商品字段，内部 tags/details/relevanceScore 不暴露
       const cleanProduct = (p: any) => {

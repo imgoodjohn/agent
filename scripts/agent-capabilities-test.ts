@@ -393,7 +393,7 @@ function buildScenarios(): Scenario[] {
         const tool = findTool(data, 'search_products');
         if (!tool) return 'search_products not called';
         const items = tool.result?.data || [];
-        if (items.length < 1) return 'expected at least 1 product';
+        if (items.length < 10) return `expected at least 10 products, got ${items.length}`;
         const allStress = items.every((item: any) => item.category === 'StressTest' || /StressTest/.test(item.name));
         if (!allStress) return 'returned non-StressTest products';
         const stressCount = await prisma.product.count({ where: { category: 'StressTest' } });
