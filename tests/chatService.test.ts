@@ -12,6 +12,7 @@ describe('ChatService prompt role ordering', () => {
     (chatService as any).chatService = {
       chat: chatMock,
       getConfig: getConfigMock,
+      detectLanguage: vi.fn().mockResolvedValue('en'),
       translateText: vi.fn().mockResolvedValue({ translatedText: '你好' }),
     };
     getConfigMock.mockResolvedValue({

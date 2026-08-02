@@ -22,7 +22,4 @@ router.get('/:id', orderController.getOrderById);
 // POST /api/orders - Create a new order
 router.post('/', orderController.createOrder);
 
-// PATCH /api/orders/:id/status - Update order status
-router.patch('/:id/status', orderController.updateOrderStatus);
-
 export default router;

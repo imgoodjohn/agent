@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Table, Button, Input, Space, Tag, Modal, Form, InputNumber, Upload, message, Card } from 'antd'
-import { SearchOutlined, PlusOutlined, EditOutlined, DeleteOutlined, UploadOutlined } from '@ant-design/icons'
+import { SearchOutlined, PlusOutlined, EditOutlined, DeleteOutlined, UploadOutlined, DownloadOutlined } from '@ant-design/icons'
 import api from '../utils/api'
 import type { ColumnsType } from 'antd/es/table'
 import type { UploadFile } from 'antd/es/upload/interface'
@@ -26,6 +26,7 @@ export default function ProductsPage() {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null)
   const [form] = Form.useForm()
   const [fileList, setFileList] = useState<UploadFile[]>([])
+  const [importLoading, setImportLoading] = useState(false)
 
   const loadProducts = async () => {
     setLoading(true)
@@ -110,6 +111,36 @@ export default function ProductsPage() {
     } catch (error) {
       message.error('操作失败')
     }
+  }
+
+  const handleDownloadTemplate = () => {
+    const link = document.createElement('a')
+    link.href = '/api/products/template'
+    link.download = 'product_template.csv'
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+  }
+
+  const handleImport = async (file: File) => {
+    setImportLoading(true)
+    const formData = new FormData()
+    formData.append('file', file)
+    try {
+      const res = await api.post('/products/import', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      })
+      const data = res.data
+      message.success(
+        `导入完成：新建 ${data.created}，更新 ${data.updated}，跳过 ${data.skipped}，错误 ${data.errors.length}`
+      )
+      loadProducts()
+    } catch (error: any) {
+      message.error(error?.response?.data?.message || '导入失败')
+    } finally {
+      setImportLoading(false)
+    }
+    return false
   }
 
   const columns: ColumnsType<Product> = [
@@ -219,6 +250,14 @@ export default function ProductsPage() {
         />
         <Button type="primary" onClick={loadProducts}>
           搜索
+        </Button>
+        <Upload beforeUpload={handleImport} accept=".csv" showUploadList={false}>
+          <Button type="primary" icon={<UploadOutlined />} loading={importLoading}>
+            批量导入
+          </Button>
+        </Upload>
+        <Button icon={<DownloadOutlined />} onClick={handleDownloadTemplate}>
+          下载模板
         </Button>
         <Button
           type="primary"

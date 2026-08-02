@@ -207,6 +207,8 @@ export default function SettingsPage() {
               imageModel: cfg.imageModel || '',
               confidenceThreshold: cfg.confidenceThreshold,
               waitForCustomerMaxSeconds: cfg.waitForCustomerMaxSeconds ?? 10,
+              maxPerToolCalls: cfg.maxPerToolCalls ?? 3,
+              maxCreateOrderRetries: cfg.maxCreateOrderRetries ?? 2,
               agentMode: cfg.agentMode || 'unified',
               temperature: cfg.temperature ?? 0.7,
               maxTokens: cfg.maxTokens ?? 1000,
@@ -392,6 +394,24 @@ export default function SettingsPage() {
 
             <Form.Item name="maxTokens" label="Max Tokens" tooltip="单次回复最大 token 数">
               <InputNumber min={1} step={100} style={{ width: '100%' }} />
+            </Form.Item>
+
+            <Form.Item
+              name="maxPerToolCalls"
+              label="同类工具最大连续调用次数"
+              rules={[{ required: true, message: '请输入最大调用次数' }]}
+              tooltip="单轮对话中同一个工具最多连续调用次数，超过则返回错误提示给模型"
+            >
+              <InputNumber min={1} max={20} step={1} style={{ width: '100%' }} />
+            </Form.Item>
+
+            <Form.Item
+              name="maxCreateOrderRetries"
+              label="创建订单缺失信息最大重试次数"
+              rules={[{ required: true, message: '请输入重试次数' }]}
+              tooltip="create_order 因缺信息失败后，最多反问客户几次补全，超过则转人工"
+            >
+              <InputNumber min={0} max={10} step={1} style={{ width: '100%' }} />
             </Form.Item>
 
             <Form.Item
@@ -596,7 +616,16 @@ export default function SettingsPage() {
                 </Form.Item>
 
                 <Form.Item label="回调接收 URL">
-                  <Typography.Text copyable>{webhookUrl.replace('/whatsapp', '/orders/callback')}</Typography.Text>
+                  <Typography.Text copyable>
+                    {(() => {
+                      try {
+                        const baseUrl = webhookUrl || (typeof window !== 'undefined' ? window.location.origin : '')
+                        return baseUrl.replace('/api/whatsapp/webhook', '/api/orders/callback')
+                      } catch {
+                        return webhookUrl
+                      }
+                    })()}
+                  </Typography.Text>
                 </Form.Item>
 
                 <Form.Item>

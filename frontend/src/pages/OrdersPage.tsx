@@ -69,16 +69,6 @@ export default function OrdersPage() {
     }
   }, [orders, location.state])
 
-  const handleStatusChange = async (orderId: string, newStatus: string) => {
-    try {
-      await api.patch(`/orders/${orderId}/status`, { status: newStatus })
-      message.success('状态更新成功')
-      loadOrders()
-    } catch (error) {
-      message.error('状态更新失败')
-    }
-  }
-
   const getStatusColor = (status: string) => {
     const colors: Record<string, string> = {
       pending: 'orange',
@@ -149,28 +139,8 @@ export default function OrdersPage() {
       dataIndex: 'status',
       key: 'status',
       width: 120,
-      render: (status: string, record) => (
-        <Select
-          value={status}
-          onChange={(value) => handleStatusChange(record.id, value)}
-          style={{ width: 100 }}
-        >
-          <Select.Option value="pending">
-            <Tag color={getStatusColor('pending')}>{getStatusText('pending')}</Tag>
-          </Select.Option>
-          <Select.Option value="paid">
-            <Tag color={getStatusColor('paid')}>{getStatusText('paid')}</Tag>
-          </Select.Option>
-          <Select.Option value="shipped">
-            <Tag color={getStatusColor('shipped')}>{getStatusText('shipped')}</Tag>
-          </Select.Option>
-          <Select.Option value="delivered">
-            <Tag color={getStatusColor('delivered')}>{getStatusText('delivered')}</Tag>
-          </Select.Option>
-          <Select.Option value="cancelled">
-            <Tag color={getStatusColor('cancelled')}>{getStatusText('cancelled')}</Tag>
-          </Select.Option>
-        </Select>
+      render: (status: string) => (
+        <Tag color={getStatusColor(status)}>{getStatusText(status)}</Tag>
       ),
     },
     {

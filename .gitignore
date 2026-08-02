@@ -16,6 +16,12 @@ build/
 # Test coverage
 coverage/
 .nyc_output/
+test-results/
+playwright-report/
+.env.tmp
+test-report*.md
+test-plan*.md
+agent-capabilities-report.md
 
 # Logs
 logs/

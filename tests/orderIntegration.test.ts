@@ -7,6 +7,7 @@ describe('Order System API Integration', () => {
   let token: string;
   let customerId: string;
   let productId: string;
+  const callbackSecret = 'order-integration-callback-secret';
 
   beforeAll(async () => {
     await prisma.$connect();
@@ -27,12 +28,17 @@ describe('Order System API Integration', () => {
       data: { sku: 'order-sku-001', name: 'Order Product', price: 100, stock: 50 },
     });
     productId = product.id;
+
+    await prisma.integrationConfig.create({
+      data: { externalOrderCallbackSecret: callbackSecret, isActive: true },
+    });
   });
 
   afterAll(async () => {
     await prisma.order.deleteMany({ where: { customerId } });
     await prisma.product.deleteMany({ where: { id: productId } });
     await prisma.customer.deleteMany({ where: { id: customerId } });
+    await prisma.integrationConfig.deleteMany();
     await prisma.user.deleteMany({ where: { email: { contains: 'order-integration-test-' } } });
     await prisma.$disconnect();
   });
@@ -84,15 +90,22 @@ describe('Order System API Integration', () => {
     expect(res.body.data.orders[0].customerId).toBe(customerId);
   });
 
-  it('PATCH /api/orders/:id/status triggers order_status_changed workflow', async () => {
+  it('POST /api/orders/callback updates status from external system', async () => {
     const order = await prisma.order.findFirst({ where: { customerId, orderType: 'delivery' } });
 
     const res = await request(app)
-      .patch(`/api/orders/${order?.id}/status`)
-      .set('Authorization', `Bearer ${token}`)
-      .send({ status: 'shipped' });
+      .post('/api/orders/callback')
+      .send({
+        ext_order_id: order?.orderNumber,
+        cs_customer_id: customerId,
+        status: 'shipped',
+        secret: callbackSecret,
+      });
 
     expect(res.status).toBe(200);
-    expect(res.body.data.order.status).toBe('shipped');
+    expect(res.body.status).toBe('success');
+
+    const updated = await prisma.order.findUnique({ where: { id: order?.id } });
+    expect(updated?.status).toBe('shipped');
   });
 });
