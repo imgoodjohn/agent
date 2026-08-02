@@ -19,6 +19,8 @@ coverage/
 test-results/
 playwright-report/
 .env.tmp
+test-report*.md
+test-plan*.md
 
 # Logs
 logs/
