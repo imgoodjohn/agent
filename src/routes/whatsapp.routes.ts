@@ -12,6 +12,7 @@ import { getWebSocketService } from '../services/websocket.service';
 import { WorkflowService } from '../services/workflow.service';
 import { MediaPart } from '../services/ai/mediaTranslationAgent';
 import { extractOrderContext } from '../utils/orderContext';
+import { trimConversationMessages } from '../utils/conversationMessages';
 
 const router = Router();
 const workflowService = new WorkflowService();
@@ -268,7 +269,7 @@ router.post(
         }
       }
 
-      let allMessages = [...((conversation?.messages as any[]) || []), ...customerMessages, ...aiMessages];
+      let allMessages = trimConversationMessages([...((conversation?.messages as any[]) || []), ...customerMessages, ...aiMessages]) as any[];
       const lastCustomerMessageAt = customerMessages.length > 0
         ? new Date(customerMessages[customerMessages.length - 1].timestamp)
         : new Date();

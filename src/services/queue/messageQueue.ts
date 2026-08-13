@@ -7,6 +7,7 @@ import { WhatsAppMediaService } from '../whatsapp/mediaService';
 import { WorkflowService } from '../workflow.service';
 import { getWebSocketService } from '../websocket.service';
 import { extractOrderContext as sharedExtractOrderContext } from '../../utils/orderContext';
+import { trimConversationMessages } from '../../utils/conversationMessages';
 
 type WhatsAppJob =
   | {
@@ -293,7 +294,7 @@ class WhatsAppQueue {
         language: prevContext.language || 'auto',
         waitForCustomerUntil: undefined,
       };
-      const allMessages = [...messages, ...humanCustomerMessages];
+      const allMessages = trimConversationMessages([...messages, ...humanCustomerMessages]) as any[];
       let updatedConversation2: any;
       if (conversation) {
         updatedConversation2 = await prisma.conversation.update({
@@ -438,6 +439,8 @@ class WhatsAppQueue {
         messages = [...messages, ...customerMessages, ...aiMessages];
       }
     }
+
+    messages = trimConversationMessages(messages) as any[];
 
     // 4. 保存会话（只保存转录/描述文本，不保留原始媒体 token）
     let updatedConversationId = conversation?.id;

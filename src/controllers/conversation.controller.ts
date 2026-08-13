@@ -5,6 +5,10 @@ import { AppError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
 import { t } from '../utils/i18n';
 import { logger } from '../utils/logger';
+import {
+  validateMessageContent,
+  trimConversationMessages,
+} from '../utils/conversationMessages';
 
 // Validation schemas
 const createConversationSchema = z.object({
@@ -37,8 +41,17 @@ export const createConversation = async (
       throw new AppError(404, t('errors.customer_not_found'));
     }
 
+    // Validate and cap provided messages
+    let messageList = messages || [];
+    for (const message of messageList) {
+      const contentError = validateMessageContent(message?.content);
+      if (contentError) {
+        throw new AppError(400, contentError);
+      }
+    }
+    messageList = trimConversationMessages(messageList);
+
     // Derive timestamp fields from provided messages
-    const messageList = messages || [];
     const lastMessage = messageList[messageList.length - 1];
     const lastCustomerMessage = [...messageList].reverse().find((m) => m.from === 'customer');
 
@@ -135,7 +148,17 @@ export const listConversations = async (
         skip,
         take: limitNum,
         orderBy: { lastMessageAt: 'desc' },
-        include: {
+        select: {
+          id: true,
+          customerId: true,
+          status: true,
+          assignedTo: true,
+          priority: true,
+          context: true,
+          lastMessageAt: true,
+          lastCustomerMessageAt: true,
+          createdAt: true,
+          updatedAt: true,
           customer: {
             select: {
               id: true,

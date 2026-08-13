@@ -1,11 +1,14 @@
 import prisma from './database';
 
+export const PROTECTED_SYSTEM_KEYS = new Set(['JWT_SECRET', 'DATABASE_URL']);
+
 export async function loadSystemConfig(): Promise<void> {
   try {
     const allowed = new Set(SYSTEM_CONFIG_KEYS);
     const rows = await prisma.systemConfig.findMany();
     for (const row of rows) {
       if (!allowed.has(row.key)) continue; // ignore unrecognised keys written to the DB
+      if (PROTECTED_SYSTEM_KEYS.has(row.key)) continue; // never override protected keys from DB at runtime
       const value = typeof row.value === 'string' ? row.value : JSON.stringify(row.value);
       process.env[row.key] = value;
     }
@@ -17,6 +20,7 @@ export async function loadSystemConfig(): Promise<void> {
 
 export async function saveSystemConfig(updates: Record<string, string>): Promise<void> {
   for (const [key, value] of Object.entries(updates)) {
+    if (PROTECTED_SYSTEM_KEYS.has(key)) continue; // protected keys cannot be changed at runtime
     process.env[key] = value;
     await prisma.systemConfig.upsert({
       where: { key },
