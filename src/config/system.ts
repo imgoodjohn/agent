@@ -35,6 +35,8 @@ export function getEnv(key: string, fallback?: string): string | undefined {
 }
 
 export const SYSTEM_CONFIG_KEYS = [
+  'CORS_ORIGIN',
+  'ALLOWED_ORIGINS',
   'NODE_ENV',
   'PORT',
   'DATABASE_URL',

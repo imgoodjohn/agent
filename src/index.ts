@@ -11,7 +11,7 @@ import { logger } from './utils/logger';
 import { initializeI18n } from './utils/i18n';
 import { initializeWebSocket } from './services/websocket.service';
 import { getCronService } from './services/cron.service';
-import { loadSystemConfig } from './config/system';
+import { loadSystemConfig, getEnv } from './config/system';
 import { ensureKnowledgeBaseIndexes } from './services/knowledgeBase.service';
 import { seedDefaultWorkflows } from './services/workflow.service';
 import cluster from 'cluster';
@@ -59,7 +59,17 @@ app.use(helmet({
     },
   },
 }));
-app.use(cors());
+app.use(cors({
+  origin: (origin, callback) => {
+    const raw = getEnv('CORS_ORIGIN') || getEnv('FRONTEND_URL') || getEnv('ALLOWED_ORIGINS') || '';
+    const allowed = raw.split(',').map((o) => o.trim()).filter(Boolean);
+    if (!origin || allowed.length === 0 || allowed.includes(origin)) {
+      return callback(null, true);
+    }
+    callback(new Error(`CORS origin not allowed: ${origin}`), false);
+  },
+  credentials: true,
+}));
 app.use(rateLimiter);
 
 // WhatsApp webhook needs raw body for signature verification
