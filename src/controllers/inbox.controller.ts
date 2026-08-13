@@ -210,7 +210,17 @@ export const listConversations = async (
         skip,
         take: limitNum,
         orderBy,
-        include: {
+        select: {
+          id: true,
+          customerId: true,
+          status: true,
+          assignedTo: true,
+          priority: true,
+          context: true,
+          lastMessageAt: true,
+          lastCustomerMessageAt: true,
+          createdAt: true,
+          updatedAt: true,
           customer: {
             select: {
               id: true,
@@ -728,7 +738,17 @@ export const searchConversations = async (
         skip,
         take: limitNum,
         orderBy: { lastMessageAt: 'desc' },
-        include: {
+        select: {
+          id: true,
+          customerId: true,
+          status: true,
+          assignedTo: true,
+          priority: true,
+          context: true,
+          lastMessageAt: true,
+          lastCustomerMessageAt: true,
+          createdAt: true,
+          updatedAt: true,
           customer: {
             select: { id: true, phoneNumber: true, name: true, tags: true },
           },

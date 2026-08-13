@@ -6,6 +6,10 @@ import { AppError } from '../middleware/errorHandler';
 import { AuthRequest } from '../middleware/auth';
 import { t } from '../utils/i18n';
 import { logger } from '../utils/logger';
+import {
+  validateMessageContent,
+  trimConversationMessages,
+} from '../utils/conversationMessages';
 import { AIService } from '../services/ai/aiService';
 import { WhatsAppSenderService } from '../services/whatsappSender.service';
 import { getWebSocketService } from '../services/websocket.service';
@@ -39,6 +43,11 @@ export const sendMessage = async (
 ) => {
   try {
     const { conversationId, content, sender, context, tags } = sendMessageSchema.parse(req.body);
+
+    const contentError = validateMessageContent(content);
+    if (contentError) {
+      throw new AppError(400, contentError);
+    }
 
     // Get conversation
     const conversation = await prisma.conversation.findUnique({
@@ -125,10 +134,11 @@ export const sendMessage = async (
     };
 
     messages.push(newMessage);
+    const trimmedMessages = trimConversationMessages(messages);
 
     // Update conversation
     const updateData: any = {
-      messages: messages as any,
+      messages: trimmedMessages as any,
       lastMessageAt: new Date(),
       status: sender === 'agent' ? 'read' : 'unread',
       assignedTo,

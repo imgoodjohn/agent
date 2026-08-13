@@ -323,7 +323,7 @@ router.put(
 );
 
 // 获取系统环境变量配置
-import { getEnv, saveSystemConfig, SYSTEM_CONFIG_KEYS } from '../config/system';
+import { getEnv, saveSystemConfig, SYSTEM_CONFIG_KEYS, PROTECTED_SYSTEM_KEYS } from '../config/system';
 
 router.get(
   '/system-config',
@@ -331,7 +331,9 @@ router.get(
   asyncHandler(async (_req, res) => {
     const env: Record<string, string> = {};
     for (const key of SYSTEM_CONFIG_KEYS) {
-      env[key] = getEnv(key) || '';
+      env[key] = PROTECTED_SYSTEM_KEYS.has(key)
+        ? (getEnv(key) ? '***' : '')
+        : getEnv(key) || '';
     }
     return res.json({ status: 'success', data: { env } });
   })
@@ -344,6 +346,14 @@ router.put(
     const { env } = req.body;
     if (typeof env !== 'object' || env === null) {
       return res.status(400).json({ status: 'error', message: 'env object required' });
+    }
+
+    const protectedKeys = Object.keys(env).filter((key) => PROTECTED_SYSTEM_KEYS.has(key));
+    if (protectedKeys.length > 0) {
+      return res.status(400).json({
+        status: 'error',
+        message: `Runtime modification of protected keys is not allowed: ${protectedKeys.join(', ')}`,
+      });
     }
 
     const allowed = SYSTEM_CONFIG_KEYS.reduce((acc, key) => {
